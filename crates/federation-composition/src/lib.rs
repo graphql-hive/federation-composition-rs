@@ -62,7 +62,7 @@ pub use compose::{
 /// ```
 pub fn compose_services(services: &[ServiceDefinition]) -> Result<CompositionResult, Error> {
     let _scope = graphql_core::InternScope::enter();
-    Ok(compose::compose_services(types::parse_services(services)?, None)?)
+    Ok(compose::compose_sources(types::sources(services), None)?)
 }
 
 /// Upstream's `assertCompositionSuccess(compositionResult, message?)`: `Err` with `message`
@@ -89,7 +89,7 @@ pub use validate::{ValidationResult, ValidationSuccess};
 /// `Err` where upstream throws, as for [`compose_services`].
 pub fn validate(subgraphs: &[ServiceDefinition]) -> Result<ValidationResult, Error> {
     let _scope = graphql_core::InternScope::enter();
-    Ok(validate::validate(types::parse_services(subgraphs)?, None)?)
+    Ok(validate::validate_sources(types::sources(subgraphs), None)?)
 }
 
 /// Validates one subgraph on its own: upstream's `validateSubgraph(subgraph)`. The errors are
@@ -99,7 +99,7 @@ pub fn validate(subgraphs: &[ServiceDefinition]) -> Result<ValidationResult, Err
 /// `Err` where upstream throws.
 pub fn validate_subgraph(subgraph: &ServiceDefinition) -> Result<Vec<GraphQLError>, Error> {
     let _scope = graphql_core::InternScope::enter();
-    Ok(validate::validate_subgraph(subgraph.parse()?)?)
+    Ok(validate::validate_subgraph_source(subgraph.into())?)
 }
 
 // `export * from "./utils/link/index.js"`, with the types its functions return.

@@ -60,3 +60,45 @@ pub struct ParsedService {
 pub(crate) fn parse_services(services: &[ServiceDefinition]) -> JsResult<Vec<ParsedService>> {
     services.iter().map(ServiceDefinition::parse).collect()
 }
+
+/// A subgraph's type definitions as composition reads them: SDL, parsed each time it is read
+/// and dropped right after, so the subgraphs' documents are not all in memory at once, or a
+/// document given already parsed.
+#[derive(Debug)]
+pub(crate) enum TypeDefs<'a> {
+    Sdl(&'a str),
+    Document(Document),
+}
+
+/// A subgraph to compose or validate, see [`TypeDefs`].
+#[derive(Debug)]
+pub(crate) struct SubgraphSource<'a> {
+    pub name: String,
+    pub url: Option<String>,
+    pub type_defs: TypeDefs<'a>,
+}
+
+impl From<ParsedService> for SubgraphSource<'static> {
+    fn from(s: ParsedService) -> Self {
+        SubgraphSource {
+            name: s.name,
+            url: s.url,
+            type_defs: TypeDefs::Document(s.type_defs),
+        }
+    }
+}
+
+impl<'a> From<&'a ServiceDefinition> for SubgraphSource<'a> {
+    fn from(s: &'a ServiceDefinition) -> Self {
+        SubgraphSource {
+            name: s.name.clone(),
+            url: s.url.clone(),
+            type_defs: TypeDefs::Sdl(&s.sdl),
+        }
+    }
+}
+
+/// The sources of `services`.
+pub(crate) fn sources(services: &[ServiceDefinition]) -> Vec<SubgraphSource<'_>> {
+    services.iter().map(SubgraphSource::from).collect()
+}

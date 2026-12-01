@@ -78,22 +78,26 @@ pub fn validate_supergraph(
         rule(&mut context);
     }
 
-    for subgraph_state in subgraph_states.values() {
-        state.visit_subgraph_state(subgraph_state);
+    // Once visited, a subgraph's types are in the supergraph state, which has what the rules
+    // and the supergraph read from them, so each subgraph state is replaced by one without its
+    // types right away (every holder at once, so the full state is freed).
+    let mut subgraph_states = subgraph_states;
+    for index in 0..subgraph_states.len() {
+        let (id, full) = subgraph_states
+            .get_index(index)
+            .map(|(id, s)| (id.clone(), s.clone()))
+            .expect("in range");
+        state.visit_subgraph_state(&full);
+        let without_types = std::rc::Rc::new(full.without_types());
+        drop(full);
+        state.replace_subgraph_state(&id, &without_types);
+        context.subgraph_states.insert(id.clone(), without_types.clone());
+        subgraph_states.insert(id, without_types);
     }
+    drop(subgraph_states);
 
     state.compose_supergraph_state()?;
     state.shrink_to_fit();
-
-    // The supergraph state has what the rules and the supergraph read from the subgraphs' types,
-    // so the types are dropped here, before the satisfiability graphs are built.
-    let without_types: SubgraphStates = subgraph_states
-        .iter()
-        .map(|(id, s)| (id.clone(), std::rc::Rc::new(s.without_types())))
-        .collect();
-    state.replace_subgraph_states(&without_types);
-    context.subgraph_states = without_types;
-    drop(subgraph_states);
 
     // `runRules(postSupergraphRules)`.
     {

@@ -157,16 +157,14 @@ impl SupergraphStateBuilder {
 
     /// `composeSupergraphState()`: runs the builders' `composeSupergraphState` over every
     /// type state (objects, then interfaces; the other builders have none).
-    /// Replaces the subgraph states with `subgraphs`, the same subgraphs without their types
-    /// ([`SubgraphState::without_types`]), so the full states can be dropped.
-    pub fn replace_subgraph_states(&mut self, subgraphs: &SubgraphStates) {
-        for (id, subgraph) in subgraphs {
-            if let Some(s) = self.subgraph_states.get_mut(id.as_str()) {
-                *s = subgraph.clone();
-            }
-            if let Some(s) = self.state.subgraphs.get_mut(id.as_str()) {
-                *s = subgraph.clone();
-            }
+    /// Replaces the state of subgraph `id` with `subgraph`, the same subgraph without its types
+    /// ([`SubgraphState::without_types`]), so the full state can be dropped.
+    pub fn replace_subgraph_state(&mut self, id: &str, subgraph: &Rc<SubgraphState>) {
+        if let Some(s) = self.subgraph_states.get_mut(id) {
+            *s = subgraph.clone();
+        }
+        if let Some(s) = self.state.subgraphs.get_mut(id) {
+            *s = subgraph.clone();
         }
     }
 

@@ -659,7 +659,7 @@ impl SubgraphState {
     }
 
     /// Drops the spare capacity of every map and list. A built state is only read.
-    fn shrink_to_fit(&mut self) {
+    pub(crate) fn shrink_to_fit(&mut self) {
         fn args(args: &mut IndexMap<Atom, Argument>) {
             args.shrink_to_fit();
             for arg in args.values_mut() {
