@@ -399,6 +399,42 @@ impl SupergraphStateBuilder {
     /// (removes from `state.directives` while iterating it; use `shift_remove` after the loop
     /// or iterate over a snapshot of names, preserving the TS outcome).
     pub fn build(&mut self) -> JsResult<Vec<Definition>> {
+        self.prepare_build();
+        let mut nodes: Vec<Definition> = Vec::with_capacity(self.number_of_nodes());
+        self.emit_nodes(&mut |node| {
+            nodes.push(node);
+            Ok(())
+        })?;
+        Ok(nodes)
+    }
+
+    /// Whether the supergraph has a definition named `name`, once [`Self::prepare_build`] ran.
+    pub fn has_definition_named(&self, name: &str) -> bool {
+        let s = &self.state;
+        name == "join__Graph"
+            || s.directives.contains_key(name)
+            || s.scalar_types.contains_key(name)
+            || s.object_types.contains_key(name)
+            || s.interface_types.contains_key(name)
+            || s.union_types.contains_key(name)
+            || s.enum_types.contains_key(name)
+            || s.input_object_types.contains_key(name)
+    }
+
+    fn number_of_nodes(&self) -> usize {
+        self.state.directives.len()
+            + self.state.scalar_types.len()
+            + self.state.object_types.len()
+            + self.state.interface_types.len()
+            + self.state.union_types.len()
+            + self.state.enum_types.len()
+            + self.state.input_object_types.len()
+            + 1
+    }
+
+    /// The first part of `build()`: strips the executable directives that cannot be in the
+    /// supergraph.
+    pub fn prepare_build(&mut self) {
         // Strip out all executable directives that are not defined or identical every supergraph
         // NOTE(port): the TS deletes the current entry while iterating `state.directives`
         // (JS map iteration continues with the next entry), so iterating a snapshot of the
@@ -456,20 +492,13 @@ impl SupergraphStateBuilder {
                 self.state.directives.shift_remove(directive_name.as_str());
             }
         }
+    }
 
-        // It's important to keep that number correct.
-        let number_of_expected_nodes = self.state.directives.len()
-            + self.state.scalar_types.len()
-            + self.state.object_types.len()
-            + self.state.interface_types.len()
-            + self.state.union_types.len()
-            + self.state.enum_types.len()
-            + self.state.input_object_types.len()
-            + 1;
-        // Allocate the elements in the array for performance
-        let mut nodes: Vec<Definition> = Vec::with_capacity(number_of_expected_nodes);
-
-        nodes.push(Definition::EnumTypeDefinition(create_join_graph_enum_type_node(
+    /// The rest of `build()`: the supergraph's definitions, each given to `emit` as soon as it
+    /// is made, in `build()` order.
+    pub fn emit_nodes(&mut self, emit: &mut dyn FnMut(Definition) -> JsResult<()>) -> JsResult<()> {
+        let nodes = emit;
+        nodes(Definition::EnumTypeDefinition(create_join_graph_enum_type_node(
             &self
                 .state
                 .subgraphs
@@ -480,28 +509,28 @@ impl SupergraphStateBuilder {
                     url: Some(subgraph.graph.url.clone().unwrap_or_default()),
                 })
                 .collect::<Vec<_>>(),
-        )));
+        )))?;
 
         for directive_state in self.state.directives.values() {
-            nodes.push(self.directive.compose_supergraph_node(
+            nodes(self.directive.compose_supergraph_node(
                 directive_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for scalar_type_state in self.state.scalar_types.values() {
-            nodes.push(self.scalar_type.compose_supergraph_node(
+            nodes(self.scalar_type.compose_supergraph_node(
                 scalar_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         // `transformFields(objectTypeState)` runs right before each object type is composed.
@@ -514,61 +543,61 @@ impl SupergraphStateBuilder {
                 .expect("object type exists");
             visit_type_state(&mut self.state, &object_type_name)?;
             let object_type_state = &self.state.object_types[index];
-            nodes.push(self.object_type.compose_supergraph_node(
+            nodes(self.object_type.compose_supergraph_node(
                 object_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for interface_type_state in self.state.interface_types.values() {
-            nodes.push(self.interface_type.compose_supergraph_node(
+            nodes(self.interface_type.compose_supergraph_node(
                 interface_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for union_type_state in self.state.union_types.values() {
-            nodes.push(self.union_type.compose_supergraph_node(
+            nodes(self.union_type.compose_supergraph_node(
                 union_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for enum_type_state in self.state.enum_types.values() {
-            nodes.push(self.enum_type.compose_supergraph_node(
+            nodes(self.enum_type.compose_supergraph_node(
                 enum_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for input_object_type_state in self.state.input_object_types.values() {
-            nodes.push(self.input_object_type.compose_supergraph_node(
+            nodes(self.input_object_type.compose_supergraph_node(
                 input_object_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
-        Ok(nodes)
+        Ok(())
     }
 }
 

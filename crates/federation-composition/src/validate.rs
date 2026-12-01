@@ -451,21 +451,49 @@ pub(crate) fn validate_sources(
     subgraphs: Vec<SubgraphSource<'_>>,
     internal: Option<&InternalOptions>,
 ) -> JsResult<ValidationResult> {
+    let ValidatedSupergraph {
+        mut state,
+        federation_version,
+    } = match validate_to_state(subgraphs, internal)? {
+        Err(errors) => return Ok(ValidationResult::Failure { errors }),
+        Ok(validated) => validated,
+    };
+
+    let nodes = state.build()?;
+
+    Ok(ValidationResult::Success(ValidationSuccess {
+        supergraph: nodes,
+        links: state.links(),
+        specs: state.get_supergraph_state().specs.clone(),
+        federation_version,
+    }))
+}
+
+/// A successful `validate` before the supergraph definitions are built from its state.
+pub(crate) struct ValidatedSupergraph {
+    pub state: crate::supergraph::state::SupergraphStateBuilder,
+    /// `federationVersion`: the highest version of the subgraphs.
+    pub federation_version: FederationVersion,
+}
+
+/// `validate` up to the supergraph state: `Ok(Err(errors))` is a failure.
+pub(crate) fn validate_to_state(
+    subgraphs: Vec<SubgraphSource<'_>>,
+    internal: Option<&InternalOptions>,
+) -> JsResult<Result<ValidatedSupergraph, Vec<GraphQLError>>> {
     let ValidatedSubgraphs {
         subgraph_errors,
         detected_federation_spec,
         subgraph_state_builders,
     } = match validate_subgraphs(subgraphs, internal)? {
-        Err(errors) => return Ok(ValidationResult::Failure { errors }),
+        Err(errors) => return Ok(Err(errors)),
         Ok(validated) => validated,
     };
 
     // If subgraph-level errors are detected, we skip validation of a supergraph.
     // We do it because if a subgraph is invalid the supergraph is going to be invalid anyway.
     if !subgraph_errors.is_empty() {
-        return Ok(ValidationResult::Failure {
-            errors: subgraph_errors,
-        });
+        return Ok(Err(subgraph_errors));
     }
 
     // We build the state of the supergraph as we validate the supergraph.
@@ -488,12 +516,8 @@ pub(crate) fn validate_sources(
     // If supergraph-level errors are detected, we skip the generation of a supergraph.
     // It's corrupted anyway...
     if !supergraph_errors.is_empty() {
-        return Ok(ValidationResult::Failure {
-            errors: supergraph_errors,
-        });
+        return Ok(Err(supergraph_errors));
     }
-
-    let nodes = state.build()?;
 
     let mut max_federation_version = FederationVersion::V1_0;
 
@@ -503,10 +527,8 @@ pub(crate) fn validate_sources(
         }
     }
 
-    Ok(ValidationResult::Success(ValidationSuccess {
-        supergraph: nodes,
-        links: state.links(),
-        specs: state.get_supergraph_state().specs.clone(),
+    Ok(Ok(ValidatedSupergraph {
+        state,
         federation_version: max_federation_version,
     }))
 }

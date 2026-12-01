@@ -116,7 +116,7 @@ struct FieldNames(Vec<String>);
 impl<'a> Visitor<'a> for FieldNames {
     fn enter(&mut self, node: NodeRef<'a>, _cx: &mut (), _info: &VisitInfo<'a, '_>) -> VisitAction {
         if let NodeRef::FieldDefinition(field) = node {
-            self.0.push(field.name.value.clone());
+            self.0.push(field.name.value.to_string());
         }
         VisitAction::Continue
     }
