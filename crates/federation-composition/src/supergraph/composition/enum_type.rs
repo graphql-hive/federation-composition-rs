@@ -1,5 +1,6 @@
 //! Port of `src/supergraph/composition/enum-type.ts`.
 
+use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::{IndexMap, IndexSet};
 use graphql_core::Atom;
 use graphql_core::Definition;
@@ -246,7 +247,7 @@ fn intersection_of_enum_values(enum_type: &EnumTypeState) -> Vec<(&Atom, &EnumVa
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnumTypeState {
     pub name: Atom,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
@@ -259,8 +260,8 @@ pub struct EnumTypeState {
     pub referenced_by_input_type: bool,
     /// Used only by output types: union of values from subgraphs.
     pub referenced_by_output_type: bool,
-    pub input_type_references: IndexSet<Atom>,
-    pub output_type_references: IndexSet<Atom>,
+    pub input_type_references: AtomSet,
+    pub output_type_references: AtomSet,
     pub values: IndexMap<Atom, EnumValueState>,
     pub ast: Ast,
 }
@@ -269,7 +270,7 @@ pub struct EnumTypeState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnumValueState {
     pub name: Atom,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub deprecated: Option<Deprecated>,
     pub description: Option<Description>,
@@ -295,7 +296,7 @@ fn get_or_create_enum_type<'s>(state: &'s mut IndexMap<Atom, EnumTypeState>, typ
     get_or_insert_with(state, type_name, || EnumTypeState {
         name: type_name.to_string().into(),
         values: IndexMap::default(),
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         has_definition: false,
         inaccessible: false,
         authenticated: false,
@@ -305,8 +306,8 @@ fn get_or_create_enum_type<'s>(state: &'s mut IndexMap<Atom, EnumTypeState>, typ
         description: None,
         referenced_by_input_type: false,
         referenced_by_output_type: false,
-        input_type_references: IndexSet::default(),
-        output_type_references: IndexSet::default(),
+        input_type_references: IndexSet::default().into(),
+        output_type_references: IndexSet::default().into(),
         by_graph: MapByGraph::default(),
         ast: Ast { directives: vec![] },
     })
@@ -318,7 +319,7 @@ fn get_or_create_enum_value<'s>(
 ) -> &'s mut EnumValueState {
     get_or_insert_with(&mut enum_type_state.values, enum_value_name, || EnumValueState {
         name: enum_value_name.to_string().into(),
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         inaccessible: false,
         deprecated: None,
         description: None,
@@ -335,7 +336,7 @@ mod tests {
     fn value(name: &str, graphs: &[&str]) -> EnumValueState {
         EnumValueState {
             name: name.into(),
-            tags: IndexSet::default(),
+            tags: IndexSet::default().into(),
             inaccessible: false,
             deprecated: None,
             description: None,

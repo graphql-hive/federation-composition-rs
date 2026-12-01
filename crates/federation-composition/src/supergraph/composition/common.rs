@@ -1,9 +1,8 @@
 //! Port of `src/supergraph/composition/common.ts`.
 
-use crate::utils::collections::IndexMap;
+use crate::utils::collections::{IndexMap, IndexSet};
 use graphql_core::Atom;
 use graphql_core::{ConstDirective, Definition, Directive as DirectiveNode};
-use std::rc::Rc;
 
 use crate::supergraph::state::{SubgraphStates, SupergraphState};
 use crate::utils::js::JsResult;
@@ -17,8 +16,8 @@ use crate::utils::js::JsResult;
 /// states it borrows from.)
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapByGraph<T> {
-    first: Option<(Rc<str>, T)>,
-    rest: Vec<(Rc<str>, T)>,
+    first: Option<(Atom, T)>,
+    rest: Vec<(Atom, T)>,
 }
 
 impl<T> Default for MapByGraph<T> {
@@ -31,7 +30,7 @@ impl<T> Default for MapByGraph<T> {
 }
 
 impl<T> MapByGraph<T> {
-    fn entries(&self) -> impl ExactSizeIterator<Item = &(Rc<str>, T)> + DoubleEndedIterator + Clone {
+    fn entries(&self) -> impl ExactSizeIterator<Item = &(Atom, T)> + DoubleEndedIterator + Clone {
         // `Option::iter` is exact-size; chaining two exact-size iterators is not, so the length
         // is restored with `ExactLen`.
         ExactLen {
@@ -65,7 +64,7 @@ impl<T> MapByGraph<T> {
         .map(|(id, v)| (&**id, v))
     }
 
-    fn entry_mut(&mut self, i: usize) -> &mut (Rc<str>, T) {
+    fn entry_mut(&mut self, i: usize) -> &mut (Atom, T) {
         match i {
             0 => self.first.as_mut().expect("index in range"),
             _ => &mut self.rest[i - 1],
@@ -86,7 +85,7 @@ impl<T> MapByGraph<T> {
     }
 
     /// `map.set(graphId, value)`: replaces the value in place, or appends it.
-    pub fn insert(&mut self, graph_id: Rc<str>, value: T) -> Option<T> {
+    pub fn insert(&mut self, graph_id: Atom, value: T) -> Option<T> {
         if let Some(i) = self.get_index_of(&graph_id) {
             return Some(std::mem::replace(&mut self.entry_mut(i).1, value));
         }
@@ -160,7 +159,7 @@ impl<T> std::ops::IndexMut<usize> for MapByGraph<T> {
     }
 }
 
-impl<K: Into<Rc<str>>, T> FromIterator<(K, T)> for MapByGraph<T> {
+impl<K: Into<Atom>, T> FromIterator<(K, T)> for MapByGraph<T> {
     /// Like `new Map(entries)`: a repeated graph id keeps its first position and last value.
     fn from_iter<I: IntoIterator<Item = (K, T)>>(entries: I) -> Self {
         let mut map = MapByGraph::default();
@@ -172,15 +171,15 @@ impl<K: Into<Rc<str>>, T> FromIterator<(K, T)> for MapByGraph<T> {
 }
 
 /// `(graphId, value)` of an entry.
-fn entry_ref<T>(entry: &(Rc<str>, T)) -> (&str, &T) {
+fn entry_ref<T>(entry: &(Atom, T)) -> (&str, &T) {
     (&entry.0, &entry.1)
 }
 
 impl<'a, T> IntoIterator for &'a MapByGraph<T> {
     type Item = (&'a str, &'a T);
     type IntoIter = std::iter::Map<
-        std::iter::Chain<std::option::Iter<'a, (Rc<str>, T)>, std::slice::Iter<'a, (Rc<str>, T)>>,
-        fn(&'a (Rc<str>, T)) -> (&'a str, &'a T),
+        std::iter::Chain<std::option::Iter<'a, (Atom, T)>, std::slice::Iter<'a, (Atom, T)>>,
+        fn(&'a (Atom, T)) -> (&'a str, &'a T),
     >;
 
     fn into_iter(self) -> Self::IntoIter {
@@ -228,6 +227,55 @@ pub trait TypeBuilder<'a, T, S> {
         graphs: &SubgraphStates,
         helpers: ComposeHelpers<'_>,
     ) -> JsResult<Definition>;
+}
+
+/// An insertion-ordered set of names that is usually empty (tags, contexts, interfaces): one
+/// pointer, allocated on the first insertion. It reads as an `IndexSet<Atom>`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AtomSet(Option<Box<IndexSet<Atom>>>);
+
+impl AtomSet {
+    /// The empty set.
+    pub const fn new() -> Self {
+        AtomSet(None)
+    }
+}
+
+static EMPTY_ATOM_SET: IndexSet<Atom> = IndexSet::with_hasher(crate::utils::collections::AHashBuilder);
+
+impl std::ops::Deref for AtomSet {
+    type Target = IndexSet<Atom>;
+
+    fn deref(&self) -> &IndexSet<Atom> {
+        self.0.as_deref().unwrap_or(&EMPTY_ATOM_SET)
+    }
+}
+
+impl std::ops::DerefMut for AtomSet {
+    fn deref_mut(&mut self) -> &mut IndexSet<Atom> {
+        self.0.get_or_insert_default()
+    }
+}
+
+impl From<IndexSet<Atom>> for AtomSet {
+    fn from(set: IndexSet<Atom>) -> Self {
+        AtomSet((!set.is_empty()).then(|| Box::new(set)))
+    }
+}
+
+impl FromIterator<Atom> for AtomSet {
+    fn from_iter<I: IntoIterator<Item = Atom>>(iter: I) -> Self {
+        IndexSet::from_iter(iter).into()
+    }
+}
+
+impl<'a> IntoIterator for &'a AtomSet {
+    type Item = &'a Atom;
+    type IntoIter = crate::utils::collections::IndexSetIter<'a, Atom>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        (**self).iter()
+    }
 }
 
 /// The `getOrCreate*` helpers' `map.get(key) ?? map.set(key, create()).get(key)`.

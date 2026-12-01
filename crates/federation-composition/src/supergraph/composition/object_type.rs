@@ -1,8 +1,9 @@
 //! Port of `src/supergraph/composition/object-type.ts`.
 
+use crate::supergraph::composition::common::AtomSet;
 use graphql_core::Atom;
 
-use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
+use crate::utils::collections::{IndexMap, IndexSet};
 use graphql_core::{Definition, Selection, SelectionSet};
 
 use super::ast::{
@@ -212,7 +213,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 keys: ty.keys.clone(),
                 inaccessible: ty.inaccessible,
                 shareable: ty.shareable,
-                interfaces: ty.interfaces.clone(),
+                interfaces: ty.interfaces.clone().into(),
                 version: graph.version,
                 authenticated: ty.authenticated,
                 policies: ty.policies.clone(),
@@ -352,7 +353,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 }
 
                 if arg.r#type.ends_with('!') {
-                    arg_state.r#type = arg.r#type.to_string();
+                    arg_state.r#type = arg.r#type.to_string().into();
                 }
 
                 if arg.inaccessible {
@@ -390,7 +391,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 arg_state.by_graph.insert(
                     graph.id.clone(),
                     ArgStateInGraph {
-                        r#type: arg.r#type.to_string(),
+                        r#type: arg.r#type.to_string().into(),
                         kind: arg.kind,
                         inaccessible: arg.inaccessible,
                         default_value: arg.default_value.clone(),
@@ -903,7 +904,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
 
             fields.push(FieldAst {
                 name: field.name.clone().into(),
-                r#type: field.r#type.to_string(),
+                r#type: field.r#type.to_string().into(),
                 inaccessible: field.inaccessible,
                 authenticated: field.authenticated,
                 policies: field.details().policies.clone(),
@@ -1691,16 +1692,16 @@ fn mark_requires_usage_for_coordinate(
 /// unchanged from a subgraph are borrowed from it rather than copied.
 pub struct ObjectTypeState {
     pub name: Atom,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
-    pub contexts: IndexSet<Atom>,
+    pub contexts: AtomSet,
     pub cost: Option<f64>,
     pub has_definition: bool,
     pub by_graph: MapByGraph<ObjectTypeStateInGraph>,
-    pub interfaces: IndexSet<Atom>,
+    pub interfaces: AtomSet,
     pub fields: IndexMap<Atom, ObjectTypeFieldState>,
     pub is_entity: bool,
     pub description: Option<Description>,
@@ -1728,7 +1729,7 @@ pub struct ObjectTypeFieldState {
 /// The parts of an [`ObjectTypeFieldState`] most fields do not set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ObjectTypeFieldDetails {
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
@@ -1740,7 +1741,7 @@ pub struct ObjectTypeFieldDetails {
 
 impl ObjectTypeFieldDetails {
     const EMPTY: ObjectTypeFieldDetails = ObjectTypeFieldDetails {
-        tags: IndexSet::with_hasher(AHashBuilder),
+        tags: AtomSet::new(),
         policies: Vec::new(),
         scopes: Vec::new(),
         cost: None,
@@ -1773,9 +1774,9 @@ impl ObjectTypeFieldState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ObjectTypeFieldArgState {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub cost: Option<f64>,
     pub default_value: Option<String>,
@@ -1799,7 +1800,7 @@ pub struct ObjectTypeStateInGraph {
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub keys: Vec<Key>,
-    pub interfaces: IndexSet<Atom>,
+    pub interfaces: AtomSet,
     pub inaccessible: bool,
     pub shareable: bool,
     pub version: FederationVersion,
@@ -1900,7 +1901,7 @@ impl FieldStateInGraph {
 /// `ArgStateInGraph` (object field arguments).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArgStateInGraph {
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub inaccessible: bool,
     pub default_value: Option<String>,
@@ -1914,16 +1915,16 @@ fn get_or_create_object_type<'s, 'a>(
 ) -> &'s mut ObjectTypeState {
     get_or_insert_with(state, type_name, || ObjectTypeState {
         name: type_name.to_string().into(),
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         has_definition: false,
         is_entity: false,
         inaccessible: false,
         authenticated: false,
         policies: Vec::new(),
         scopes: Vec::new(),
-        contexts: IndexSet::default(),
+        contexts: IndexSet::default().into(),
         cost: None,
-        interfaces: IndexSet::default(),
+        interfaces: IndexSet::default().into(),
         by_graph: MapByGraph::default(),
         fields: IndexMap::default(),
         description: None,
@@ -1960,9 +1961,9 @@ fn get_or_create_arg<'s>(
 ) -> &'s mut ObjectTypeFieldArgState {
     get_or_insert_with(&mut field_state.args, arg_name, || ObjectTypeFieldArgState {
         name: arg_name.to_string().into(),
-        r#type: arg_type.to_string(),
+        r#type: arg_type.to_string().into(),
         kind: arg_kind,
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         inaccessible: false,
         cost: None,
         default_value: None,
@@ -1992,7 +1993,7 @@ mod tests {
             policies: Vec::new(),
             scopes: Vec::new(),
             keys: Vec::new(),
-            interfaces: IndexSet::default(),
+            interfaces: IndexSet::default().into(),
             inaccessible: false,
             shareable: false,
             version: FederationVersion::V1_0,

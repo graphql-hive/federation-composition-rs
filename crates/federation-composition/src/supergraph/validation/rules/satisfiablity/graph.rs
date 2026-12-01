@@ -1826,7 +1826,7 @@ impl<'s> Graph<'s> {
         Ok(CreateStarted::Frame(CreateFrame::new(
             head,
             CreateFrameKind::Union {
-                members,
+                members: members.map(|v| &**v),
                 next_member: 0,
             },
         )))
@@ -1854,7 +1854,7 @@ impl<'s> Graph<'s> {
             head,
             CreateFrameKind::Interface {
                 type_state,
-                implemented_by,
+                implemented_by: implemented_by.map(|v| &**v),
                 next_member: 0,
                 next_field: 0,
             },

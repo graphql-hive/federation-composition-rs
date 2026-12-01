@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/composition/scalar-type.ts`.
 
-use crate::utils::collections::{IndexMap, IndexSet};
+use crate::supergraph::composition::common::AtomSet;
+use crate::utils::collections::IndexMap;
 use graphql_core::Atom;
 use graphql_core::Definition;
 
@@ -127,7 +128,7 @@ impl<'a> TypeBuilder<'a, ScalarType, ScalarTypeState> for ScalarTypeBuilder {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScalarTypeState {
     pub name: Atom,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
@@ -152,7 +153,7 @@ fn get_or_create_scalar_type<'s>(
 ) -> &'s mut ScalarTypeState {
     get_or_insert_with(state, type_name, || ScalarTypeState {
         name: type_name.to_string().into(),
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         inaccessible: false,
         authenticated: false,
         policies: vec![],

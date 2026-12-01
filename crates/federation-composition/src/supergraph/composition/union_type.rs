@@ -1,5 +1,6 @@
 //! Port of `src/supergraph/composition/union-type.ts`.
 
+use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::{IndexMap, IndexSet};
 use graphql_core::Atom;
 use graphql_core::Definition;
@@ -60,7 +61,7 @@ impl<'a> TypeBuilder<'a, UnionType, UnionTypeState> for UnionTypeBuilder {
         union_type_state.by_graph.insert(
             graph.id.clone(),
             UnionTypeInGraph {
-                members: ty.members.clone(),
+                members: ty.members.clone().into(),
                 version: graph.version,
             },
         );
@@ -117,20 +118,20 @@ impl<'a> TypeBuilder<'a, UnionType, UnionTypeState> for UnionTypeBuilder {
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnionTypeState {
     pub name: Atom,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub has_definition: bool,
     pub description: Option<Description>,
     pub inaccessible: bool,
-    pub contexts: IndexSet<Atom>,
+    pub contexts: AtomSet,
     pub by_graph: MapByGraph<UnionTypeInGraph>,
-    pub members: IndexSet<Atom>,
+    pub members: AtomSet,
     pub ast: Ast,
 }
 
 /// `UnionTypeInGraph`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnionTypeInGraph {
-    pub members: IndexSet<Atom>,
+    pub members: AtomSet,
     pub version: FederationVersion,
 }
 
@@ -140,10 +141,10 @@ fn get_or_create_union_type<'s>(
 ) -> &'s mut UnionTypeState {
     get_or_insert_with(state, type_name, || UnionTypeState {
         name: type_name.to_string().into(),
-        members: IndexSet::default(),
-        tags: IndexSet::default(),
+        members: AtomSet::default(),
+        tags: IndexSet::default().into(),
         inaccessible: false,
-        contexts: IndexSet::default(),
+        contexts: IndexSet::default().into(),
         has_definition: false,
         description: None,
         by_graph: MapByGraph::default(),

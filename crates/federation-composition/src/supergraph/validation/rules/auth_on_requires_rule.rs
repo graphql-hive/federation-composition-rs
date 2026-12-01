@@ -247,13 +247,13 @@ fn ensure_access_to_field(
                     if let Some(interface_field_state) = interface_type.fields.get(field_name.as_str()) {
                         field_details = Some(match field_details.take() {
                             None => FieldDetails {
-                                r#type: interface_field_state.r#type.clone(),
+                                r#type: interface_field_state.r#type.to_string(),
                                 scopes: merge_scope_policies(&[], &interface_field_state.scopes),
                                 policies: merge_scope_policies(&[], &interface_field_state.policies),
                                 authenticated: interface_field_state.authenticated,
                             },
                             Some(previous) => FieldDetails {
-                                r#type: interface_field_state.r#type.clone(),
+                                r#type: interface_field_state.r#type.to_string(),
                                 scopes: merge_scope_policies(&previous.scopes, &interface_field_state.scopes),
                                 policies: merge_scope_policies(&previous.policies, &interface_field_state.policies),
                                 authenticated: if interface_field_state.authenticated {

@@ -197,7 +197,7 @@ pub struct JoinGraphAst {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FieldAst {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub arguments: Vec<FieldArgumentAst>,
     pub join: JoinAst,
     pub inaccessible: bool,
@@ -220,7 +220,7 @@ pub struct FieldAst {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputFieldAst {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub default_value: Option<String>,
     pub tags: Vec<String>,
     pub inaccessible: bool,
@@ -249,7 +249,7 @@ pub struct EnumValueAst {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FieldArgumentAst {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub default_value: Option<String>,
     pub inaccessible: bool,
@@ -281,7 +281,7 @@ pub struct JoinImplementsAst {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JoinFieldContextArgumentAst {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub context: String,
     pub selection: String,
 }
@@ -796,7 +796,7 @@ fn create_join_field_directive_node(join: impl AstArg<JoinFieldAst>) -> ConstDir
                         ConstValue::object(vec![
                             create_string_object_field_node("context", argument.context),
                             create_string_object_field_node("name", argument.name.to_string()),
-                            create_string_object_field_node("type", argument.r#type),
+                            create_string_object_field_node("type", argument.r#type.to_string()),
                             create_string_object_field_node("selection", argument.selection),
                         ])
                     })

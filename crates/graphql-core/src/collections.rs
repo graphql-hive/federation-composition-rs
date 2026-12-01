@@ -33,3 +33,6 @@ impl std::hash::BuildHasher for AHashBuilder {
 pub type IndexMap<K, V> = indexmap::IndexMap<K, V, AHashBuilder>;
 /// An insertion-ordered set (`indexmap::IndexSet`) with [`AHashBuilder`].
 pub type IndexSet<T> = indexmap::IndexSet<T, AHashBuilder>;
+
+/// The iterator of an [`IndexSet`].
+pub type IndexSetIter<'a, T> = indexmap::set::Iter<'a, T>;

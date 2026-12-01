@@ -20,7 +20,6 @@ use graphql_core::{
     SchemaDefinition, StringValue, Type, UnionTypeDefinition, UnionTypeExtension, Value, VisitAction, VisitInfo,
     Visitor,
 };
-use std::rc::Rc;
 
 use crate::graphql::printer::print;
 use crate::graphql::type_node_info::TypeNodeInfo;
@@ -486,7 +485,7 @@ pub struct ListSize {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubgraphGraph {
     /// Shared by every per-graph entry of the supergraph state.
-    pub id: Rc<str>,
+    pub id: Atom,
     pub name: Atom,
     pub version: FederationVersion,
     pub url: Option<String>,

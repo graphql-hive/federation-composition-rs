@@ -56,15 +56,15 @@ impl<'s> SupergraphVisitor<'s> for FieldArgumentsOfTheSameTypeRule {
             let normalized_output_type = if is_matching_non_nullable_part {
                 if is_non_nullable_in_supergraph {
                     if is_non_nullable {
-                        arg.r#type.clone()
+                        arg.r#type.to_string()
                     } else {
                         format!("{}!", arg.r#type)
                     }
                 } else {
-                    arg.r#type.clone()
+                    arg.r#type.to_string()
                 }
             } else {
-                arg.r#type.clone()
+                arg.r#type.to_string()
             };
 
             type_to_graphs

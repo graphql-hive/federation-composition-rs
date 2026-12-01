@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/composition/directive.ts`.
 
-use crate::utils::collections::{IndexMap, IndexSet};
+use crate::supergraph::composition::common::AtomSet;
+use crate::utils::collections::IndexMap;
 use graphql_core::Atom;
 use graphql_core::Definition;
 
@@ -63,7 +64,7 @@ impl<'a> TypeBuilder<'a, Directive, DirectiveState> for DirectiveBuilder {
             }
 
             if arg.r#type.ends_with('!') {
-                arg_state.r#type = arg.r#type.to_string();
+                arg_state.r#type = arg.r#type.to_string().into();
             }
 
             for directive in &arg.ast.directives {
@@ -83,7 +84,7 @@ impl<'a> TypeBuilder<'a, Directive, DirectiveState> for DirectiveBuilder {
             arg_state.by_graph.insert(
                 graph.id.clone(),
                 ArgStateInGraph {
-                    r#type: arg.r#type.to_string(),
+                    r#type: arg.r#type.to_string().into(),
                     kind: arg.kind,
                     default_value: arg.default_value.clone(),
                     version: graph.version,
@@ -95,7 +96,7 @@ impl<'a> TypeBuilder<'a, Directive, DirectiveState> for DirectiveBuilder {
         directive_state.by_graph.insert(
             graph.id.clone(),
             DirectiveStateInGraph {
-                locations: directive.locations.clone(),
+                locations: directive.locations.clone().into(),
                 repeatable: directive.repeatable,
                 version: graph.version,
             },
@@ -140,7 +141,7 @@ pub struct DirectiveState {
     pub by_graph: MapByGraph<DirectiveStateInGraph>,
     pub is_executable: bool,
     pub composed: bool,
-    pub locations: IndexSet<Atom>,
+    pub locations: AtomSet,
     pub repeatable: bool,
     pub args: IndexMap<Atom, DirectiveArgState>,
 }
@@ -148,7 +149,7 @@ pub struct DirectiveState {
 /// `DirectiveStateInGraph`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DirectiveStateInGraph {
-    pub locations: IndexSet<Atom>,
+    pub locations: AtomSet,
     pub repeatable: bool,
     pub version: FederationVersion,
 }
@@ -157,9 +158,9 @@ pub struct DirectiveStateInGraph {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DirectiveArgState {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub default_value: Option<String>,
     pub by_graph: MapByGraph<ArgStateInGraph>,
@@ -169,7 +170,7 @@ pub struct DirectiveArgState {
 /// `ArgStateInGraph`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArgStateInGraph {
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub default_value: Option<String>,
     pub version: FederationVersion,
@@ -181,7 +182,7 @@ fn get_or_create_directive<'s>(
 ) -> &'s mut DirectiveState {
     get_or_insert_with(state, directive_name, || DirectiveState {
         name: directive_name.to_string().into(),
-        locations: IndexSet::default(),
+        locations: AtomSet::default(),
         by_graph: MapByGraph::default(),
         args: IndexMap::default(),
         repeatable: false,
@@ -198,10 +199,10 @@ fn get_or_create_arg<'s>(
 ) -> &'s mut DirectiveArgState {
     get_or_insert_with(&mut directive_state.args, arg_name, || DirectiveArgState {
         name: arg_name.to_string().into(),
-        r#type: arg_type.to_string(),
+        r#type: arg_type.to_string().into(),
         kind: arg_kind,
         inaccessible: false,
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         default_value: None,
         by_graph: MapByGraph::default(),
         ast: Ast { directives: vec![] },

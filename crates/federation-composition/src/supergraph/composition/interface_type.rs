@@ -1,5 +1,6 @@
 //! Port of `src/supergraph/composition/interface-type.ts`.
 
+use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::{IndexMap, IndexSet};
 use graphql_core::Atom;
 use graphql_core::Definition;
@@ -129,8 +130,8 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
             InterfaceTypeInGraph {
                 extension: ty.extension,
                 keys: ty.keys.clone(),
-                interfaces: ty.interfaces.clone(),
-                implemented_by: ty.implemented_by.clone(),
+                interfaces: ty.interfaces.clone().into(),
+                implemented_by: ty.implemented_by.clone().into(),
                 is_interface_object: ty.is_interface_object,
                 version: graph.version,
             },
@@ -150,7 +151,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
 
             if !field.r#type.ends_with('!') && field_state.r#type.ends_with('!') {
                 // Replace the non-null type with a nullable type
-                field_state.r#type = field.r#type.to_string();
+                field_state.r#type = field.r#type.to_string().into();
             }
 
             if field.is_leaf {
@@ -201,7 +202,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
             field_state.by_graph.insert(
                 graph.id.clone(),
                 FieldStateInGraph {
-                    r#type: field.r#type.to_string(),
+                    r#type: field.r#type.to_string().into(),
                     r#override: field.details().r#override.clone(),
                     override_label: field.details().override_label.clone(),
                     provides: field.details().provides.clone(),
@@ -224,7 +225,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                 }
 
                 if arg.r#type.ends_with('!') {
-                    arg_state.r#type = arg.r#type.to_string();
+                    arg_state.r#type = arg.r#type.to_string().into();
                 }
 
                 if arg.details().deprecated.is_some() && arg_state.deprecated.is_none() {
@@ -258,7 +259,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                 arg_state.by_graph.insert(
                     graph.id.clone(),
                     ArgStateInGraph {
-                        r#type: arg.r#type.to_string(),
+                        r#type: arg.r#type.to_string().into(),
                         kind: arg.kind,
                         default_value: arg.default_value.clone(),
                         from_context: arg.details().from_context.clone(),
@@ -295,7 +296,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                         r#type: if meta.r#type == field.r#type {
                             None
                         } else {
-                            Some(meta.r#type.clone())
+                            Some(meta.r#type.to_string())
                         },
                         r#override: meta.r#override.clone(),
                         provides: meta.provides.clone(),
@@ -492,17 +493,17 @@ pub(crate) fn list_size_ast(list_size: &ListSize, directive_name: String) -> Lis
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterfaceTypeState {
     pub name: Atom,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
-    pub contexts: IndexSet<Atom>,
+    pub contexts: AtomSet,
     pub has_definition: bool,
     pub description: Option<Description>,
     pub by_graph: MapByGraph<InterfaceTypeInGraph>,
-    pub interfaces: IndexSet<Atom>,
-    pub implemented_by: IndexSet<Atom>,
+    pub interfaces: AtomSet,
+    pub implemented_by: AtomSet,
     pub fields: IndexMap<Atom, InterfaceTypeFieldState>,
     pub has_interface_object: bool,
     pub is_entity: bool,
@@ -513,9 +514,9 @@ pub struct InterfaceTypeState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterfaceTypeFieldState {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub is_leaf: bool,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
@@ -534,9 +535,9 @@ pub struct InterfaceTypeFieldState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterfaceTypeFieldArgState {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub default_value: Option<String>,
     pub from_context: Option<FromContext>,
     pub cost: Option<f64>,
@@ -551,8 +552,8 @@ pub struct InterfaceTypeFieldArgState {
 pub struct InterfaceTypeInGraph {
     pub extension: bool,
     pub keys: Vec<Key>,
-    pub interfaces: IndexSet<Atom>,
-    pub implemented_by: IndexSet<Atom>,
+    pub interfaces: AtomSet,
+    pub implemented_by: AtomSet,
     pub is_interface_object: bool,
     pub version: FederationVersion,
 }
@@ -560,7 +561,7 @@ pub struct InterfaceTypeInGraph {
 /// `FieldStateInGraph` (interface fields).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldStateInGraph {
-    pub r#type: String,
+    pub r#type: Atom,
     pub r#override: Option<String>,
     pub override_label: Option<String>,
     pub provides: Option<String>,
@@ -577,7 +578,7 @@ pub struct FieldStateInGraph {
 /// `ArgStateInGraph` (interface field arguments).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArgStateInGraph {
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub default_value: Option<String>,
     pub from_context: Option<FromContext>,
@@ -590,19 +591,19 @@ fn get_or_create_interface_type<'s>(
 ) -> &'s mut InterfaceTypeState {
     get_or_insert_with(state, type_name, || InterfaceTypeState {
         name: type_name.to_string().into(),
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         inaccessible: false,
         authenticated: false,
         policies: Vec::new(),
         scopes: Vec::new(),
-        contexts: IndexSet::default(),
+        contexts: IndexSet::default().into(),
         has_definition: false,
         has_interface_object: false,
         is_entity: false,
         by_graph: MapByGraph::default(),
         fields: IndexMap::default(),
-        interfaces: IndexSet::default(),
-        implemented_by: IndexSet::default(),
+        interfaces: IndexSet::default().into(),
+        implemented_by: IndexSet::default().into(),
         description: None,
         ast: Ast::default(),
     })
@@ -616,10 +617,10 @@ fn get_or_create_interface_field<'s>(
     get_or_insert_with(&mut interface_type_state.fields, field_name, || {
         InterfaceTypeFieldState {
             name: field_name.to_string().into(),
-            r#type: field_type.to_string(),
+            r#type: field_type.to_string().into(),
             is_leaf: false,
             used_as_key: false,
-            tags: IndexSet::default(),
+            tags: AtomSet::default(),
             inaccessible: false,
             authenticated: false,
             policies: Vec::new(),
@@ -643,9 +644,9 @@ fn get_or_create_arg<'s>(
 ) -> &'s mut InterfaceTypeFieldArgState {
     get_or_insert_with(&mut field_state.args, arg_name, || InterfaceTypeFieldArgState {
         name: arg_name.to_string().into(),
-        r#type: arg_type.to_string(),
+        r#type: arg_type.to_string().into(),
         kind: arg_kind,
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         default_value: None,
         from_context: None,
         cost: None,

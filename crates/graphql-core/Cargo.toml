@@ -17,5 +17,6 @@ include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
 [dependencies]
 indexmap = { workspace = true, features = ["serde"] }
 ahash.workspace = true
+arcstr.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }

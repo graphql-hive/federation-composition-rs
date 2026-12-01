@@ -5,24 +5,25 @@
 //! allocation. While an [`InternScope`] is active on the thread, equal strings become one atom,
 //! so a name that appears in many subgraphs, or on many nodes of a document, is stored once.
 
+use arcstr::ArcStr;
 use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fmt;
 use std::ops::Deref;
-use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// An immutable string whose clones share one allocation.
+/// An immutable string whose clones share one allocation: one pointer, to the reference count,
+/// the length and the bytes.
 #[derive(Clone, Default, Hash, PartialOrd, Ord)]
-pub struct Atom(Arc<str>);
+pub struct Atom(ArcStr);
 
 impl PartialEq for Atom {
     /// Interned atoms of equal strings are one allocation, so most equal pairs are found
     /// without reading the strings.
     fn eq(&self, other: &Atom) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || *self.0 == *other.0
+        ArcStr::ptr_eq(&self.0, &other.0) || *self.0 == *other.0
     }
 }
 
@@ -73,12 +74,12 @@ impl From<&str> for Atom {
             Some(atoms) => match atoms.get(s) {
                 Some(atom) => atom.clone(),
                 None => {
-                    let atom = Atom(Arc::from(s));
+                    let atom = Atom(ArcStr::from(s));
                     atoms.insert(atom.clone());
                     atom
                 }
             },
-            None => Atom(Arc::from(s)),
+            None => Atom(ArcStr::from(s)),
         })
     }
 }
@@ -193,17 +194,17 @@ mod tests {
 
     #[test]
     fn atoms_share_an_allocation_inside_a_scope() {
-        assert!(!Arc::ptr_eq(&Atom::from("User").0, &Atom::from("User").0));
+        assert!(!ArcStr::ptr_eq(&Atom::from("User").0, &Atom::from("User").0));
         let scope = InternScope::enter();
         let a = Atom::from("User");
         {
             let _inner = InternScope::enter();
-            assert!(Arc::ptr_eq(&a.0, &Atom::from(String::from("User")).0));
+            assert!(ArcStr::ptr_eq(&a.0, &Atom::from(String::from("User")).0));
         }
-        assert!(Arc::ptr_eq(&a.0, &Atom::from("User").0));
+        assert!(ArcStr::ptr_eq(&a.0, &Atom::from("User").0));
         assert_eq!(a, "User");
         assert_ne!(Atom::from("Query"), a);
         drop(scope);
-        assert!(!Arc::ptr_eq(&a.0, &Atom::from("User").0));
+        assert!(!ArcStr::ptr_eq(&a.0, &Atom::from("User").0));
     }
 }

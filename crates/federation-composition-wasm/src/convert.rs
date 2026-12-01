@@ -208,7 +208,7 @@ fn join(j: Option<JoinIn>) -> core::JoinAst {
                     args.into_iter()
                         .map(|a| core::JoinFieldContextArgumentAst {
                             name: a.name.into(),
-                            r#type: a.ty,
+                            r#type: a.ty.into(),
                             context: a.context,
                             selection: a.selection,
                         })
@@ -278,7 +278,7 @@ impl From<FieldArgumentIn> for core::FieldArgumentAst {
         let c = a.common;
         core::FieldArgumentAst {
             name: a.name.into(),
-            r#type: a.ty,
+            r#type: a.ty.into(),
             kind: match a.kind {
                 ArgumentKindIn::Scalar => ArgumentKind::Scalar,
                 ArgumentKindIn::Object => ArgumentKind::Object,
@@ -311,7 +311,7 @@ impl From<FieldIn> for core::FieldAst {
         let c = f.common;
         core::FieldAst {
             name: f.name.into(),
-            r#type: f.ty,
+            r#type: f.ty.into(),
             arguments: f.arguments.unwrap_or_default().into_iter().map(Into::into).collect(),
             join: join(c.join),
             inaccessible: c.inaccessible.unwrap_or(false),
@@ -345,7 +345,7 @@ impl From<InputFieldIn> for core::InputFieldAst {
         let c = f.common;
         core::InputFieldAst {
             name: f.name.into(),
-            r#type: f.ty,
+            r#type: f.ty.into(),
             default_value: f.default_value,
             tags: c.tags.unwrap_or_default(),
             inaccessible: c.inaccessible.unwrap_or(false),

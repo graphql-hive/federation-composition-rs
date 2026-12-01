@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/composition/input-object-type.ts`.
 
-use crate::utils::collections::{IndexMap, IndexSet};
+use crate::supergraph::composition::common::AtomSet;
+use crate::utils::collections::IndexMap;
 use graphql_core::Atom;
 use graphql_core::Definition;
 
@@ -80,7 +81,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
 
             if field.r#type.ends_with('!') && !field_state.r#type.ends_with('!') {
                 // Replace the nullable type with a non-nullable type
-                field_state.r#type = field.r#type.to_string();
+                field_state.r#type = field.r#type.to_string().into();
             }
 
             if field.inaccessible {
@@ -113,7 +114,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
             field_state.by_graph.insert(
                 graph.id.clone(),
                 InputObjectFieldStateInGraph {
-                    r#type: field.r#type.to_string(),
+                    r#type: field.r#type.to_string().into(),
                     inaccessible: field.inaccessible,
                     default_value: field.default_value.clone(),
                     version: graph.version,
@@ -168,7 +169,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
                             .iter()
                             .map(|(graph, field_by_graph)| JoinFieldAst {
                                 graph: Some(graph.to_string()),
-                                r#type: Some(field_by_graph.r#type.clone()),
+                                r#type: Some(field_by_graph.r#type.to_string()),
                                 ..Default::default()
                             })
                             .collect()
@@ -208,7 +209,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectTypeState {
     pub name: Atom,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub has_definition: bool,
     pub description: Option<Description>,
@@ -222,9 +223,9 @@ pub struct InputObjectTypeState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectTypeFieldState {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
-    pub tags: IndexSet<Atom>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub cost: Option<f64>,
     pub default_value: Option<String>,
@@ -244,7 +245,7 @@ pub struct InputObjectTypeStateInGraph {
 /// `InputObjectFieldStateInGraph`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectFieldStateInGraph {
-    pub r#type: String,
+    pub r#type: Atom,
     pub inaccessible: bool,
     pub default_value: Option<String>,
     pub version: FederationVersion,
@@ -256,7 +257,7 @@ fn get_or_create_input_object_type<'s>(
 ) -> &'s mut InputObjectTypeState {
     get_or_insert_with(state, type_name, || InputObjectTypeState {
         name: type_name.to_string().into(),
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         has_definition: false,
         inaccessible: false,
         description: None,
@@ -276,9 +277,9 @@ fn get_or_create_field<'s>(
     get_or_insert_with(&mut object_type_state.fields, field_name, || {
         InputObjectTypeFieldState {
             name: field_name.to_string().into(),
-            r#type: field_type.to_string(),
+            r#type: field_type.to_string().into(),
             kind: field_kind,
-            tags: IndexSet::default(),
+            tags: AtomSet::default(),
             inaccessible: false,
             cost: None,
             default_value: None,
@@ -324,7 +325,7 @@ mod tests {
             fields: fields.into_iter().map(|f| (f.name.clone(), f)).collect(),
             extension: false,
             inaccessible: false,
-            tags: IndexSet::default(),
+            tags: crate::utils::collections::IndexSet::default(),
             is_definition: true,
             description: None,
             ast: Ast::default(),
