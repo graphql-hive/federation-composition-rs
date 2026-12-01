@@ -144,6 +144,11 @@ pub struct Resolvability<'s> {
 }
 
 impl<'s> Resolvability<'s> {
+    /// Room for the first record of `edges` edges, made once the graph is built.
+    pub fn reserve_edges(&mut self, edges: usize) {
+        self.first = vec![NONE; edges];
+    }
+
     fn records_of(&self, edge: EdgeId) -> impl Iterator<Item = &Record> {
         let mut at = self.first.get(edge.index()).copied().unwrap_or(NONE);
         std::iter::from_fn(move || {

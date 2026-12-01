@@ -414,7 +414,7 @@ impl<'s> MoveValidator<'s> {
                 });
             }
 
-            if !path.has_contexts(&field_move.required_contexts) {
+            if !path.has_contexts(field_move.required_contexts()) {
                 self.logger.group_end(|| {
                     format!(
                         "Cannot move to {} because an ancestor context is missing",

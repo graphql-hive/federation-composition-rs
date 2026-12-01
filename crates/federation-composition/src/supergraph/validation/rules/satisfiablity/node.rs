@@ -102,6 +102,11 @@ pub struct FieldName<'s> {
 }
 
 impl<'s> FieldName<'s> {
+    /// The interned id.
+    pub fn id(self) -> u32 {
+        self.id
+    }
+
     pub fn as_str(self) -> &'s str {
         self.name
     }
@@ -239,7 +244,6 @@ pub struct Node<'s> {
     /// NOTE(port): the TS keys them by type name, but always the node's own one, so each is a
     /// plain list. `entity__X` is never read.
     pub abstract_edge_indexes: EdgeIndexes,
-    pub cross_graph_edge_indexes: EdgeIndexes,
     /// `field__X` of `childrenIndex`, sorted by field name id.
     field_edge_indexes: Vec<(u32, EdgeIndexes)>,
     /// When a Node is visited, the names of the graphs that lead to it with @provides.
@@ -285,7 +289,6 @@ impl<'s> Node<'s> {
             contexts,
             is_leaf,
             abstract_edge_indexes: EdgeIndexes::new(),
-            cross_graph_edge_indexes: EdgeIndexes::new(),
             field_edge_indexes: Vec::new(),
             visited_graph_combos: RefCell::new(Vec::new()),
         }
@@ -294,7 +297,6 @@ impl<'s> Node<'s> {
     /// `withoutState()`: clears the children index and visited combos (used by `addSubgraph`).
     pub fn without_state(mut self) -> Self {
         self.abstract_edge_indexes.clear();
-        self.cross_graph_edge_indexes.clear();
         self.field_edge_indexes.clear();
         self.visited_graph_combos = RefCell::new(Vec::new());
         self
@@ -306,6 +308,11 @@ impl<'s> Node<'s> {
             Ok(i) => &self.field_edge_indexes[i].1,
             Err(_) => &[],
         }
+    }
+
+    /// Takes the field edge positions out of the node, by field id (see `Graph::freeze`).
+    pub fn take_field_edge_indexes(&mut self) -> Vec<(u32, EdgeIndexes)> {
+        std::mem::take(&mut self.field_edge_indexes)
     }
 
     pub fn add_field_edge(&mut self, field: FieldName<'_>, edge_at: usize) {

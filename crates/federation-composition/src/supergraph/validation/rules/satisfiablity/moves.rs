@@ -170,12 +170,12 @@ pub struct FieldMove<'s> {
     pub field_name: FieldName<'s>,
     pub requires: Option<Rc<Selection<'s>>>,
     pub provides: Option<Rc<Selection<'s>>>,
-    /// `_override` (the `override` getter/setter).
-    pub r#override: Option<FieldMoveOverride<'s>>,
+    /// `_override` (the `override` getter/setter). Boxed: few fields have one.
+    pub r#override: Option<Box<FieldMoveOverride<'s>>>,
     pub provided: bool,
     /// Mask of contexts that have to be set by an ancestor for the field's `@fromContext`
-    /// arguments to be resolvable.
-    pub required_contexts: ContextMask,
+    /// arguments to be resolvable; `None` for none (most fields).
+    required_contexts: Option<Box<ContextMask>>,
 }
 
 impl<'s> FieldMove<'s> {
@@ -193,10 +193,16 @@ impl<'s> FieldMove<'s> {
             field_name,
             requires,
             provides,
-            r#override,
+            r#override: r#override.map(Box::new),
             provided,
-            required_contexts,
+            required_contexts: (!required_contexts.is_zero()).then(|| Box::new(required_contexts)),
         }
+    }
+
+    /// The mask of contexts the field's `@fromContext` arguments need.
+    pub fn required_contexts(&self) -> &ContextMask {
+        static ZERO: std::sync::LazyLock<ContextMask> = std::sync::LazyLock::new(ContextMask::zero);
+        self.required_contexts.as_deref().unwrap_or(&ZERO)
     }
 }
 
@@ -223,8 +229,8 @@ impl fmt::Display for FieldMove<'_> {
             write!(f, ", on: {})", r#override.value)?;
         }
 
-        if !self.required_contexts.is_zero() {
-            write!(f, " @fromContext(mask: {})", self.required_contexts)?;
+        if !self.required_contexts().is_zero() {
+            write!(f, " @fromContext(mask: {})", self.required_contexts())?;
         }
 
         Ok(())

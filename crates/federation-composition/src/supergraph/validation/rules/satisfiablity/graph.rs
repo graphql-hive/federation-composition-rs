@@ -206,6 +206,30 @@ impl Adjacency {
     }
 }
 
+/// `field__X` of every node's `childrenIndex` once the graph is frozen: node `i`'s fields are
+/// `fields[nodes[i]..nodes[i + 1]]`, sorted by field id, and field `k`'s edge positions are
+/// `positions[starts[k]..starts[k + 1]]`. Empty until then (the nodes hold their own).
+#[derive(Debug, Default)]
+struct FieldEdges {
+    nodes: Vec<u32>,
+    fields: Vec<u32>,
+    starts: Vec<u32>,
+    positions: Vec<u32>,
+}
+
+impl FieldEdges {
+    fn of(&self, node: usize, field: u32) -> &[u32] {
+        let fields = &self.fields[self.nodes[node] as usize..self.nodes[node + 1] as usize];
+        match fields.binary_search(&field) {
+            Ok(k) => {
+                let k = self.nodes[node] as usize + k;
+                &self.positions[self.starts[k] as usize..self.starts[k + 1] as usize]
+            }
+            Err(_) => &[],
+        }
+    }
+}
+
 /// Nodes with more indirect edges than this get a [`WideIndirectEdges`].
 const WIDE: usize = 64;
 
@@ -223,6 +247,7 @@ pub struct Graph<'s> {
     /// `edge.resolvable` of every edge, recorded while walking.
     resolvability: RefCell<Resolvability<'s>>,
     edges_by_head_type_index: Adjacency,
+    field_edges: FieldEdges,
     /// Only read while the graph is built: [`Graph::freeze`] drops it.
     edges_by_tail_type_index: Adjacency,
     /// `indirectEdgesOfHead` of every node, laid out by [`Graph::index_indirect_edges`] once the
@@ -320,6 +345,7 @@ impl<'s> Graph<'s> {
             ignored: Vec::new(),
             resolvability: RefCell::default(),
             edges_by_head_type_index: Adjacency::default(),
+            field_edges: FieldEdges::default(),
             edges_by_tail_type_index: Adjacency::default(),
             indirect_edges: Vec::new(),
             indirect_edge_offsets: Vec::new(),
@@ -862,7 +888,7 @@ impl<'s> Graph<'s> {
             SelectionNode::Field(f) => f,
         };
 
-        let indexes = match self.node(head).field_edge_indexes(provided_field.field_name) {
+        let indexes = match self.field_edge_positions(head, provided_field.field_name) {
             indexes if !indexes.is_empty() => EdgeIndexes::from_slice(indexes),
             _ => {
                 let type_state = self.node(head).type_state;
@@ -897,6 +923,7 @@ impl<'s> Graph<'s> {
             };
             let field_move = self.field_move_of(edge).clone();
             let new_tail = self.duplicate_node(edge_tail);
+            let required_contexts = field_move.required_contexts().clone();
             let r#move = self.moves.field(FieldMove::new(
                 field_move.type_name,
                 field_move.field_name,
@@ -904,7 +931,7 @@ impl<'s> Graph<'s> {
                 field_move.provides,
                 None,
                 true,
-                field_move.required_contexts,
+                required_contexts,
             ));
             let new_edge = self.push_edge(Edge::new(edge_head, r#move, new_tail));
             self.replace_edge_at(edge_head.index(), edge_tail.index(), new_edge, index);
@@ -1007,7 +1034,10 @@ impl<'s> Graph<'s> {
         }
 
         drop(tail_keys);
-        self.edges.reserve_exact(edges_to_add.len());
+        // The `@provides` rewiring below adds a few more edges (copies of nodes' edges); the
+        // headroom keeps them from doubling the whole array.
+        self.edges
+            .reserve_exact(edges_to_add.len() + edges_to_add.len() / 32 + 1024);
         while let Some(edge) = edges_to_add.pop() {
             self.add_edge(edge);
         }
@@ -1255,7 +1285,7 @@ impl<'s> Graph<'s> {
             )));
         };
         let mut m = m.clone();
-        m.r#override = Some(r#override);
+        m.r#override = Some(Box::new(r#override));
         self.edges[edge.index()].r#move = self.moves.field(m);
         Ok(())
     }
@@ -1367,8 +1397,17 @@ impl<'s> Graph<'s> {
         })
     }
 
+    /// The positions of the field's edges in the head's edge list.
+    fn field_edge_positions(&self, head: NodeId, field_name: FieldName<'_>) -> &[u32] {
+        if self.field_edges.nodes.is_empty() {
+            self.node(head).field_edge_indexes(field_name)
+        } else {
+            self.field_edges.of(head.index(), field_name.id())
+        }
+    }
+
     pub fn field_edges_of_head(&self, head: NodeId, field_name: FieldName<'_>) -> EdgeList {
-        let indexes = self.node(head).field_edge_indexes(field_name);
+        let indexes = self.field_edge_positions(head, field_name);
         self.same_graph_edges(head, indexes.iter().map(|&i| (i, "field")))
             .collect()
     }
@@ -1383,17 +1422,32 @@ impl<'s> Graph<'s> {
     /// cross-graph edges too (`.filter((edge, i, all) => all.indexOf(edge) === i)`).
     /// Both position lists are increasing and an edge has one position in the head's list, so
     /// an abstract edge is a duplicate exactly when its position is a cross-graph one.
+    ///
+    /// The cross-graph positions are those whose edge goes to another graph (`cross-graph__X`
+    /// of `childrenIndex`, recorded as edges are added; an edge replaced at a position goes to a
+    /// copy of the same node, so the position stays one).
     fn scan_indirect_edges(&self, head: NodeId) -> impl Iterator<Item = EdgeId> + use<'_, 's> {
         let node = self.node(head);
-        let cross_graph = &node.cross_graph_edge_indexes;
+        let cross_graph: EdgeIndexes = self
+            .edges_by_head_type_index
+            .of(head.index())
+            .iter()
+            .enumerate()
+            .filter(|&(_, &edge)| self.node(self.edge(edge).tail).graph_id != node.graph_id)
+            .map(|(i, _)| i as u32)
+            .collect();
         let abstract_only = node
             .abstract_edge_indexes
             .iter()
             .filter(|i| cross_graph.binary_search(i).is_err())
             .map(|&i| (i, "abstract"));
+        let abstract_only: EdgeIndexes = abstract_only.map(|(i, _)| i).collect();
         self.same_graph_edges(
             head,
-            cross_graph.iter().map(|&i| (i, "cross-graph")).chain(abstract_only),
+            cross_graph
+                .into_iter()
+                .map(|i| (i, "cross-graph"))
+                .chain(abstract_only.into_iter().map(|i| (i, "abstract"))),
         )
     }
 
@@ -1450,10 +1504,24 @@ impl<'s> Graph<'s> {
     /// a frozen graph; [`Graph::index_indirect_edges`] runs before.
     pub fn freeze(&mut self) {
         self.edges_by_head_type_index.freeze();
-        self.edges_by_tail_type_index = Adjacency::default();
+        let field_edges = &mut self.field_edges;
+        field_edges.nodes.reserve_exact(self.nodes.len() + 1);
+        field_edges.nodes.push(0);
+        field_edges.starts.push(0);
         for node in &mut self.nodes {
-            node.cross_graph_edge_indexes = EdgeIndexes::new();
+            for (field, positions) in node.take_field_edge_indexes() {
+                field_edges.fields.push(field);
+                field_edges.positions.extend(positions);
+                field_edges.starts.push(field_edges.positions.len() as u32);
+            }
+            field_edges.nodes.push(field_edges.fields.len() as u32);
         }
+        field_edges.fields.shrink_to_fit();
+        field_edges.starts.shrink_to_fit();
+        field_edges.positions.shrink_to_fit();
+        let edges = self.edges.len();
+        self.resolvability.get_mut().reserve_edges(edges);
+        self.edges_by_tail_type_index = Adjacency::default();
         self.nodes.shrink_to_fit();
         self.edges.shrink_to_fit();
         self.moves.shrink_to_fit();
@@ -2076,7 +2144,6 @@ impl<'s> Graph<'s> {
         head_edges.push(edge_id);
         self.edges_by_tail_type_index.list_mut(tail.index()).push(edge_id);
 
-        let is_cross_graph_edge = self.nodes[head.index()].graph_id != self.nodes[tail.index()].graph_id;
         let head_node = &mut self.nodes[head.index()];
 
         match self.moves.get(edge.r#move) {
@@ -2094,10 +2161,6 @@ impl<'s> Graph<'s> {
             // `entity__X` of `childrenIndex`: nothing reads it.
             Move::Entity(_) => {}
             Move::Abstract(_) => push_edge_index(&mut head_node.abstract_edge_indexes, edge_index),
-        }
-
-        if is_cross_graph_edge {
-            push_edge_index(&mut head_node.cross_graph_edge_indexes, edge_index);
         }
 
         self.edges.push(edge);
