@@ -631,6 +631,81 @@ pub struct SubgraphState {
     pub federation: SubgraphFederation,
 }
 
+impl SubgraphState {
+    /// Drops the spare capacity of every map and list. A built state is only read.
+    fn shrink_to_fit(&mut self) {
+        fn args(args: &mut IndexMap<Atom, Argument>) {
+            args.shrink_to_fit();
+            for arg in args.values_mut() {
+                arg.ast.directives.shrink_to_fit();
+            }
+        }
+        fn fields(fields: &mut IndexMap<Atom, Field>) {
+            fields.shrink_to_fit();
+            for field in fields.values_mut() {
+                field.r#type.shrink_to_fit();
+                field.ast.directives.shrink_to_fit();
+                args(&mut field.args);
+            }
+        }
+        self.types.shrink_to_fit();
+        self.directives.shrink_to_fit();
+        for directive in self.directives.values_mut() {
+            directive.locations.shrink_to_fit();
+            args(&mut directive.args);
+        }
+        for ty in self.types.values_mut() {
+            match ty {
+                SubgraphType::Object(t) => {
+                    fields(&mut t.fields);
+                    t.keys.shrink_to_fit();
+                    t.fields_used_as_keys.shrink_to_fit();
+                    t.interfaces.shrink_to_fit();
+                    t.contexts.shrink_to_fit();
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::Interface(t) => {
+                    fields(&mut t.fields);
+                    t.keys.shrink_to_fit();
+                    t.fields_used_as_keys.shrink_to_fit();
+                    t.interfaces.shrink_to_fit();
+                    t.implemented_by.shrink_to_fit();
+                    t.contexts.shrink_to_fit();
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::InputObject(t) => {
+                    t.fields.shrink_to_fit();
+                    for field in t.fields.values_mut() {
+                        field.r#type.shrink_to_fit();
+                        field.ast.directives.shrink_to_fit();
+                    }
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::Union(t) => {
+                    t.members.shrink_to_fit();
+                    t.contexts.shrink_to_fit();
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::Enum(t) => {
+                    t.values.shrink_to_fit();
+                    t.input_type_references.shrink_to_fit();
+                    t.output_type_references.shrink_to_fit();
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::Scalar(t) => {
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+            }
+        }
+    }
+}
+
 const MISSING: &str = "MISSING";
 
 /// The expected root type names (`expectedQueryTypeName`, ...) the builder closures use for
@@ -884,8 +959,11 @@ impl SubgraphStateBuilder {
     }
 
     /// Moves the state out (validate.ts reads `builder.state` once validation is done).
+    /// The built state, without the spare capacity its maps and lists grew while building.
     pub fn into_state(self) -> SubgraphState {
-        self.state
+        let mut state = self.state;
+        state.shrink_to_fit();
+        state
     }
 }
 

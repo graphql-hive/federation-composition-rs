@@ -83,6 +83,7 @@ pub fn validate_supergraph<'a>(
     }
 
     state.compose_supergraph_state()?;
+    state.shrink_to_fit();
 
     // `runRules(postSupergraphRules)`.
     {

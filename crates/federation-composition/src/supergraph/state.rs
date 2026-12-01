@@ -158,6 +158,69 @@ impl<'a> SupergraphStateBuilder<'a> {
 
     /// `composeSupergraphState()`: runs the builders' `composeSupergraphState` over every
     /// type state (objects, then interfaces; the other builders have none).
+    /// Drops the spare capacity of the state's maps and lists. The state is only read once
+    /// every subgraph is visited.
+    pub fn shrink_to_fit(&mut self) {
+        let s = &mut self.state;
+        s.object_types.shrink_to_fit();
+        for t in s.object_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.fields.shrink_to_fit();
+            for f in t.fields.values_mut() {
+                f.by_graph.shrink_to_fit();
+                f.args.shrink_to_fit();
+                for a in f.args.values_mut() {
+                    a.by_graph.shrink_to_fit();
+                }
+            }
+        }
+        s.interface_types.shrink_to_fit();
+        for t in s.interface_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.fields.shrink_to_fit();
+            for f in t.fields.values_mut() {
+                f.by_graph.shrink_to_fit();
+                f.args.shrink_to_fit();
+                for a in f.args.values_mut() {
+                    a.by_graph.shrink_to_fit();
+                }
+            }
+        }
+        s.input_object_types.shrink_to_fit();
+        for t in s.input_object_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.fields.shrink_to_fit();
+            for f in t.fields.values_mut() {
+                f.by_graph.shrink_to_fit();
+            }
+        }
+        s.enum_types.shrink_to_fit();
+        for t in s.enum_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.values.shrink_to_fit();
+            for v in t.values.values_mut() {
+                v.by_graph.shrink_to_fit();
+            }
+        }
+        s.union_types.shrink_to_fit();
+        for t in s.union_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.members.shrink_to_fit();
+        }
+        s.scalar_types.shrink_to_fit();
+        for t in s.scalar_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+        }
+        s.directives.shrink_to_fit();
+        for d in s.directives.values_mut() {
+            d.by_graph.shrink_to_fit();
+            d.args.shrink_to_fit();
+            for a in d.args.values_mut() {
+                a.by_graph.shrink_to_fit();
+            }
+        }
+    }
+
     pub fn compose_supergraph_state(&mut self) -> JsResult<()> {
         // Directive, Scalar, Enum, InputObject: those builders have no `composeSupergraphState`.
         // Object

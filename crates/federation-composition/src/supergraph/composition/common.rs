@@ -44,6 +44,11 @@ impl<T> MapByGraph<T> {
         usize::from(self.first.is_some()) + self.rest.len()
     }
 
+    /// Drops the spare capacity.
+    pub fn shrink_to_fit(&mut self) {
+        self.rest.shrink_to_fit();
+    }
+
     pub fn is_empty(&self) -> bool {
         self.first.is_none()
     }
