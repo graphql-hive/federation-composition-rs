@@ -6,6 +6,7 @@ use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::{JsError, JsResult};
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 /// `InterfaceFieldNoImplementationRule(context, supergraph)`.
@@ -44,7 +45,7 @@ impl<'s> SupergraphVisitor<'s> for InterfaceFieldNoImplementationRule<'s> {
                 }
             };
 
-            let mut non_required_fields: Vec<&String> = Vec::new();
+            let mut non_required_fields: Vec<&Atom> = Vec::new();
 
             for (graph, interface_state_in_graph) in &interface_type_state.by_graph {
                 if !interface_state_in_graph.is_interface_object {

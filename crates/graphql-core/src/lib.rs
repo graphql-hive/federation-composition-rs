@@ -6,6 +6,7 @@
 // below. What the rest of this repository needs beyond it is in `__internal`.
 
 mod ast;
+mod atom;
 mod block_string;
 pub mod collections;
 mod directive_location;
@@ -25,6 +26,7 @@ mod validation;
 mod visitor;
 
 pub use ast::*;
+pub use atom::{Atom, InternScope};
 pub use directive_location::DirectiveLocation;
 pub use error::GraphQLError;
 pub use nesting::check_nesting_depth;

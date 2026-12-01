@@ -165,13 +165,13 @@ fn parse_fields(fields: &str) -> JsResult<Option<SelectionSet>> {
 fn value_node_to_string(node: &Value) -> String {
     match node {
         // `"name" in node`
-        Value::Variable(v) => v.name.value.clone(),
+        Value::Variable(v) => v.name.value.to_string(),
         // `"value" in node`
         Value::Int(v) => v.value.clone(),
         Value::Float(v) => v.value.clone(),
         Value::String(v) => v.value.clone(),
         Value::Boolean(v) => v.value.to_string(),
-        Value::Enum(v) => v.value.clone(),
+        Value::Enum(v) => v.value.to_string(),
         Value::List(v) => v.values.iter().map(value_node_to_string).collect::<Vec<_>>().join(","),
         Value::Object(_) => "OBJECT".to_string(),
         Value::Null(_) => "NULL".to_string(),
@@ -208,7 +208,7 @@ fn sort_by_keys<T: Clone>(nodes: &[T], keys: impl Fn(&T) -> Vec<Option<String>>)
 
 /// `get(node, "name.value")`.
 fn name_value(node: NodeRef<'_>) -> Option<String> {
-    node.name().map(|n| n.value.clone())
+    node.name().map(|n| n.value.to_string())
 }
 
 /// `sortNodes(nodes)`: one generic function for the TS overloads; the list kind is decided by
@@ -240,7 +240,7 @@ fn sort_nodes<T: AsNodeRef + Clone>(nodes: &[T]) -> Vec<T> {
 
     if is_of_kind_list(nodes, &[Kind::VariableDefinition]) {
         return sort_by_keys(nodes, |n| match n.as_node_ref() {
-            NodeRef::VariableDefinition(v) => vec![Some(v.variable.name.value.clone())],
+            NodeRef::VariableDefinition(v) => vec![Some(v.variable.name.value.to_string())],
             other => vec![name_value(other)],
         });
     }
@@ -266,7 +266,7 @@ fn sort_nodes<T: AsNodeRef + Clone>(nodes: &[T]) -> Vec<T> {
 
     if is_of_kind_list(nodes, &[Kind::Name]) {
         return sort_by_keys(nodes, |n| match n.as_node_ref() {
-            NodeRef::Name(name) => vec![Some(name.value.clone())],
+            NodeRef::Name(name) => vec![Some(name.value.to_string())],
             // `get(node, "value")` of a non-Name node in a list that starts with a Name.
             _ => vec![None],
         });

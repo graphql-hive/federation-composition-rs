@@ -12,7 +12,7 @@ fn types_with_all_fields_inaccessible_entries(output: &TagFilterTransformResult)
     output
         .types_with_all_fields_inaccessible
         .iter()
-        .map(|(name, value)| (name.clone(), *value))
+        .map(|(name, value)| (name.to_string(), *value))
         .collect()
 }
 

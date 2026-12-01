@@ -2,7 +2,7 @@
 
 use crate::shared::*;
 
-use federation_composition::compose_schema_contract;
+use federation_composition::__internal::contracts::schema_contract::compose_schema_contract;
 
 // TS: the spec file's top-level `describe` block has the file's name.
 #[allow(clippy::module_inception)]
@@ -13,7 +13,7 @@ mod compose_schema_contract {
     fn can_compose_a_schema_contract() {
         // `include: new Set("a")` is the set of the characters of "a".
         let result = compose_schema_contract(
-            &[
+            vec![
                 service(
                     "a",
                     parse(
@@ -119,7 +119,7 @@ mod compose_schema_contract {
     #[test]
     fn keeps_types_referenced_by_composed_directives_when_removing_unreachable_types() {
         let result = compose_schema_contract(
-            &[service_with_url(
+            vec![service_with_url(
                 "products",
                 "https://products.example.com/graphql",
                 parse(
@@ -203,7 +203,7 @@ mod compose_schema_contract {
     "#;
 
         let result = compose_schema_contract(
-            &[
+            vec![
                 service_with_url("FOO_GRAPHQL", "https://lol.de", parse(sdl).unwrap()),
                 service_with_url("FOO2_GRAPHQL", "https://trolol.de", parse(sdl2).unwrap()),
             ],
@@ -334,7 +334,7 @@ mod compose_schema_contract {
     "#;
 
         let result = compose_schema_contract(
-            &[
+            vec![
                 service_with_url("FOO_GRAPHQL", "https://lol.de", parse(sdl).unwrap()),
                 service_with_url("FOO2_GRAPHQL", "https://trolol.de", parse(sdl2).unwrap()),
             ],
@@ -469,7 +469,7 @@ mod compose_schema_contract {
     "#;
 
         let result = compose_schema_contract(
-            &[
+            vec![
                 service_with_url("FOO_GRAPHQL", "https://lol.de", parse(sdl).unwrap()),
                 service_with_url("FOO2_GRAPHQL", "https://trolol.de", parse(sdl2).unwrap()),
             ],
@@ -600,7 +600,7 @@ mod compose_schema_contract {
     "#;
 
         let result = compose_schema_contract(
-            &[
+            vec![
                 service_with_url("FOO_GRAPHQL", "https://lol.de", parse(sdl).unwrap()),
                 service_with_url("FOO2_GRAPHQL", "https://trolol.de", parse(sdl2).unwrap()),
             ],
@@ -733,7 +733,7 @@ mod compose_schema_contract {
     "#;
 
         let result = compose_schema_contract(
-            &[
+            vec![
                 service_with_url("FOO_GRAPHQL", "https://lol.de", parse(sdl).unwrap()),
                 service_with_url("FOO2_GRAPHQL", "https://trolol.de", parse(sdl2).unwrap()),
             ],
@@ -838,7 +838,7 @@ mod compose_schema_contract {
     #[test]
     fn contract_required_arguments_of_an_included_field_are_included() {
         let result = compose_schema_contract(
-            &[service(
+            vec![service(
                 "a",
                 parse(
                     r#"
@@ -874,7 +874,7 @@ mod compose_schema_contract {
     #[test]
     fn contract_optional_arguments_of_an_included_field_are_included() {
         let result = compose_schema_contract(
-            &[service(
+            vec![service(
                 "a",
                 parse(
                     r#"
@@ -910,7 +910,7 @@ mod compose_schema_contract {
     #[test]
     fn contract_optional_argument_with_its_own_tag_that_is_not_included_is_hidden() {
         let result = compose_schema_contract(
-            &[service(
+            vec![service(
                 "a",
                 parse(
                     r#"
@@ -947,7 +947,7 @@ mod compose_schema_contract {
     #[test]
     fn contract_untagged_argument_inherits_excluded_tag_of_its_field() {
         let result = compose_schema_contract(
-            &[service(
+            vec![service(
                 "a",
                 parse(
                     r#"
@@ -984,7 +984,7 @@ mod compose_schema_contract {
     #[test]
     fn contract_required_argument_with_a_tag_that_differs_from_the_field_tag_fails_composition() {
         let result = compose_schema_contract(
-            &[service(
+            vec![service(
                 "a",
                 parse(
                     r#"

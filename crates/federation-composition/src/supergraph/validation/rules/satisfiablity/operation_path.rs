@@ -113,7 +113,7 @@ impl OperationPath {
             .iter()
             .map(|&edge| {
                 let e = graph.edge(edge);
-                match &e.r#move {
+                match graph.move_of(edge) {
                     Move::Field(m) => Step::Field {
                         type_name: m.type_name,
                         field_name: m.field_name.as_str(),
@@ -150,7 +150,7 @@ impl OperationPath {
         let mut str = graph.node(self.root_node).to_string();
         for &edge in &self.previous_edges {
             let e = graph.edge(edge);
-            str += &format!(" -({})-> {}", e.r#move, graph.node(e.tail));
+            str += &format!(" -({})-> {}", graph.move_of(edge), graph.node(e.tail));
         }
         str
     }

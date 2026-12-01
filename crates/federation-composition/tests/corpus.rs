@@ -12,10 +12,10 @@
 //! `target/corpus-summary.json`.
 
 use federation_composition::__internal::compose::compose_services;
+use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
 use federation_composition::__internal::utils::js::JsError;
 use federation_composition::CompositionResult;
-use federation_composition::ServiceDefinition;
 use graphql_core::Document;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -59,7 +59,7 @@ fn run(case: &Case) -> Value {
     let internal = case.internal.as_ref().map(|i| InternalOptions {
         disable_validation_rules: i.disable_validation_rules.clone(),
     });
-    match compose_services(&services, internal.as_ref()) {
+    match compose_services(services.clone(), internal.as_ref()) {
         Err(thrown) => json!({ "thrown": thrown.to_js_string() }),
         Ok(CompositionResult::Failure(failure)) => json!({
             "errors": failure.errors().iter().map(|e| json!({ "message": e.message, "code": e.code() })).collect::<Vec<_>>()

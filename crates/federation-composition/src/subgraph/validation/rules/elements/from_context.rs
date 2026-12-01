@@ -8,6 +8,7 @@ use crate::subgraph::state::{FromContext, SpecName, SubgraphType};
 use crate::subgraph::validation::validation_context::{MarkAsUsedReason, SubgraphRule, SubgraphValidationContext};
 use crate::utils::collections::{IndexMap, IndexSet};
 use crate::utils::js::JsResult;
+use graphql_core::Atom;
 use graphql_core::{ConstDirective, FieldDefinition, InputValueDefinition, Kind, SelectionSet, Type};
 use graphql_core::{Definition, Directive, GraphQLError, NodeRef, Selection, Value, VisitAction, VisitInfo, Visitor};
 
@@ -17,7 +18,7 @@ use super::{finish, is_interface_kind, is_object_kind, node_name};
 /// Visitor callbacks: `DirectiveDefinition` (`validateDirectiveAgainstOriginal`), `Directive`.
 /// Fields: the locals of the TS factory.
 pub struct FromContextDirectiveRules {
-    context_owners_by_name: IndexMap<String, Vec<ContextOwnerName>>,
+    context_owners_by_name: IndexMap<Atom, Vec<ContextOwnerName>>,
 }
 
 impl<'a> SubgraphRule<'a> for FromContextDirectiveRules {
@@ -113,7 +114,7 @@ impl FromContextDirectiveRules {
                 let interface_name = &implemented_interface.name.value;
                 let interface_type = context
                     .get_subgraph_object_or_interface_types()
-                    .get(interface_name)
+                    .get(interface_name.as_str())
                     .cloned();
 
                 if let Some(interface_type) =
@@ -174,7 +175,7 @@ impl FromContextDirectiveRules {
 
         let context_owner_names = self
             .context_owners_by_name
-            .get(&context_name)
+            .get(context_name.as_str())
             .filter(|owners| !owners.is_empty());
 
         let Some(context_owner_names) = context_owner_names else {
@@ -256,7 +257,7 @@ enum SelectableType {
     ObjectOrInterface {
         is_interface: bool,
         name: String,
-        fields: IndexMap<String, FieldDefinition>,
+        fields: IndexMap<Atom, FieldDefinition>,
         interfaces: Vec<String>,
         directives: Vec<ConstDirective>,
     },
@@ -319,7 +320,7 @@ enum ContextSelection {
         values: Vec<ContextValue>,
     },
     Conditional {
-        branches: IndexMap<String, Vec<ContextValue>>,
+        branches: IndexMap<Atom, Vec<ContextValue>>,
     },
     Invalid {
         reason: String,
@@ -342,8 +343,8 @@ enum CompiledContextValues {
     Invalid { reason: String },
 }
 
-fn index_context_owners(context: &SubgraphValidationContext<'_>) -> IndexMap<String, Vec<ContextOwnerName>> {
-    let mut owners_by_context: IndexMap<String, Vec<ContextOwnerName>> = IndexMap::default();
+fn index_context_owners(context: &SubgraphValidationContext<'_>) -> IndexMap<Atom, Vec<ContextOwnerName>> {
+    let mut owners_by_context: IndexMap<Atom, Vec<ContextOwnerName>> = IndexMap::default();
 
     for (type_name, type_def) in context.get_subgraph_object_or_interface_types() {
         for directive in &type_def.directives {
@@ -392,7 +393,7 @@ fn read_context_directive_name(context: &SubgraphValidationContext<'_>, directiv
 }
 
 fn remember_context_owner(
-    owners_by_context: &mut IndexMap<String, Vec<ContextOwnerName>>,
+    owners_by_context: &mut IndexMap<Atom, Vec<ContextOwnerName>>,
     context_name: Option<&str>,
     owner_name: &str,
 ) {
@@ -404,7 +405,7 @@ fn remember_context_owner(
     if let Some(owners) = owners_by_context.get_mut(context_name) {
         owners.push(owner_name.to_string());
     } else {
-        owners_by_context.insert(context_name.to_string(), vec![owner_name.to_string()]);
+        owners_by_context.insert(context_name.to_string().into(), vec![owner_name.to_string()]);
     }
 }
 
@@ -449,7 +450,7 @@ fn validate_selection(context: &mut SubgraphValidationContext<'_>, input: Valida
         return Ok(());
     }
 
-    let mut touched_type_conditions: IndexSet<String> = IndexSet::default();
+    let mut touched_type_conditions: IndexSet<Atom> = IndexSet::default();
 
     for owner_name in input.context_owner_names {
         let Some(owner) = validator.get_selectable_type(context, owner_name) else {
@@ -489,8 +490,8 @@ fn validate_selection(context: &mut SubgraphValidationContext<'_>, input: Valida
 struct SelectionValidator<'i> {
     context_name: &'i str,
     arg_def: &'i InputValueDefinition,
-    type_views: IndexMap<String, Option<SelectableType>>,
-    runtime_type_sets: IndexMap<String, IndexSet<String>>,
+    type_views: IndexMap<Atom, Option<SelectableType>>,
+    runtime_type_sets: IndexMap<Atom, IndexSet<Atom>>,
 }
 
 impl SelectionValidator<'_> {
@@ -505,26 +506,26 @@ impl SelectionValidator<'_> {
     ) -> Option<SelectableType> {
         if !self.type_views.contains_key(type_name) {
             self.type_views
-                .insert(type_name.to_string(), build_selectable_type(context, type_name));
+                .insert(type_name.to_string().into(), build_selectable_type(context, type_name));
         }
 
         self.type_views.get(type_name).cloned().flatten()
     }
 
     /// The object types the given type can be at runtime.
-    fn runtime_set_for(&mut self, context: &SubgraphValidationContext<'_>, ty: &SelectableType) -> IndexSet<String> {
+    fn runtime_set_for(&mut self, context: &SubgraphValidationContext<'_>, ty: &SelectableType) -> IndexSet<Atom> {
         // NOTE(port): `if (cached)` is always true for a `Set`, even an empty one.
         if let Some(cached) = self.runtime_type_sets.get(ty.name()) {
             return cached.clone();
         }
 
-        let runtime_types: IndexSet<String> = match ty {
+        let runtime_types: IndexSet<Atom> = match ty {
             SelectableType::ObjectOrInterface {
                 is_interface: false,
                 name,
                 ..
-            } => IndexSet::from_iter([name.clone()]),
-            SelectableType::Union { members, .. } => members.iter().cloned().collect(),
+            } => IndexSet::from_iter([Atom::from(name.as_str())]),
+            SelectableType::Union { members, .. } => members.iter().map(|m| Atom::from(m.as_str())).collect(),
             SelectableType::ObjectOrInterface { name, .. } => context
                 .get_subgraph_object_or_interface_types()
                 .iter()
@@ -536,7 +537,7 @@ impl SelectionValidator<'_> {
         };
 
         self.runtime_type_sets
-            .insert(ty.name().to_string(), runtime_types.clone());
+            .insert(ty.name().to_string().into(), runtime_types.clone());
         runtime_types
     }
 
@@ -736,8 +737,8 @@ impl SelectionValidator<'_> {
         &mut self,
         context: &mut SubgraphValidationContext<'_>,
         owner: &SelectableType,
-        branches: &IndexMap<String, Vec<ContextValue>>,
-        touched_type_conditions: &mut IndexSet<String>,
+        branches: &IndexMap<Atom, Vec<ContextValue>>,
+        touched_type_conditions: &mut IndexSet<Atom>,
     ) -> JsResult<bool> {
         let mut saw_applicable_branch = false;
         let runtime_types = self.runtime_set_for(context, owner);
@@ -854,7 +855,7 @@ fn context_selection_from_selection_set(selection_set: &SelectionSet) -> Context
         };
     }
 
-    let mut branches: IndexMap<String, Vec<ContextValue>> = IndexMap::default();
+    let mut branches: IndexMap<Atom, Vec<ContextValue>> = IndexMap::default();
 
     for selection in &values {
         let (on_type, next) = match selection {
@@ -874,7 +875,7 @@ fn context_selection_from_selection_set(selection_set: &SelectionSet) -> Context
         };
 
         // `Map.set` on an existing key keeps its position, like `IndexMap::insert`.
-        branches.insert(on_type.clone(), next.clone());
+        branches.insert(on_type.clone().into(), next.clone());
     }
 
     if branches.len() == values.len() {
@@ -888,7 +889,7 @@ fn context_selection_from_selection_set(selection_set: &SelectionSet) -> Context
 
 fn build_selectable_type(context: &SubgraphValidationContext<'_>, type_name: &str) -> Option<SelectableType> {
     if let Some(object_or_interface) = context.get_subgraph_object_or_interface_types().get(type_name) {
-        let mut fields: IndexMap<String, FieldDefinition> = IndexMap::default();
+        let mut fields: IndexMap<Atom, FieldDefinition> = IndexMap::default();
         for field in &object_or_interface.fields {
             fields.insert(field.name.value.clone(), field.clone());
         }
@@ -900,7 +901,7 @@ fn build_selectable_type(context: &SubgraphValidationContext<'_>, type_name: &st
             interfaces: object_or_interface
                 .interfaces
                 .iter()
-                .map(|item| item.name.value.clone())
+                .map(|item| item.name.value.to_string())
                 .collect(),
             directives: object_or_interface.directives.clone(),
         });
@@ -910,7 +911,7 @@ fn build_selectable_type(context: &SubgraphValidationContext<'_>, type_name: &st
         let union_state = context.state_builder.state.types.get(type_name);
         return Some(SelectableType::Union {
             name: type_name.to_string(),
-            members: union_members.iter().cloned().collect(),
+            members: union_members.iter().map(|s| s.to_string()).collect(),
             directives: match union_state {
                 Some(SubgraphType::Union(union_state)) => union_state.ast.directives.clone(),
                 _ => Vec::new(),
@@ -1004,7 +1005,7 @@ fn compile_context_values(selection_set: &SelectionSet) -> CompiledContextValues
 
         values.push(match selection {
             Selection::Field(field) => ContextValue::Field {
-                field: field.name.value.clone(),
+                field: field.name.value.to_string(),
                 next: nested,
             },
             _ => ContextValue::OnType {
@@ -1012,7 +1013,7 @@ fn compile_context_values(selection_set: &SelectionSet) -> CompiledContextValues
                     Selection::InlineFragment(fragment) => fragment
                         .type_condition
                         .as_ref()
-                        .map(|condition| condition.name.value.clone()),
+                        .map(|condition| condition.name.value.to_string()),
                     _ => None,
                 },
                 next: nested.unwrap_or_default(),
@@ -1122,8 +1123,8 @@ mod tests {
         );
 
         let mut branches = IndexMap::default();
-        branches.insert("A".to_string(), vec![field("id", None)]);
-        branches.insert("B".to_string(), vec![field("name", None)]);
+        branches.insert("A".to_string().into(), vec![field("id", None)]);
+        branches.insert("B".to_string().into(), vec![field("name", None)]);
         assert_eq!(
             classify("{ ... on A { id } ... on B { name } }"),
             ContextSelection::Conditional { branches }

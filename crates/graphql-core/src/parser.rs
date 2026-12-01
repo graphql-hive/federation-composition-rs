@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use crate::ast::*;
+use crate::atom::Atom;
 use crate::directive_location::DirectiveLocation;
 use crate::error::GraphQLError;
 use crate::lexer::{token_desc, token_kind_desc, Lexer, Token, TokenKind};
@@ -124,7 +125,7 @@ impl<'s> Parser<'s> {
     fn parse_name(&mut self) -> PResult<Name> {
         let token = self.expect_token(TokenKind::Name)?;
         Ok(Name {
-            value: token_value(token),
+            value: Atom::from(token.value.as_deref().unwrap_or_default()),
         })
     }
 
@@ -411,8 +412,8 @@ impl<'s> Parser<'s> {
                     Some("true") => Value::Boolean(BooleanValue { value: true }),
                     Some("false") => Value::Boolean(BooleanValue { value: false }),
                     Some("null") => Value::Null(NullValue {}),
-                    _ => Value::Enum(EnumValue {
-                        value: token_value(token),
+                    value => Value::Enum(EnumValue {
+                        value: Atom::from(value.unwrap_or_default()),
                     }),
                 })
             }

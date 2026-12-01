@@ -39,7 +39,7 @@ impl<'s> WalkTracker<'s> {
 
     /// `move(edge)`: `edge` is a supergraph-graph edge. Throws for an entity edge.
     pub fn r#move(&self, supergraph: &Graph<'s>, edge: EdgeId) -> JsResult<WalkTracker<'s>> {
-        match &supergraph.edge(edge).r#move {
+        match supergraph.move_of(edge) {
             Move::Field(field_move) => {
                 if let Some(r#override) = &field_move.r#override {
                     if let Some(label) = r#override.label.filter(|l| !l.is_empty()) {
@@ -215,7 +215,7 @@ impl<'s> Walker<'s> {
         for step in steps {
             let is_edge_ignored = |edge: EdgeId| -> bool {
                 match step {
-                    Step::Field { field_name, .. } => match &supergraph.edge(edge).r#move {
+                    Step::Field { field_name, .. } => match supergraph.move_of(edge) {
                         Move::Field(field_move) => field_move.field_name.as_str() != *field_name,
                         _ => true,
                     },
@@ -343,8 +343,7 @@ impl<'s> Walker<'s> {
             // but only one of them may provide a context required by a `@fromContext` argument.
             let has_provides = edge.is_some_and(|edge| {
                 merged_graph
-                    .edge(edge)
-                    .r#move
+                    .move_of(edge)
                     .as_field()
                     .is_some_and(|m| m.provides.is_some())
             });
@@ -404,7 +403,7 @@ impl<'s> Walker<'s> {
             return Err(JsError::error("Expected edge to have a FieldMove or AbstractMove"));
         }
 
-        if let Move::Field(field_move) = &se.r#move {
+        if let Move::Field(field_move) = supergraph.move_of(super_edge) {
             if let Some(r#override) = &field_move.r#override {
                 if let Some(label) = r#override.label.filter(|l| !l.is_empty()) {
                     let label_value = state.label_values.get(label);
@@ -423,7 +422,7 @@ impl<'s> Walker<'s> {
 
         let mut next_state = state.r#move(supergraph, super_edge)?;
         let mut shortest_path_per_tail = ShortestPaths::new();
-        let (target_type_name, target_field_name) = match &se.r#move {
+        let (target_type_name, target_field_name) = match supergraph.move_of(super_edge) {
             Move::Field(field_move) => (field_move.type_name, Some(field_move.field_name)),
             _ => (supergraph.node(se.tail).type_name, None),
         };

@@ -12,8 +12,9 @@
 //! `node crates/federation-composition-napi/build.mjs` builds the addon.
 #![cfg(not(target_family = "wasm"))]
 
+use federation_composition::__internal::compose::ParsedService;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
-use federation_composition::{CompositionResult as CoreResult, ServiceDefinition};
+use federation_composition::CompositionResult as CoreResult;
 use napi_derive::napi;
 
 /// A subgraph: its name, optional URL and SDL.
@@ -53,7 +54,7 @@ pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions
         .into_iter()
         .map(|s| {
             let type_defs = graphql_core::parse(&s.sdl).map_err(|e| napi::Error::from_reason(e.message))?;
-            Ok(ServiceDefinition {
+            Ok(ParsedService {
                 name: s.name,
                 url: s.url,
                 type_defs,
@@ -61,20 +62,13 @@ pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions
         })
         .collect::<napi::Result<Vec<_>>>()?;
 
-    let result = match internal {
-        // The public entry point also enforces the input limits (nesting depth).
-        None => {
-            federation_composition::compose_services(&services).map_err(|e| napi::Error::from_reason(e.to_string()))
-        }
-        // Only upstream's test suite passes `__internal`.
-        Some(i) => federation_composition::__internal::compose::compose_services(
-            &services,
-            Some(&CoreInternalOptions {
-                disable_validation_rules: i.disable_validation_rules,
-            }),
-        )
-        .map_err(|e| napi::Error::from_reason(e.to_string())),
-    }?;
+    // The parser enforces the input limits (nesting depth). Only upstream's test suite passes
+    // `__internal`.
+    let internal = internal.map(|i| CoreInternalOptions {
+        disable_validation_rules: i.disable_validation_rules,
+    });
+    let result = federation_composition::__internal::compose::compose_services(services, internal.as_ref())
+        .map_err(|e| napi::Error::from_reason(e.message()))?;
 
     Ok(match result {
         CoreResult::Success(success) => CompositionResult {

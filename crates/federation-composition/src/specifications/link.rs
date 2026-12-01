@@ -1,6 +1,7 @@
 //! Port of `src/specifications/link.ts`.
 
 use crate::utils::collections::IndexMap;
+use graphql_core::Atom;
 use graphql_core::{
     Argument, ConstArgument, ConstDirective, Directive, ListValue, Name, ObjectField, ObjectValue, StringValue, Value,
 };
@@ -286,7 +287,7 @@ fn parse_link_import_bindings(import_string: &str) -> JsResult<Vec<LinkImport>> 
             let Json5Value::String(name) = name else {
                 return Err(JsError::type_error("binding.name.startsWith is not a function"));
             };
-            let name_kind = kind_of(name);
+            let name_kind = kind_of(&&name);
 
             let as_ = match &binding {
                 Json5Value::Object(object) => object.get("as").filter(|v| v.is_truthy()),
@@ -304,7 +305,7 @@ fn parse_link_import_bindings(import_string: &str) -> JsResult<Vec<LinkImport>> 
             let Json5Value::String(as_) = as_ else {
                 return Err(JsError::type_error("binding.as.startsWith is not a function"));
             };
-            let alias_kind = kind_of(as_);
+            let alias_kind = kind_of(&&as_);
 
             if name_kind != alias_kind {
                 return Err(JsError::error(format!("{name} and {as_} must be of the same kind")));
@@ -333,10 +334,10 @@ pub fn merge_links<'l>(links: impl IntoIterator<Item = &'l Link>) -> Vec<Link> {
     }
 
     // group by identity
-    let mut group_by_identity: IndexMap<String, Group> = IndexMap::default();
+    let mut group_by_identity: IndexMap<Atom, Group> = IndexMap::default();
 
     for link in links {
-        match group_by_identity.get_mut(&link.identity) {
+        match group_by_identity.get_mut(link.identity.as_str()) {
             None => {
                 let imported_directives: Vec<&LinkImport> = link
                     .imports
@@ -349,7 +350,7 @@ pub fn merge_links<'l>(links: impl IntoIterator<Item = &'l Link>) -> Vec<Link> {
                 }
 
                 group_by_identity.insert(
-                    link.identity.clone(),
+                    link.identity.clone().into(),
                     Group {
                         name: link.name.clone(),
                         highest_version: link.version.clone().unwrap_or_default(),
@@ -403,7 +404,7 @@ pub fn merge_links<'l>(links: impl IntoIterator<Item = &'l Link>) -> Vec<Link> {
     group_by_identity
         .into_iter()
         .map(|(identity, link)| Link {
-            identity,
+            identity: identity.to_string(),
             version: Some(link.highest_version),
             imports: link
                 .imports

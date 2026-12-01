@@ -1,5 +1,6 @@
 //! Port of `src/subgraph/validation/rules/elements/key.ts`.
 
+use graphql_core::Atom;
 use std::rc::Rc;
 
 use crate::graphql::printer::print;
@@ -55,7 +56,7 @@ struct KeyFieldsInterceptor<'r> {
     type_name: &'r str,
     printed_fields_value: &'r str,
     is_valid: bool,
-    fields_used_in_key: IndexSet<String>,
+    fields_used_in_key: IndexSet<Atom>,
 }
 
 impl<'a> VisitFieldsInterceptor<'a> for KeyFieldsInterceptor<'_> {
@@ -66,7 +67,7 @@ impl<'a> VisitFieldsInterceptor<'a> for KeyFieldsInterceptor<'_> {
     ) -> JsResult<()> {
         // Mark the field as used in the key when it's a field of the type annotated with @key
         if info.type_definition.name.value == self.type_name {
-            self.fields_used_in_key.insert(info.field_name.clone());
+            self.fields_used_in_key.insert(info.field_name.clone().into());
         }
         context.mark_as_key_field(&format!("{}.{}", info.type_definition.name.value, info.field_name));
         Ok(())

@@ -13,7 +13,7 @@ pub fn value_from_ast_untyped(value_node: &Value) -> Option<JsValue> {
         Value::Int(int) => JsValue::Number(js_parse_int(&int.value)),
         Value::Float(float) => JsValue::Number(js_parse_float(&float.value)),
         Value::String(s) => JsValue::String(s.value.clone()),
-        Value::Enum(e) => JsValue::String(e.value.clone()),
+        Value::Enum(e) => JsValue::String(e.value.to_string()),
         Value::Boolean(b) => JsValue::Boolean(b.value),
         // NOTE(port): only a variable is `undefined`, and the values this
         // crate coerces are constant (SDL), so items and fields are never
@@ -30,7 +30,7 @@ pub fn value_from_ast_untyped(value_node: &Value) -> Option<JsValue> {
             let mut map = IndexMap::default();
             for field in &object.fields {
                 let value = value_from_ast_untyped(&field.value).unwrap_or(JsValue::Null);
-                map.insert(field.name.value.clone(), value);
+                map.insert(field.name.value.to_string(), value);
             }
             JsValue::Object(map)
         }

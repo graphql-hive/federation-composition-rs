@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/validation/rules/directive-composition-rule.ts`.
 
 use crate::utils::collections::{IndexMap, IndexSet};
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 use crate::specifications::link::LinkImportKind;
@@ -29,11 +30,11 @@ impl<'s> SupergraphRule<'s> for DirectiveCompositionRule {
     const NAME: &'static str = "DirectiveCompositionRule";
 
     fn new(context: &mut SupergraphValidationContext, supergraph: &'s SupergraphState) -> JsResult<Self> {
-        let mut link_identity_to_major_version: IndexMap<String, f64> = IndexMap::default();
+        let mut link_identity_to_major_version: IndexMap<Atom, f64> = IndexMap::default();
         // Map<originalDirectiveName, Map<appliedName, Set<graph>>>
-        let mut applied_directive_to_graphs: IndexMap<String, IndexMap<String, IndexSet<String>>> = IndexMap::default();
+        let mut applied_directive_to_graphs: IndexMap<Atom, IndexMap<Atom, IndexSet<Atom>>> = IndexMap::default();
         // Map<appliedName, Set<linkIdentity>>
-        let mut applied_directive_to_link_identities: IndexMap<String, IndexSet<String>> = IndexMap::default();
+        let mut applied_directive_to_link_identities: IndexMap<Atom, IndexSet<Atom>> = IndexMap::default();
 
         for link_with_graph in &supergraph.links {
             let link = &link_with_graph.link;
@@ -43,7 +44,7 @@ impl<'s> SupergraphRule<'s> for DirectiveCompositionRule {
                 let replaced = version.replacen('v', "", 1);
                 let major = parse_int(replaced.split('.').next().unwrap_or(""));
 
-                let existing = link_identity_to_major_version.get(&link.identity).copied();
+                let existing = link_identity_to_major_version.get(link.identity.as_str()).copied();
                 // NOTE(port): `existing !== major` is true for `NaN`, as `!=` is on `f64`.
                 if let Some(existing) = existing.filter(|e| *e != major) {
                     let mut extensions = IndexMap::default();
@@ -63,7 +64,7 @@ impl<'s> SupergraphRule<'s> for DirectiveCompositionRule {
                         extensions,
                     ));
                 } else {
-                    link_identity_to_major_version.insert(link.identity.clone(), major);
+                    link_identity_to_major_version.insert(link.identity.clone().into(), major);
                 }
             }
 
@@ -74,17 +75,17 @@ impl<'s> SupergraphRule<'s> for DirectiveCompositionRule {
 
                     // Look for directives, their aliases and graphs.
                     applied_directive_to_graphs
-                        .entry(original_name)
+                        .entry(original_name.into())
                         .or_default()
-                        .entry(applied_name.clone())
+                        .entry(applied_name.clone().into())
                         .or_default()
-                        .insert(link_with_graph.graph.clone());
+                        .insert(link_with_graph.graph.clone().into());
 
                     // Look for directives linked from different specs
                     applied_directive_to_link_identities
-                        .entry(applied_name)
+                        .entry(applied_name.into())
                         .or_default()
-                        .insert(link.identity.clone());
+                        .insert(link.identity.clone().into());
                 }
             }
         }

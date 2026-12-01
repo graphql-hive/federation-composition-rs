@@ -343,7 +343,7 @@ impl<'s> MoveValidator<'s> {
 
     /// `edge` is a field edge.
     fn can_access_field_with_override(&self, edge: EdgeId, override_labels: &OverrideLabels<'s>) -> bool {
-        let Some(field_move) = self.supergraph.edge(edge).r#move.as_field() else {
+        let Some(field_move) = self.supergraph.move_of(edge).as_field() else {
             return true;
         };
         let Some(r#override) = &field_move.r#override else {
@@ -389,7 +389,7 @@ impl<'s> MoveValidator<'s> {
 
         // Access guards always run and are never cached.
         // Keep this order so override/external errors are reported before context errors.
-        if let Move::Field(field_move) = &e.r#move {
+        if let Move::Field(field_move) = graph.move_of(edge) {
             if !self.can_access_field_with_override(edge, label_values) {
                 self.logger.group_end(|| {
                     format!(
@@ -427,7 +427,7 @@ impl<'s> MoveValidator<'s> {
             }
         }
 
-        let resolvability = e.get_resolvability(visited_graphs, tail.graph_name_id, label_values);
+        let resolvability = graph.get_resolvability(edge, visited_graphs, tail.graph_name_id, label_values);
 
         if let Some(resolvability) = resolvability {
             self.logger.group_end(|| {
@@ -441,7 +441,7 @@ impl<'s> MoveValidator<'s> {
             return Ok(resolvability);
         }
 
-        if let Move::Field(field_move) = &e.r#move {
+        if let Move::Field(field_move) = graph.move_of(edge) {
             if let Some(requires) = &field_move.requires {
                 self.logger.log("Detected @requires");
 
@@ -465,7 +465,7 @@ impl<'s> MoveValidator<'s> {
                 )? {
                     self.logger
                         .group_end(|| format!("Can move to {}", graph.edge_to_string(edge)));
-                    return Ok(e.set_resolvable(true, new_visited_graphs, label_values.clone(), None));
+                    return Ok(graph.set_resolvable(edge, true, &new_visited_graphs, label_values));
                 }
 
                 self.logger.group_end(|| {
@@ -482,27 +482,23 @@ impl<'s> MoveValidator<'s> {
 
             self.logger
                 .group_end(|| format!("Can move to {}", graph.edge_to_string(edge)));
-            return Ok(e.set_resolvable(true, visited_graphs.clone(), label_values.clone(), None));
+            return Ok(graph.set_resolvable(edge, true, visited_graphs, label_values));
         }
 
         if !is_entity_edge(e) && !is_abstract_edge(e) {
             return Err(JsError::error("Expected edge to be entity or abstract"));
         }
 
-        let key_fields = match &e.r#move {
-            Move::Entity(m) => Some(m.key_fields.clone()),
-            Move::Abstract(m) => m.key_fields.clone(),
-            Move::Field(_) => None,
-        };
+        let key_fields = graph.move_of(edge).key_fields();
 
         let Some(key_fields) = key_fields else {
             self.logger
                 .group_end(|| format!("Can move to {}", graph.edge_to_string(edge)));
-            return Ok(e.set_resolvable(true, visited_graphs.clone(), label_values.clone(), None));
+            return Ok(graph.set_resolvable(edge, true, visited_graphs, label_values));
         };
 
         let new_visited_graphs = visited_graphs.with(tail.graph_name_id);
-        let new_visited_fields = concat_if_not_exists_fields(visited_fields, &key_fields);
+        let new_visited_fields = concat_if_not_exists_fields(visited_fields, key_fields);
 
         self.logger.log("Detected @key");
         self.logger
@@ -520,7 +516,7 @@ impl<'s> MoveValidator<'s> {
         if resolvable {
             self.logger
                 .group_end(|| format!("Can move to {}", graph.edge_to_string(edge)));
-            return Ok(e.set_resolvable(true, new_visited_graphs, label_values.clone(), None));
+            return Ok(graph.set_resolvable(edge, true, &new_visited_graphs, label_values));
         }
 
         self.logger.group_end(|| {
@@ -530,19 +526,14 @@ impl<'s> MoveValidator<'s> {
             )
         });
 
-        Ok(e.set_resolvable(
-            false,
-            new_visited_graphs,
-            label_values.clone(),
-            Some(LazyError::Key(edge)),
-        ))
+        Ok(graph.set_resolvable(edge, false, &new_visited_graphs, label_values))
     }
 }
 
 /// `MoveValidator.isExternal(edge)`: it only reads the merged graph.
 pub fn is_external(graph: &Graph<'_>, edge: EdgeId) -> bool {
     let e = graph.edge(edge);
-    let Move::Field(field_move) = &e.r#move else {
+    let Move::Field(field_move) = graph.move_of(edge) else {
         return false;
     };
 

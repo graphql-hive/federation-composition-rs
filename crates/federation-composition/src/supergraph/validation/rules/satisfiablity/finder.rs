@@ -55,12 +55,8 @@ pub enum PathFinderResult<'s> {
 pub type IndirectPathsQueueItem<'v, 's, 'q> = (GraphNameSet, VisitedFields<'v, 's>, Cow<'q, OperationPath>);
 
 /// `edge.move.keyFields` of an entity or abstract move (`None` for a field move).
-fn key_fields_of<'v, 's>(r#move: &'v Move<'s>) -> Option<&'v Selection<'s>> {
-    match r#move {
-        Move::Entity(m) => Some(&m.key_fields),
-        Move::Abstract(m) => m.key_fields.as_deref(),
-        Move::Field(_) => None,
-    }
+fn key_fields_of<'v, 's>(r#move: Move<'v, 's>) -> Option<&'v Selection<'s>> {
+    r#move.key_fields().map(|k| &**k)
 }
 
 /// `PathFinder`. Stateless apart from its references, so `MoveValidator` and `Walker` create
@@ -142,7 +138,7 @@ impl<'s> PathFinder<'s> {
                 continue;
             }
 
-            if let (Some(field_name), Move::Field(field_move)) = (field_name, &e.r#move) {
+            if let (Some(field_name), Move::Field(field_move)) = (field_name, graph.move_of(edge)) {
                 if field_move.field_name == field_name {
                     let resolvable = self.move_validator.is_edge_resolvable(
                         edge,
@@ -233,12 +229,12 @@ impl<'s> PathFinder<'s> {
         let graph = &*self.graph;
         let e = graph.edge(edge);
 
-        if matches!(e.r#move, Move::Field(_)) {
+        if e.r#move.is_field() {
             self.logger.group_end("Ignored");
             return Ok(());
         }
 
-        let key_fields = key_fields_of(&e.r#move);
+        let key_fields = key_fields_of(graph.move_of(edge));
         let tail = graph.node(e.tail);
 
         if resolved_graphs.contains(tail.graph_name_id) {
@@ -387,7 +383,7 @@ impl<'s> PathFinder<'s> {
             return;
         }
 
-        let key_fields = key_fields_of(&e.r#move);
+        let key_fields = key_fields_of(graph.move_of(edge));
 
         if let Some(key_fields) = &key_fields {
             if visited_fields.iter().any(|f| f.equals(key_fields)) {
@@ -467,7 +463,7 @@ impl<'s> PathFinder<'s> {
                 self.logger
                     .log(|| format!("Visited graphs: {}", graph.graph_names.join(&visited_graphs, ",")));
 
-                let edge_tail_graph_name = indirect.tail_graph;
+                let edge_tail_graph_name = indirect.tail_graph();
 
                 if visited_graphs.contains(edge_tail_graph_name) {
                     self.logger.group_end("Ignore: already visited graph");
@@ -479,7 +475,7 @@ impl<'s> PathFinder<'s> {
                     continue;
                 }
 
-                if edge_tail_graph_name == source_graph_name && !indirect.is_abstract {
+                if edge_tail_graph_name == source_graph_name && !indirect.is_abstract() {
                     // Prevent a situation where we are going back to the same graph
                     // The only exception is when we are moving to an abstract type
                     self.logger.group_end("Ignore: we are back to the same graph");
@@ -489,9 +485,9 @@ impl<'s> PathFinder<'s> {
                 // What `find_field_indirectly` and `find_type_indirectly` skip first, checked
                 // here so that the common case (a graph already resolved) reads no edge.
                 let ignored = if field_name.is_some() {
-                    indirect.is_field
+                    indirect.is_field()
                 } else {
-                    !indirect.is_abstract
+                    !indirect.is_abstract()
                 };
                 if ignored {
                     self.logger.group_end("Ignored");
@@ -506,7 +502,7 @@ impl<'s> PathFinder<'s> {
                     continue;
                 }
 
-                if let Some(key_fields) = indirect.key_fields {
+                if let Some(key_fields) = indirect.key_fields() {
                     if visited_fields.iter().any(|f| f.id() == key_fields) {
                         self.logger.group_end("Ignore: already visited fields");
                         continue;

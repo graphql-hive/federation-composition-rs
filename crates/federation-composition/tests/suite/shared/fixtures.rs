@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use federation_composition::ServiceDefinition;
+use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
 
 use super::testkit::service;
 use super::utils::graphql;

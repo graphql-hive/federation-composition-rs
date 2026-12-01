@@ -1,5 +1,6 @@
 //! Port of `src/supergraph/validation/rules/fields-of-the-same-type-rule.ts`.
 
+use graphql_core::Atom;
 use std::borrow::Cow;
 
 use crate::utils::collections::{IndexMap, IndexSet};
@@ -151,7 +152,7 @@ impl<'s> SupergraphVisitor<'s> for FieldsOfTheSameTypeRule {
 
         // PERF: the keys and graph names borrow from the state instead of being cloned.
         let mut type_to_graphs: IndexMap<Cow<'s, str>, Vec<&'s str>> = IndexMap::default();
-        let mut type_name_to_possible_type_names: IndexMap<Cow<'s, str>, IndexSet<String>> = IndexMap::default();
+        let mut type_name_to_possible_type_names: IndexMap<Cow<'s, str>, IndexSet<Atom>> = IndexMap::default();
 
         for (graph_name, field) in &field_state.by_graph {
             let type_name = strip_all_modifiers(field.r#type());
@@ -164,13 +165,13 @@ impl<'s> SupergraphVisitor<'s> for FieldsOfTheSameTypeRule {
                 Some(SubgraphType::Union(union_type)) => {
                     let list = type_name_to_possible_type_names.entry(type_name.clone()).or_default();
                     for member in &union_type.members {
-                        list.insert(member.clone());
+                        list.insert(member.to_string().into());
                     }
                 }
                 Some(SubgraphType::Interface(interface_type)) => {
                     let list = type_name_to_possible_type_names.entry(type_name.clone()).or_default();
                     for member in &interface_type.implemented_by {
-                        list.insert(member.clone());
+                        list.insert(member.to_string().into());
                     }
                 }
                 _ => {}

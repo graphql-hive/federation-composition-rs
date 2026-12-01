@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/validation/validation-context.ts`.
 
 use crate::utils::collections::IndexMap;
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 use crate::supergraph::composition::visitor::SupergraphVisitor;
@@ -13,7 +14,7 @@ pub struct SupergraphValidationContext {
     pub subgraph_states: SubgraphStates,
     reported_errors: Vec<GraphQLError>,
     /// `subgraphNameToIdMap` (a plain object in TS; only looked up).
-    subgraph_name_to_id_map: IndexMap<String, String>,
+    subgraph_name_to_id_map: IndexMap<Atom, String>,
     /// Writes to the supergraph state requested by the rules while it is visited.
     /// NOTE(port): not in the TS. `ListSizeSlicingArgumentsRule` mutates the visited field
     /// states in place (`fieldState.listSize.slicingArguments = ...`,
@@ -55,7 +56,7 @@ impl SupergraphStateUpdate {
             } => {
                 if let Some(list_size) = state
                     .object_types
-                    .get_mut(&type_name)
+                    .get_mut(type_name.as_str())
                     .and_then(|t| t.fields.get_mut(field_name.as_str()))
                     .and_then(|f| f.details_mut().list_size.as_mut())
                 {
@@ -69,7 +70,7 @@ impl SupergraphStateUpdate {
             } => {
                 if let Some(list_size) = state
                     .interface_types
-                    .get_mut(&type_name)
+                    .get_mut(type_name.as_str())
                     .and_then(|t| t.fields.get_mut(field_name.as_str()))
                     .and_then(|f| f.list_size.as_mut())
                 {
@@ -79,7 +80,7 @@ impl SupergraphStateUpdate {
             SupergraphStateUpdate::InterfaceFieldPrintRequireOneSlicingArgument { type_name, field_name } => {
                 if let Some(list_size) = state
                     .interface_types
-                    .get_mut(&type_name)
+                    .get_mut(type_name.as_str())
                     .and_then(|t| t.fields.get_mut(field_name.as_str()))
                     .and_then(|f| f.list_size.as_mut())
                 {
@@ -95,7 +96,7 @@ pub fn create_supergraph_validation_context(subgraph_states: SubgraphStates) -> 
     let mut subgraph_name_to_id_map = IndexMap::default();
 
     for (id, state) in &subgraph_states {
-        subgraph_name_to_id_map.insert(state.graph.name.clone(), id.clone());
+        subgraph_name_to_id_map.insert(state.graph.name.clone().clone(), id.to_string());
     }
 
     SupergraphValidationContext {
@@ -111,7 +112,7 @@ impl SupergraphValidationContext {
     pub fn graph_id_to_name(&self, id: &str) -> JsResult<String> {
         self.subgraph_states
             .get(id)
-            .map(|s| s.graph.name.clone())
+            .map(|s| s.graph.name.to_string())
             .ok_or_else(|| JsError::error(format!("Could not find subgraph with id {id}")))
     }
 

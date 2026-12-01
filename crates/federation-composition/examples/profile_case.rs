@@ -8,8 +8,8 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use federation_composition::__internal::compose::compose_services;
+use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
-use federation_composition::ServiceDefinition;
 use graphql_core::Document;
 use serde_json::Value;
 use std::time::{Duration, Instant};
@@ -48,7 +48,9 @@ fn main() {
     let deadline = Instant::now() + Duration::from_secs(seconds);
     let mut runs = 0u64;
     while Instant::now() < deadline {
-        std::hint::black_box(compose_services(&services, internal.as_ref()).expect("composition does not throw"));
+        std::hint::black_box(
+            compose_services(services.clone(), internal.as_ref()).expect("composition does not throw"),
+        );
         runs += 1;
     }
     eprintln!("{runs} compositions in {seconds}s");

@@ -16,9 +16,9 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use federation_composition::__internal::compose::compose_services;
+use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
 use federation_composition::CompositionResult;
-use federation_composition::ServiceDefinition;
 use graphql_core::Document;
 use serde::Deserialize;
 use serde_json::json;
@@ -98,7 +98,8 @@ fn main() {
 
         let run = || {
             if !e2e {
-                return compose_services(black_box(&services), internal.as_ref()).expect("composition does not throw");
+                return compose_services(black_box(services.clone()), internal.as_ref())
+                    .expect("composition does not throw");
             }
             let parsed: Vec<ServiceDefinition> = services
                 .iter()
@@ -109,7 +110,7 @@ fn main() {
                     type_defs: graphql_core::parse(sdl).expect("printed SDL parses"),
                 })
                 .collect();
-            let result = compose_services(&parsed, internal.as_ref()).expect("composition does not throw");
+            let result = compose_services(parsed, internal.as_ref()).expect("composition does not throw");
             if let CompositionResult::Success(success) = &result {
                 black_box(success.supergraph_sdl());
             }

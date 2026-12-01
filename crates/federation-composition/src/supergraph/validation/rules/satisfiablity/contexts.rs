@@ -3,6 +3,7 @@
 //! The TS stores context sets as `bigint` bitmasks; [`ContextMask`] is that bit set (it grows
 //! beyond 64/128 bits, one bit per distinct context).
 
+use graphql_core::Atom;
 use std::cell::RefCell;
 use std::fmt;
 
@@ -109,8 +110,8 @@ impl fmt::Display for ContextMask {
 #[derive(Clone, Copy, Debug)]
 pub struct ContextAwareType<'t> {
     pub name: &'t str,
-    pub contexts: &'t IndexSet<String>,
-    pub interfaces: &'t IndexSet<String>,
+    pub contexts: &'t IndexSet<Atom>,
+    pub interfaces: &'t IndexSet<Atom>,
 }
 
 /// `Contexts`: the contexts available on each type as a bitmask. Bits are assigned lazily the
@@ -120,8 +121,8 @@ pub struct ContextAwareType<'t> {
 #[derive(Debug, Default)]
 pub struct Contexts {
     /// The bit of each context is its index.
-    bit_by_context: RefCell<IndexSet<String>>,
-    pub by_type_name: IndexMap<String, ContextMask>,
+    bit_by_context: RefCell<IndexSet<Atom>>,
+    pub by_type_name: IndexMap<Atom, ContextMask>,
 }
 
 impl Contexts {
@@ -161,7 +162,7 @@ impl Contexts {
         self.bit_for(context)
     }
 
-    pub fn mask_for<'c>(&self, contexts: impl IntoIterator<Item = &'c String>) -> ContextMask {
+    pub fn mask_for<'c>(&self, contexts: impl IntoIterator<Item = &'c Atom>) -> ContextMask {
         // no contexts by default
         let mut mask = ContextMask::zero();
 
@@ -177,7 +178,7 @@ impl Contexts {
         let mut bit_by_context = self.bit_by_context.borrow_mut();
         let bit = match bit_by_context.get_index_of(context) {
             Some(bit) => bit,
-            None => bit_by_context.insert_full(context.to_string()).0,
+            None => bit_by_context.insert_full(context.to_string().into()).0,
         };
         ContextMask::bit(bit)
     }
@@ -188,7 +189,8 @@ impl Contexts {
         }
 
         let existing = self.by_type_name.get(type_name).cloned().unwrap_or_default();
-        self.by_type_name.insert(type_name.to_string(), existing.or(&mask));
+        self.by_type_name
+            .insert(type_name.to_string().into(), existing.or(&mask));
     }
 
     fn add_union_contexts(&mut self, supergraph_state: &SupergraphState) {
@@ -207,7 +209,7 @@ impl Contexts {
 
         // The list already has all parents, so one look is enough.
         for interface_name in ty.interfaces {
-            if let Some(interface_type) = supergraph_state.interface_types.get(interface_name) {
+            if let Some(interface_type) = supergraph_state.interface_types.get(interface_name.as_str()) {
                 mask.or_assign(&self.mask_for(&interface_type.contexts));
             }
         }
@@ -226,7 +228,7 @@ mod tests {
         assert_eq!(contexts.mask_of("auth"), ContextMask::bit(0));
         assert_eq!(contexts.mask_of("tenant"), ContextMask::bit(1));
         assert_eq!(contexts.mask_of("auth"), ContextMask::bit(0));
-        let both = contexts.mask_for(&["tenant".to_string(), "locale".to_string()]);
+        let both = contexts.mask_for(&[Atom::from("tenant"), Atom::from("locale")]);
         assert_eq!(both, ContextMask::bit(1).or(&ContextMask::bit(2)));
         assert_eq!(both.to_string(), "6");
     }

@@ -5,6 +5,7 @@
 //! `graphql_core::Visitor<'a, C>` for the validation rules, so a rule receives the context in
 //! every callback instead of capturing it.
 
+use graphql_core::Atom;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -71,8 +72,8 @@ pub struct KnownTypeDefinition<'a> {
 pub struct SimpleValidationContext<'a> {
     type_defs: &'a Document,
     reported_errors: Vec<GraphQLError>,
-    directive_definition_map: IndexMap<String, &'a DirectiveDefinition>,
-    type_definition_map: IndexMap<String, KnownTypeDefinition<'a>>,
+    directive_definition_map: IndexMap<Atom, &'a DirectiveDefinition>,
+    type_definition_map: IndexMap<Atom, KnownTypeDefinition<'a>>,
     /// The error a rule threw (see [`SimpleValidationContext::throw`]).
     thrown: Option<JsError>,
 }
@@ -81,8 +82,8 @@ pub struct SimpleValidationContext<'a> {
 /// NOTE(port): the TS takes the `TypeNodeInfo` but the returned object never uses it, so it is
 /// not a parameter here.
 pub fn create_simple_validation_context(type_defs: &Document) -> SimpleValidationContext<'_> {
-    let mut directive_definition_map: IndexMap<String, &DirectiveDefinition> = IndexMap::default();
-    let mut type_definition_map: IndexMap<String, KnownTypeDefinition<'_>> = IndexMap::default();
+    let mut directive_definition_map: IndexMap<Atom, &DirectiveDefinition> = IndexMap::default();
+    let mut type_definition_map: IndexMap<Atom, KnownTypeDefinition<'_>> = IndexMap::default();
 
     for definition in &type_defs.definitions {
         if let Definition::DirectiveDefinition(d) = definition {
@@ -219,23 +220,23 @@ pub struct SubgraphValidationContext<'a> {
     /// Directives and types available in the spec (some parts may not be available to a subgraph).
     known_spec: &'static SpecSchema,
     /// Object and interface types defined in a subgraph (merged definitions and extensions).
-    known_object_and_interface_subgraph_entities: IndexMap<String, Rc<ObjectOrInterface>>,
-    known_union_types_members: IndexMap<String, IndexSet<String>>,
+    known_object_and_interface_subgraph_entities: IndexMap<Atom, Rc<ObjectOrInterface>>,
+    known_union_types_members: IndexMap<Atom, IndexSet<Atom>>,
     /// `Map<string, TypeKind.OBJECT | TypeKind.INTERFACE>`.
-    typename_to_kind: IndexMap<String, TypeKind>,
+    typename_to_kind: IndexMap<Atom, TypeKind>,
     /// Directive definitions defined in a subgraph.
-    known_subgraph_directive_definitions: IndexMap<String, &'a DirectiveDefinition>,
-    leaf_type_names: IndexSet<String>,
+    known_subgraph_directive_definitions: IndexMap<Atom, &'a DirectiveDefinition>,
+    leaf_type_names: IndexSet<Atom>,
     reported_errors: Vec<GraphQLError>,
-    marked_as_external: IndexSet<String>,
-    marked_as_used: IndexSet<String>,
-    marked_as_key_field: IndexSet<String>,
-    overwritten_federation_definition_names: IndexSet<String>,
+    marked_as_external: IndexSet<Atom>,
+    marked_as_used: IndexSet<Atom>,
+    marked_as_key_field: IndexSet<Atom>,
+    overwritten_federation_definition_names: IndexSet<Atom>,
     /// Normalized directive name (e.g. `key`) to the names it is available under
     /// (`key`, `federation__key`, an import alias).
-    directive_alternative_names_map: IndexMap<String, IndexSet<String>>,
+    directive_alternative_names_map: IndexMap<Atom, IndexSet<Atom>>,
     /// Same as `directive_alternative_names_map`, for types.
-    type_alternative_names_map: IndexMap<String, IndexSet<String>>,
+    type_alternative_names_map: IndexMap<Atom, IndexSet<Atom>>,
     /// The first error thrown by a visitor callback (see [`Self::throw`]).
     thrown: Option<JsError>,
 }
@@ -258,10 +259,10 @@ pub fn create_subgraph_validation_context<'a>(
     let known_spec = crate::specifications::federation::known_spec_schema(version.as_str())
         .expect("createSpecSchema accepts every FederationVersion");
     // Object and interface types defined in a subgraph
-    let mut known_object_and_interface_subgraph_entities: IndexMap<String, ObjectOrInterface> = IndexMap::default();
-    let mut known_union_types_members: IndexMap<String, IndexSet<String>> = IndexMap::default();
+    let mut known_object_and_interface_subgraph_entities: IndexMap<Atom, ObjectOrInterface> = IndexMap::default();
+    let mut known_union_types_members: IndexMap<Atom, IndexSet<Atom>> = IndexMap::default();
 
-    let mut typename_to_kind: IndexMap<String, TypeKind> = IndexMap::default();
+    let mut typename_to_kind: IndexMap<Atom, TypeKind> = IndexMap::default();
 
     for def in &subgraph.type_defs.definitions {
         if is_union_node(def) {
@@ -270,10 +271,12 @@ pub fn create_subgraph_validation_context<'a>(
                 Definition::UnionTypeExtension(d) => (&d.name.value, &d.types),
                 _ => unreachable!("is_union_node"),
             };
-            match known_union_types_members.get_mut(name) {
+            match known_union_types_members.get_mut(name.as_str()) {
                 None => {
-                    known_union_types_members
-                        .insert(name.clone(), types.iter().map(|t| t.name.value.clone()).collect());
+                    known_union_types_members.insert(
+                        name.to_string().into(),
+                        types.iter().map(|t| t.name.value.to_string().into()).collect(),
+                    );
                 }
                 Some(found) => {
                     for named_type in types {
@@ -336,7 +339,7 @@ pub fn create_subgraph_validation_context<'a>(
             },
         );
 
-        let Some(found) = known_object_and_interface_subgraph_entities.get_mut(&copy.name.value) else {
+        let Some(found) = known_object_and_interface_subgraph_entities.get_mut(copy.name.value.as_str()) else {
             known_object_and_interface_subgraph_entities.insert(copy.name.value.clone(), copy);
             continue;
         };
@@ -353,16 +356,16 @@ pub fn create_subgraph_validation_context<'a>(
     }
 
     // Directive definitions defined in a subgraph
-    let mut known_subgraph_directive_definitions: IndexMap<String, &'a DirectiveDefinition> = IndexMap::default();
+    let mut known_subgraph_directive_definitions: IndexMap<Atom, &'a DirectiveDefinition> = IndexMap::default();
     for def in &subgraph.type_defs.definitions {
         if let Definition::DirectiveDefinition(d) = def {
             known_subgraph_directive_definitions.insert(d.name.value.clone(), d);
         }
     }
 
-    let mut leaf_type_names: IndexSet<String> = graphql_core::specified_scalar_types()
+    let mut leaf_type_names: IndexSet<Atom> = graphql_core::specified_scalar_types()
         .iter()
-        .map(|t| t.name.to_string())
+        .map(|t| t.name.to_string().into())
         .collect();
 
     for def in &subgraph.type_defs.definitions {
@@ -383,7 +386,7 @@ pub fn create_subgraph_validation_context<'a>(
         }
     }
 
-    let mut overwritten_federation_definition_names: IndexSet<String> = IndexSet::default();
+    let mut overwritten_federation_definition_names: IndexSet<Atom> = IndexSet::default();
 
     // Build a map where the original name points to alternative names.
     //
@@ -394,14 +397,14 @@ pub fn create_subgraph_validation_context<'a>(
     //
     // Whenever we want to detect or get the @key directive, we use the "normalized" form instead of looking for @federation__key or @key or @whatever.
     // That's why we need this map, to take the normalized name and find the available one.
-    let mut directive_alternative_names_map: IndexMap<String, IndexSet<String>> = IndexMap::default();
+    let mut directive_alternative_names_map: IndexMap<Atom, IndexSet<Atom>> = IndexMap::default();
     for spec_directive in &available_spec.directives {
         let spec_name = &spec_directive.name.value;
         if let Some(normalized_name) = spec_name.strip_prefix("federation__") {
             // `name.replace("federation__", "")` on a prefixed name removes the prefix.
             if !directive_alternative_names_map.contains_key(normalized_name) {
                 directive_alternative_names_map
-                    .insert(normalized_name.to_string(), IndexSet::from_iter([spec_name.clone()]));
+                    .insert(normalized_name.into(), IndexSet::from_iter([Atom::from(spec_name)]));
             }
         } else {
             // TODO: get rid of `@` prefix in directive names of link.imports
@@ -410,24 +413,25 @@ pub fn create_subgraph_validation_context<'a>(
                 .find(|i| strip_at(&i.name) == spec_name.as_str())
                 .and_then(|i| i.alias.as_deref());
 
-            let set_of_names = directive_alternative_names_map.entry(spec_name.clone()).or_default();
+            let set_of_names = directive_alternative_names_map
+                .entry(spec_name.to_string().into())
+                .or_default();
 
             set_of_names.insert(match alias {
-                Some(alias) if !alias.is_empty() => strip_at(alias).to_string(),
-                _ => spec_name.clone(),
+                Some(alias) if !alias.is_empty() => strip_at(alias).to_string().into(),
+                _ => spec_name.to_string().into(),
             });
-            set_of_names.insert(format!("federation__{spec_name}"));
+            set_of_names.insert(format!("federation__{spec_name}").into());
         }
     }
 
     // Same story as in `directiveAlternativeNamesMap`.
-    let mut type_alternative_names_map: IndexMap<String, IndexSet<String>> = IndexMap::default();
+    let mut type_alternative_names_map: IndexMap<Atom, IndexSet<Atom>> = IndexMap::default();
     for spec_type in &available_spec.types {
         let spec_name = &spec_type.name().value;
         if let Some(normalized_name) = spec_name.strip_prefix("federation__") {
             if !type_alternative_names_map.contains_key(normalized_name) {
-                type_alternative_names_map
-                    .insert(normalized_name.to_string(), IndexSet::from_iter([spec_name.clone()]));
+                type_alternative_names_map.insert(normalized_name.into(), IndexSet::from_iter([Atom::from(spec_name)]));
             }
         } else {
             let alias = imports
@@ -435,13 +439,15 @@ pub fn create_subgraph_validation_context<'a>(
                 .find(|i| &i.name == spec_name)
                 .and_then(|i| i.alias.as_deref());
 
-            let set_of_names = type_alternative_names_map.entry(spec_name.clone()).or_default();
+            let set_of_names = type_alternative_names_map
+                .entry(spec_name.to_string().into())
+                .or_default();
 
             set_of_names.insert(match alias {
-                Some(alias) if !alias.is_empty() => alias.to_string(),
-                _ => spec_name.clone(),
+                Some(alias) if !alias.is_empty() => alias.to_string().into(),
+                _ => spec_name.to_string().into(),
             });
-            set_of_names.insert(format!("federation__{spec_name}"));
+            set_of_names.insert(format!("federation__{spec_name}").into());
         }
     }
 
@@ -564,17 +570,17 @@ impl<'a> SubgraphValidationContext<'a> {
     }
 
     /// Object and interface types defined by a subgraph.
-    pub fn get_subgraph_object_or_interface_types(&self) -> &IndexMap<String, Rc<ObjectOrInterface>> {
+    pub fn get_subgraph_object_or_interface_types(&self) -> &IndexMap<Atom, Rc<ObjectOrInterface>> {
         &self.known_object_and_interface_subgraph_entities
     }
 
     /// Union types defined within the subgraph, with their members.
-    pub fn get_subgraph_union_types(&self) -> &IndexMap<String, IndexSet<String>> {
+    pub fn get_subgraph_union_types(&self) -> &IndexMap<Atom, IndexSet<Atom>> {
         &self.known_union_types_members
     }
 
     /// Directives defined by a subgraph.
-    pub fn get_subgraph_directive_definitions(&self) -> &IndexMap<String, &'a DirectiveDefinition> {
+    pub fn get_subgraph_directive_definitions(&self) -> &IndexMap<Atom, &'a DirectiveDefinition> {
         &self.known_subgraph_directive_definitions
     }
 
@@ -591,7 +597,7 @@ impl<'a> SubgraphValidationContext<'a> {
                 .and_then(|i| i.alias.as_deref());
 
             if let Some(alias) = alias.filter(|a| !a.is_empty()) {
-                d.name.value = strip_at(alias).to_string();
+                d.name.value = strip_at(alias).to_string().into();
             }
 
             result.push(Definition::DirectiveDefinition(d.clone()));
@@ -604,7 +610,7 @@ impl<'a> SubgraphValidationContext<'a> {
                 .and_then(|i| i.alias.as_deref());
 
             if let Some(alias) = alias.filter(|a| !a.is_empty()) {
-                type_definition_name_mut(t).value = alias.to_string();
+                type_definition_name_mut(t).value = alias.to_string().into();
             }
 
             result.push(Definition::from(t.clone()));
@@ -627,7 +633,7 @@ impl<'a> SubgraphValidationContext<'a> {
     }
 
     pub fn mark_as_external(&mut self, coordinate: &str) {
-        self.marked_as_external.insert(coordinate.to_string());
+        self.marked_as_external.insert(coordinate.to_string().into());
     }
 
     pub fn get_fields_to_mark_as_shareable(&self) -> Vec<FieldToMarkAsShareable> {
@@ -679,22 +685,23 @@ impl<'a> SubgraphValidationContext<'a> {
             }
         }
 
-        self.marked_as_used.insert(format!("{type_name}.{field_name}"));
+        self.marked_as_used.insert(format!("{type_name}.{field_name}").into());
         Ok(())
     }
 
     pub fn mark_as_key_field(&mut self, coordinate: &str) {
-        self.marked_as_key_field.insert(coordinate.to_string());
+        self.marked_as_key_field.insert(coordinate.to_string().into());
     }
 
     /// Let the system know that there's a correct replacement of a Federation's directive or
     /// scalar. A subgraph can define its own @key directive or any other Federation v2 bit.
     pub fn mark_as_federation_definition_replacement(&mut self, name: &str) {
-        self.overwritten_federation_definition_names.insert(name.to_string());
+        self.overwritten_federation_definition_names
+            .insert(name.to_string().into());
     }
 
     /// Names of federation directives and scalars the subgraph defined itself.
-    pub fn collect_federation_definition_replacements(&self) -> &IndexSet<String> {
+    pub fn collect_federation_definition_replacements(&self) -> &IndexSet<Atom> {
         &self.overwritten_federation_definition_names
     }
 
@@ -704,7 +711,7 @@ impl<'a> SubgraphValidationContext<'a> {
                 .marked_as_external
                 .iter()
                 .filter(|c| !self.marked_as_used.contains(*c) && self.marked_as_key_field.contains(*c))
-                .cloned()
+                .map(|s| s.to_string())
                 .collect();
         }
 
@@ -728,7 +735,7 @@ impl<'a> SubgraphValidationContext<'a> {
                     if !self.state_builder.is_interface_object(type_name) {
                         if let Some(field_def) = type_def.fields.get(field_name) {
                             let output_type_name = strip_type_modifiers(&field_def.r#type);
-                            let output_type = state.types.get(&output_type_name);
+                            let output_type = state.types.get(output_type_name.as_str());
 
                             if let Some(SubgraphType::Object(output_type)) = output_type {
                                 if output_type.shareable {
@@ -754,7 +761,7 @@ impl<'a> SubgraphValidationContext<'a> {
 
                 true
             })
-            .cloned()
+            .map(|s| s.to_string())
             .collect()
     }
 

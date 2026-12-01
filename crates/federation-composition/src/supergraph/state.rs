@@ -6,6 +6,7 @@
 //! Subgraph states are immutable once validated and are shared by the validation context, the
 //! supergraph state and the builder, so they are `Rc<SubgraphState>`.
 
+use graphql_core::Atom;
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -30,7 +31,7 @@ use crate::subgraph::state::{is_executable_directive_location, CostSpec, CostSpe
 use crate::utils::js::{JsError, JsResult};
 
 /// Subgraph states by graph id (`Map<string, SubgraphState>`).
-pub type SubgraphStates = IndexMap<String, Rc<SubgraphState>>;
+pub type SubgraphStates = IndexMap<Atom, Rc<SubgraphState>>;
 
 /// `Link & { graph: string }`. `linkWithGraph` mutates the subgraph's link object in TS; the
 /// port copies it (nothing reads `graph` through the subgraph state).
@@ -63,13 +64,13 @@ pub struct SupergraphSpecs {
 #[derive(Clone, Debug, Default)]
 pub struct SupergraphState<'a> {
     pub subgraphs: SubgraphStates,
-    pub scalar_types: IndexMap<String, ScalarTypeState>,
-    pub object_types: IndexMap<String, ObjectTypeState<'a>>,
-    pub interface_types: IndexMap<String, InterfaceTypeState>,
-    pub union_types: IndexMap<String, UnionTypeState>,
-    pub enum_types: IndexMap<String, EnumTypeState>,
-    pub input_object_types: IndexMap<String, InputObjectTypeState>,
-    pub directives: IndexMap<String, DirectiveState>,
+    pub scalar_types: IndexMap<Atom, ScalarTypeState>,
+    pub object_types: IndexMap<Atom, ObjectTypeState<'a>>,
+    pub interface_types: IndexMap<Atom, InterfaceTypeState>,
+    pub union_types: IndexMap<Atom, UnionTypeState>,
+    pub enum_types: IndexMap<Atom, EnumTypeState>,
+    pub input_object_types: IndexMap<Atom, InputObjectTypeState>,
+    pub directives: IndexMap<Atom, DirectiveState>,
     pub links: Vec<LinkWithGraph>,
     pub specs: SupergraphSpecs,
 }
@@ -87,7 +88,7 @@ pub struct SupergraphStateBuilder<'a> {
     union_type: UnionTypeBuilder,
     subgraph_states: SubgraphStates,
     /// `graphNameToIdMap` (a plain object in TS; only looked up).
-    graph_name_to_id_map: IndexMap<String, String>,
+    graph_name_to_id_map: IndexMap<Atom, String>,
 }
 
 /// `createSupergraphStateBuilder()`.
@@ -143,7 +144,9 @@ impl<'a> SupergraphStateBuilder<'a> {
 
         self.graph_name_to_id_map
             .insert(subgraph.graph.name.clone(), subgraph.graph.id.to_string());
-        self.state.subgraphs.insert(subgraph.graph.id.to_string(), subgraph);
+        self.state
+            .subgraphs
+            .insert(subgraph.graph.id.to_string().into(), subgraph);
         Ok(())
     }
 
@@ -173,7 +176,7 @@ impl<'a> SupergraphStateBuilder<'a> {
 
     pub fn visit_subgraph_state(&mut self, subgraph_state: &'a Rc<SubgraphState>) {
         self.subgraph_states
-            .insert(subgraph_state.graph.id.to_string(), subgraph_state.clone());
+            .insert(subgraph_state.graph.id.to_string().into(), subgraph_state.clone());
         for link in &subgraph_state.links {
             self.state.links.push(link_with_graph(link, &subgraph_state.graph.id));
         }
@@ -327,10 +330,10 @@ impl<'a> SupergraphStateBuilder<'a> {
         // NOTE(port): the TS deletes the current entry while iterating `state.directives`
         // (JS map iteration continues with the next entry), so iterating a snapshot of the
         // names and removing with `shift_remove` gives the same result.
-        let directive_names: Vec<String> = self.state.directives.keys().cloned().collect();
+        let directive_names: Vec<String> = self.state.directives.keys().map(|s| s.to_string()).collect();
         let total_subgraph_size = self.state.subgraphs.len();
         for directive_name in directive_names {
-            let directive_state = &self.state.directives[&directive_name];
+            let directive_state = &self.state.directives[directive_name.as_str()];
             if !directive_state.is_executable || directive_state.by_graph.is_empty() {
                 continue;
             }
@@ -340,20 +343,20 @@ impl<'a> SupergraphStateBuilder<'a> {
             });
 
             if !is_all_directives_identical {
-                self.state.directives.shift_remove(&directive_name);
+                self.state.directives.shift_remove(directive_name.as_str());
                 continue;
             }
 
             let directive_state = self
                 .state
                 .directives
-                .get_mut(&directive_name)
+                .get_mut(directive_name.as_str())
                 .expect("directive state exists");
 
             // Remove all executable locations not shared by all subgraphs
             // NOTE(port): `locations.forEach` deletes the current element while iterating, which
             // JS sets allow; a snapshot of the locations gives the same result.
-            let locations: Vec<String> = directive_state.locations.iter().cloned().collect();
+            let locations: Vec<String> = directive_state.locations.iter().map(|s| s.to_string()).collect();
             for location in locations {
                 // if it is not an executable location -> remove
                 if !is_executable_directive_location(&location) {
@@ -362,22 +365,22 @@ impl<'a> SupergraphStateBuilder<'a> {
                         continue;
                     }
 
-                    directive_state.locations.shift_remove(&location);
+                    directive_state.locations.shift_remove(location.as_str());
                     continue;
                 }
 
                 let missing_in_some_graph = directive_state
                     .by_graph
                     .values()
-                    .any(|directive_state_in_graph| !directive_state_in_graph.locations.contains(&location));
+                    .any(|directive_state_in_graph| !directive_state_in_graph.locations.contains(location.as_str()));
                 if missing_in_some_graph {
-                    directive_state.locations.shift_remove(&location);
+                    directive_state.locations.shift_remove(location.as_str());
                 }
             }
 
             // If there is no location left, we need to remove this executable directive
             if directive_state.locations.is_empty() {
-                self.state.directives.shift_remove(&directive_name);
+                self.state.directives.shift_remove(directive_name.as_str());
             }
         }
 
@@ -504,21 +507,21 @@ fn link_with_graph(link: &Link, graph: &str) -> LinkWithGraph {
     }
 }
 
-fn visit_selection_set_node(selection_set: &SelectionSet, locations: &mut IndexSet<String>, current_path: &[String]) {
+fn visit_selection_set_node(selection_set: &SelectionSet, locations: &mut IndexSet<Atom>, current_path: &[String]) {
     for selection in &selection_set.selections {
         if let Selection::Field(selection) = selection {
             let mut path = current_path.to_vec();
-            path.push(selection.name.value.clone());
+            path.push(selection.name.value.to_string());
             if let Some(child) = &selection.selection_set {
                 visit_selection_set_node(child, locations, &path);
             } else {
-                locations.insert(path.join("."));
+                locations.insert(path.join(".").into());
             }
         }
     }
 }
 
-fn create_fields_set(selection_set: &SelectionSet) -> IndexSet<String> {
+fn create_fields_set(selection_set: &SelectionSet) -> IndexSet<Atom> {
     let mut locations = IndexSet::default();
     visit_selection_set_node(selection_set, &mut locations, &[]);
     locations
@@ -526,11 +529,7 @@ fn create_fields_set(selection_set: &SelectionSet) -> IndexSet<String> {
 
 /// `filterSelectionSetNode(selectionSet, removableFields, currentPath)`: removes removable
 /// leaf fields in place.
-fn filter_selection_set_node(
-    selection_set: &mut SelectionSet,
-    removable_fields: &IndexSet<String>,
-    current_path: &str,
-) {
+fn filter_selection_set_node(selection_set: &mut SelectionSet, removable_fields: &IndexSet<Atom>, current_path: &str) {
     let mut fields_to_delete: Vec<String> = Vec::new();
     for index in 0..selection_set.selections.len() {
         let Selection::Field(selection) = &mut selection_set.selections[index] else {
@@ -546,16 +545,16 @@ fn filter_selection_set_node(
             // NOTE(port): the TS checks the parent's selections here, not the child's (so this
             // is never true while iterating them); kept.
             if selection_set.selections.is_empty() {
-                fields_to_delete.push(name);
+                fields_to_delete.push(name.to_string());
             }
         } else {
             let looking_for = if current_path.is_empty() {
-                name.clone()
+                name.to_string()
             } else {
                 format!("{current_path}.{name}")
             };
-            if removable_fields.contains(&looking_for) {
-                fields_to_delete.push(name);
+            if removable_fields.contains(looking_for.as_str()) {
+                fields_to_delete.push(name.to_string());
             }
         }
     }
@@ -625,7 +624,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                     .collect();
 
                 // `objectTypes.get(name) ?? interfaceTypes.get(name) ?? unionTypes.get(name)`
-                let key_fields = if let Some(referenced_type) = state.object_types.get(&referenced_type_name) {
+                let key_fields = if let Some(referenced_type) = state.object_types.get(referenced_type_name.as_str()) {
                     let referenced_type_in_graph = referenced_type.by_graph.get(&graph_id).ok_or_else(|| {
                         JsError::type_error("Cannot read properties of undefined (reading 'extension')")
                     })?;
@@ -641,7 +640,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                         // preserve all fields if the referenced type is a definition
                         IndexSet::default()
                     }
-                } else if let Some(referenced_type) = state.interface_types.get(&referenced_type_name) {
+                } else if let Some(referenced_type) = state.interface_types.get(referenced_type_name.as_str()) {
                     let referenced_type_in_graph = referenced_type.by_graph.get(&graph_id).ok_or_else(|| {
                         JsError::type_error("Cannot read properties of undefined (reading 'extension')")
                     })?;
@@ -657,7 +656,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                         // preserve all fields if the referenced type is a definition
                         IndexSet::default()
                     }
-                } else if state.union_types.contains_key(&referenced_type_name) {
+                } else if state.union_types.contains_key(referenced_type_name.as_str()) {
                     // Nothing to transform on union types
                     continue;
                 } else {
@@ -677,7 +676,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
 }
 
 /// `transformFields(removableFields, fields)`. `parseFields` can throw.
-fn transform_fields(removable_fields: &IndexSet<String>, fields: &str) -> JsResult<String> {
+fn transform_fields(removable_fields: &IndexSet<Atom>, fields: &str) -> JsResult<String> {
     let Some(mut parsed_fields) = parse_fields(fields)? else {
         return Ok(fields.to_string());
     };
@@ -693,8 +692,8 @@ fn transform_fields(removable_fields: &IndexSet<String>, fields: &str) -> JsResu
 }
 
 /// `mergeKeyFieldsCollection(fieldsCollection)`: the fields common to every key.
-fn merge_key_fields_collection(fields_collection: &[String]) -> JsResult<IndexSet<String>> {
-    let mut fields_sets: Vec<IndexSet<String>> = Vec::new();
+fn merge_key_fields_collection(fields_collection: &[String]) -> JsResult<IndexSet<Atom>> {
+    let mut fields_sets: Vec<IndexSet<Atom>> = Vec::new();
     for fields in fields_collection {
         let Some(parsed_fields) = parse_fields(fields)? else {
             continue;
@@ -706,7 +705,7 @@ fn merge_key_fields_collection(fields_collection: &[String]) -> JsResult<IndexSe
     // merge fieldsMaps into a fieldMap that contains fields in common
     // if a field is not in common, remove it from the fieldsMap
     // if a field is in common, keep it in the fieldsMap
-    let mut common_fields: Option<IndexSet<String>> = None;
+    let mut common_fields: Option<IndexSet<Atom>> = None;
     for fields_set in fields_sets {
         let Some(common) = &mut common_fields else {
             common_fields = Some(fields_set);
@@ -746,7 +745,7 @@ mod tests {
                 version: FederationVersion::V2_3,
                 url: None,
             },
-            types: types.into_iter().map(|t| (t.name().to_string(), t)).collect(),
+            types: types.into_iter().map(|t| (Atom::from(t.name()), t)).collect(),
             directives: IndexMap::default(),
             schema: SubgraphSchema::default(),
             links: vec![],
@@ -758,16 +757,16 @@ mod tests {
         }
     }
 
-    fn directive(name: &str, locations: &[&str], arg_type: &str) -> (String, Directive) {
+    fn directive(name: &str, locations: &[&str], arg_type: &str) -> (Atom, Directive) {
         (
-            name.to_string(),
+            name.into(),
             Directive {
                 name: name.into(),
                 composed: false,
                 repeatable: false,
-                locations: locations.iter().map(|l| l.to_string()).collect(),
+                locations: locations.iter().map(|l| Atom::from(&**l)).collect(),
                 args: [(
-                    "a".to_string(),
+                    Atom::from("a"),
                     Argument {
                         name: "a".into(),
                         r#type: arg_type.into(),
@@ -797,19 +796,19 @@ mod tests {
     #[test]
     fn filter_selection_set_removes_leaf_fields() {
         let mut set = selection_set("{ id author { id name } upc id }");
-        let removable: IndexSet<String> = ["id", "author.id", "upc"].iter().map(|s| s.to_string()).collect();
+        let removable: IndexSet<Atom> = ["id", "author.id", "upc"].iter().map(|s| Atom::from(&**s)).collect();
         filter_selection_set_node(&mut set, &removable, "");
         // Nested paths are built as `"" + "." + "author"`, so they start with a dot and
         // `author.id` never matches: only top-level fields are removed, as in the TS.
         assert_eq!(graphql_core::print(&set), "{\n  author {\n    id\n    name\n  }\n}");
-        let removable: IndexSet<String> = [".author.id"].iter().map(|s| s.to_string()).collect();
+        let removable: IndexSet<Atom> = [".author.id"].iter().map(|s| Atom::from(&**s)).collect();
         filter_selection_set_node(&mut set, &removable, "");
         assert_eq!(graphql_core::print(&set), "{\n  author {\n    name\n  }\n}");
 
         // A nested selection set emptied by the filter is kept: the TS checks the parent's
         // selections, not the child's.
         let mut set = selection_set("{ author { id } x }");
-        let removable: IndexSet<String> = [".author.id"].iter().map(|s| s.to_string()).collect();
+        let removable: IndexSet<Atom> = [".author.id"].iter().map(|s| Atom::from(&**s)).collect();
         filter_selection_set_node(&mut set, &removable, "");
         match &set.selections[0] {
             Selection::Field(f) => assert!(f.selection_set.as_ref().unwrap().selections.is_empty()),

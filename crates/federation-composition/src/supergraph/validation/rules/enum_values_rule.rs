@@ -5,6 +5,7 @@ use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::JsResult;
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 /// `EnumValuesRule(context, supergraph)`.
@@ -46,14 +47,14 @@ impl<'s> SupergraphVisitor<'s> for EnumValuesRule {
                 enum_type_state
                     .input_type_references
                     .first()
-                    .map_or("undefined", String::as_str)
+                    .map_or("undefined", Atom::as_str)
             );
             let example_output_type = format!(
                 "(for example, as type of \"{}\")",
                 enum_type_state
                     .output_type_references
                     .first()
-                    .map_or("undefined", String::as_str)
+                    .map_or("undefined", Atom::as_str)
             );
 
             for missing_value in missing_values {

@@ -29,8 +29,8 @@ impl KnownArgumentNamesOnDirectivesRule {
         for def in &context.get_document().definitions {
             if let Definition::DirectiveDefinition(def) = def {
                 directive_args.insert(
-                    def.name.value.clone(),
-                    def.arguments.iter().map(|arg| arg.name.value.clone()).collect(),
+                    def.name.value.to_string(),
+                    def.arguments.iter().map(|arg| arg.name.value.to_string()).collect(),
                 );
             }
         }
@@ -53,10 +53,10 @@ impl<'a> Visitor<'a, SDLValidationContext<'a>> for KnownArgumentNamesOnDirective
             return VisitAction::Continue;
         };
         let directive_name = &directive_node.name.value;
-        if let Some(known_args) = self.directive_args.get(directive_name) {
+        if let Some(known_args) = self.directive_args.get(directive_name.as_str()) {
             for arg_node in &directive_node.arguments {
                 let arg_name = &arg_node.name.value;
-                if !known_args.contains(arg_name) {
+                if !known_args.iter().any(|known| known == arg_name) {
                     let suggestions = suggestion_list(arg_name, known_args);
                     context.report_error(GraphQLError::new(format!(
                         "Unknown argument \"{arg_name}\" on directive \"@{directive_name}\".{}",

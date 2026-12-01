@@ -10,7 +10,8 @@
 //! The edges of `replaceEdgeAt` are pushed to the arena without `addEdge` (as in TS, where they
 //! are only placed in the head/tail indexes), see [`Graph::push_edge`].
 
-use std::cell::Cell;
+use graphql_core::Atom;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use smallvec::SmallVec;
@@ -20,9 +21,11 @@ use graphql_core::specified_scalar_type;
 
 use super::constants::GraphId;
 use super::contexts::{ContextMask, Contexts};
-use super::edge::{assert_abstract_edge, assert_field_edge, is_abstract_edge, Edge, EdgeId};
+use super::edge::{
+    assert_abstract_edge, assert_field_edge, is_abstract_edge, Edge, EdgeId, EdgeResolvabilityResult, Resolvability,
+};
 use super::helpers::{is_truthy_str, score_key_fields};
-use super::moves::{AbstractMove, EntityMove, FieldMove, FieldMoveOverride, Move};
+use super::moves::{FieldMove, FieldMoveOverride, Move, Moves};
 use super::node::{
     push_edge_index, EdgeIndexes, FieldName, FieldNames, GraphNameId, GraphNameSet, GraphNames, Node, NodeId,
     NodeTypeState,
@@ -126,11 +129,31 @@ pub type EdgeList = SmallVec<[EdgeId; 8]>;
 #[derive(Clone, Copy, Debug)]
 pub struct IndirectEdge {
     pub edge: EdgeId,
-    pub tail_graph: GraphNameId,
-    /// The [`Selection::id`] of the move's key fields, if it has some.
-    pub key_fields: Option<u32>,
-    pub is_abstract: bool,
-    pub is_field: bool,
+    /// The tail's graph, with [`ABSTRACT_EDGE`] and [`FIELD_EDGE`].
+    tail: u32,
+    /// The [`Selection::id`] of the move's key fields, [`u32::MAX`] if it has none.
+    key_fields: u32,
+}
+
+const ABSTRACT_EDGE: u32 = 1 << 31;
+const FIELD_EDGE: u32 = 1 << 30;
+
+impl IndirectEdge {
+    pub fn tail_graph(&self) -> GraphNameId {
+        GraphNameId::from_index(self.tail & !(ABSTRACT_EDGE | FIELD_EDGE))
+    }
+
+    pub fn key_fields(&self) -> Option<u32> {
+        (self.key_fields != u32::MAX).then_some(self.key_fields)
+    }
+
+    pub fn is_abstract(&self) -> bool {
+        self.tail & ABSTRACT_EDGE != 0
+    }
+
+    pub fn is_field(&self) -> bool {
+        self.tail & FIELD_EDGE != 0
+    }
 }
 
 /// The indirect edges of a node with many of them (an entity in many subgraphs), arranged so a
@@ -143,6 +166,46 @@ struct WideIndirectEdges {
     by_graph: Box<[u32]>,
 }
 
+/// A list of edges per node: growable lists while the graph is built, then, once it is
+/// [`frozen`](Adjacency::freeze), one array with each node's list at its offset.
+#[derive(Debug, Default)]
+struct Adjacency {
+    lists: Vec<Vec<EdgeId>>,
+    /// Node `i`'s list is `items[offsets[i]..offsets[i + 1]]` once frozen.
+    offsets: Vec<u32>,
+    items: Vec<EdgeId>,
+}
+
+impl Adjacency {
+    fn push_node(&mut self) {
+        self.lists.push(Vec::new());
+    }
+
+    fn of(&self, node: usize) -> &[EdgeId] {
+        if self.offsets.is_empty() {
+            &self.lists[node]
+        } else {
+            &self.items[self.offsets[node] as usize..self.offsets[node + 1] as usize]
+        }
+    }
+
+    fn list_mut(&mut self, node: usize) -> &mut Vec<EdgeId> {
+        debug_assert!(self.offsets.is_empty(), "a frozen graph does not change");
+        &mut self.lists[node]
+    }
+
+    fn freeze(&mut self) {
+        let lists = std::mem::take(&mut self.lists);
+        self.offsets = Vec::with_capacity(lists.len() + 1);
+        self.items = Vec::with_capacity(lists.iter().map(Vec::len).sum());
+        self.offsets.push(0);
+        for list in lists {
+            self.items.extend(list);
+            self.offsets.push(self.items.len() as u32);
+        }
+    }
+}
+
 /// Nodes with more indirect edges than this get a [`WideIndirectEdges`].
 const WIDE: usize = 64;
 
@@ -152,9 +215,16 @@ pub struct Graph<'s> {
     warned_about_incorrect_edge: Cell<bool>,
     /// `nodesByTypeIndex` (one node per index).
     nodes: Vec<Node<'s>>,
-    edges: Vec<Edge<'s>>,
-    edges_by_head_type_index: Vec<Vec<EdgeId>>,
-    edges_by_tail_type_index: Vec<Vec<EdgeId>>,
+    edges: Vec<Edge>,
+    /// The data of the edges' moves.
+    moves: Moves<'s>,
+    /// The ignored edges (`edge.isIgnored()`), a bit per edge.
+    ignored: Vec<u64>,
+    /// `edge.resolvable` of every edge, recorded while walking.
+    resolvability: RefCell<Resolvability<'s>>,
+    edges_by_head_type_index: Adjacency,
+    /// Only read while the graph is built: [`Graph::freeze`] drops it.
+    edges_by_tail_type_index: Adjacency,
     /// `indirectEdgesOfHead` of every node, laid out by [`Graph::index_indirect_edges`] once the
     /// graph is built: node `i`'s edges are `indirect_edges[indirect_edge_offsets[i]..indirect_edge_offsets[i + 1]]`.
     indirect_edges: Vec<IndirectEdge>,
@@ -246,8 +316,11 @@ impl<'s> Graph<'s> {
             warned_about_incorrect_edge: Cell::new(false),
             nodes: Vec::new(),
             edges: Vec::new(),
-            edges_by_head_type_index: Vec::new(),
-            edges_by_tail_type_index: Vec::new(),
+            moves: Moves::default(),
+            ignored: Vec::new(),
+            resolvability: RefCell::default(),
+            edges_by_head_type_index: Adjacency::default(),
+            edges_by_tail_type_index: Adjacency::default(),
             indirect_edges: Vec::new(),
             indirect_edge_offsets: Vec::new(),
             wide_indirect_edges_at: Vec::new(),
@@ -276,8 +349,46 @@ impl<'s> Graph<'s> {
     }
 
     /// The edge with the given id.
-    pub fn edge(&self, id: EdgeId) -> &Edge<'s> {
+    pub fn edge(&self, id: EdgeId) -> &Edge {
         &self.edges[id.index()]
+    }
+
+    /// `edge.move`.
+    pub fn move_of(&self, edge: EdgeId) -> Move<'_, 's> {
+        self.moves.get(self.edges[edge.index()].r#move)
+    }
+
+    /// `edge.isIgnored()`.
+    pub fn is_ignored(&self, edge: EdgeId) -> bool {
+        self.ignored
+            .get(edge.index() / 64)
+            .is_some_and(|word| word & (1 << (edge.index() % 64)) != 0)
+    }
+
+    /// `edge.getResolvability(graphNames, labelValues)`, see [`Resolvability::get`].
+    pub fn get_resolvability(
+        &self,
+        edge: EdgeId,
+        visited_graphs: &GraphNameSet,
+        graph_name: GraphNameId,
+        label_values: &super::helpers::OverrideLabels<'s>,
+    ) -> Option<EdgeResolvabilityResult<'s>> {
+        self.resolvability
+            .borrow()
+            .get(edge, visited_graphs, graph_name, label_values)
+    }
+
+    /// `edge.setResolvable(success, graphNames, labelValues, error?)`, see [`Resolvability::set`].
+    pub fn set_resolvable(
+        &self,
+        edge: EdgeId,
+        success: bool,
+        graph_names: &GraphNameSet,
+        label_values: &super::helpers::OverrideLabels<'s>,
+    ) -> EdgeResolvabilityResult<'s> {
+        self.resolvability
+            .borrow_mut()
+            .set(edge, success, graph_names, label_values)
     }
 
     /// `edge.isCrossGraphEdge()`.
@@ -289,14 +400,18 @@ impl<'s> Graph<'s> {
     /// `edge.toString()`: `${head} -(${move})-> ${tail}`.
     pub fn edge_to_string(&self, edge: EdgeId) -> String {
         let e = self.edge(edge);
-        format!("{} -({})-> {}", self.node(e.head), e.r#move, self.node(e.tail))
+        format!(
+            "{} -({})-> {}",
+            self.node(e.head),
+            self.move_of(edge),
+            self.node(e.tail)
+        )
     }
 
     /// The `FieldMove` of an edge known to be a field edge (the override lists and the
     /// field-edge index only hold field edges).
     fn field_move_of(&self, edge: EdgeId) -> &FieldMove<'s> {
-        self.edge(edge)
-            .r#move
+        self.move_of(edge)
             .as_field()
             .expect("only field edges are indexed as field edges")
     }
@@ -422,17 +537,19 @@ impl<'s> Graph<'s> {
         let Graph {
             nodes,
             edges,
+            moves,
             edges_by_head_type_index,
             ..
         } = graph;
+        let shift = self.moves.append(moves);
 
         // `graph.nodesByTypeIndex.flat()` is in index order, so node `i` becomes `offset + i`.
         for node in nodes {
             self.add_node(node.without_state());
         }
 
-        let mut edges: Vec<Option<Edge<'s>>> = edges.into_iter().map(Some).collect();
-        for head_edges in edges_by_head_type_index {
+        let mut edges: Vec<Option<Edge>> = edges.into_iter().map(Some).collect();
+        for head_edges in edges_by_head_type_index.lists {
             for edge_id in head_edges {
                 // A subgraph graph only adds edges with `addEdge` (no `replaceEdgeAt`), so every
                 // edge is in exactly one head list.
@@ -441,6 +558,7 @@ impl<'s> Graph<'s> {
                     .expect("a subgraph graph edge is listed once in the head index");
                 edge.head = NodeId::new(offset + edge.head.index());
                 edge.tail = NodeId::new(offset + edge.tail.index());
+                edge.r#move = shift(edge.r#move);
                 self.add_edge(edge);
             }
         }
@@ -450,7 +568,7 @@ impl<'s> Graph<'s> {
         &mut self,
         node_index: usize,
         same_type_name_node_indexes: &[usize],
-        edges_to_add: &mut Vec<Edge<'s>>,
+        edges_to_add: &mut Vec<Edge>,
     ) {
         // `nodesByTypeIndex[nodeIndex]` holds a single node.
         let head_node = NodeId::new(node_index);
@@ -472,7 +590,7 @@ impl<'s> Graph<'s> {
 
             for &edge in &edges {
                 let e = self.edge(edge);
-                edges_to_add.push(Edge::new(e.head, e.r#move.clone(), tail_node));
+                edges_to_add.push(Edge::new(e.head, e.r#move, tail_node));
             }
         }
     }
@@ -485,7 +603,7 @@ impl<'s> Graph<'s> {
         node_index: usize,
         same_type_name_node_indexes: &[usize],
         tail_keys: &mut [Option<TailKeys<'s>>],
-        edges_to_add: &mut Vec<Edge<'s>>,
+        edges_to_add: &mut Vec<Edge>,
     ) -> JsResult<()> {
         let head_node = NodeId::new(node_index);
 
@@ -506,9 +624,9 @@ impl<'s> Graph<'s> {
 
             for key_fields in keys.keys.iter() {
                 let r#move = if keys.is_object {
-                    Move::Entity(EntityMove::new(key_fields.clone()))
+                    self.moves.entity(key_fields.clone())
                 } else {
-                    Move::Abstract(AbstractMove::new(Some(key_fields.clone())))
+                    self.moves.abstract_move(Some(key_fields.clone()))
                 };
                 edges_to_add.push(Edge::new(head_node, r#move, tail_node));
             }
@@ -554,7 +672,8 @@ impl<'s> Graph<'s> {
     /// `edgesByHeadTypeIndex[head.index][index]`, throwing `Expected edge to be defined` when
     /// it is missing.
     fn head_edge_at(&self, head: NodeId, index: usize) -> JsResult<EdgeId> {
-        self.edges_by_head_type_index[head.index()]
+        self.edges_by_head_type_index
+            .of(head.index())
             .get(index)
             .copied()
             .ok_or_else(|| JsError::error("Expected edge to be defined"))
@@ -607,9 +726,9 @@ impl<'s> Graph<'s> {
 
             let (edge_head, edge_tail, edge_move) = {
                 let e = self.edge(edge);
-                (e.head, e.tail, e.r#move.clone())
+                (e.head, e.tail, e.r#move)
             };
-            let new_tail = self.duplicate_node(edge_tail, &edge_move);
+            let new_tail = self.duplicate_node(edge_tail);
             let new_edge = self.push_edge(Edge::new(edge_head, edge_move, new_tail));
             self.replace_edge_at(edge_head.index(), edge_tail.index(), new_edge, edge_index);
 
@@ -632,12 +751,13 @@ impl<'s> Graph<'s> {
                 continue;
             }
 
-            let (edge_head, edge_tail, edge_move) = {
+            let (edge_head, edge_tail) = {
                 let e = self.edge(edge);
-                (e.head, e.tail, e.r#move.clone())
+                (e.head, e.tail)
             };
-            let new_tail = self.duplicate_node(edge_tail, &edge_move);
-            let new_edge = self.push_edge(Edge::new(edge_head, Move::Abstract(AbstractMove::new(None)), new_tail));
+            let new_tail = self.duplicate_node(edge_tail);
+            let r#move = self.moves.abstract_move(None);
+            let new_edge = self.push_edge(Edge::new(edge_head, r#move, new_tail));
             self.replace_edge_at(edge_head.index(), edge_tail.index(), new_edge, index);
 
             let new_tail_type_name = self.node(new_tail).type_name;
@@ -684,7 +804,7 @@ impl<'s> Graph<'s> {
             for index in abstract_indexes.iter().map(|&i| i as usize) {
                 // NOTE(port): the TS reads `potentialEdge.tail` without a check; a missing edge
                 // would be a TypeError.
-                let Some(&potential_edge) = self.edges_by_head_type_index[head.index()].get(index) else {
+                let Some(&potential_edge) = self.edges_by_head_type_index.of(head.index()).get(index) else {
                     return Err(JsError::type_error(
                         "Cannot read properties of undefined (reading 'tail')",
                     ));
@@ -704,9 +824,9 @@ impl<'s> Graph<'s> {
 
             let (edge_head, edge_tail, edge_move) = {
                 let e = self.edge(edge);
-                (e.head, e.tail, e.r#move.clone())
+                (e.head, e.tail, e.r#move)
             };
-            let new_tail = self.duplicate_node(edge_tail, &edge_move);
+            let new_tail = self.duplicate_node(edge_tail);
             let new_edge = self.push_edge(Edge::new(edge_head, edge_move, new_tail));
             self.replace_edge_at(edge_head.index(), edge_tail.index(), new_edge, edge_index);
 
@@ -767,25 +887,22 @@ impl<'s> Graph<'s> {
                 continue;
             }
 
-            let (edge_head, edge_tail, edge_move) = {
+            let (edge_head, edge_tail) = {
                 let e = self.edge(edge);
-                (e.head, e.tail, e.r#move.clone())
+                (e.head, e.tail)
             };
             let field_move = self.field_move_of(edge).clone();
-            let new_tail = self.duplicate_node(edge_tail, &edge_move);
-            let new_edge = self.push_edge(Edge::new(
-                edge_head,
-                Move::field(FieldMove::new(
-                    field_move.type_name,
-                    field_move.field_name,
-                    field_move.requires,
-                    field_move.provides,
-                    None,
-                    true,
-                    field_move.required_contexts,
-                )),
-                new_tail,
+            let new_tail = self.duplicate_node(edge_tail);
+            let r#move = self.moves.field(FieldMove::new(
+                field_move.type_name,
+                field_move.field_name,
+                field_move.requires,
+                field_move.provides,
+                None,
+                true,
+                field_move.required_contexts,
             ));
+            let new_edge = self.push_edge(Edge::new(edge_head, r#move, new_tail));
             self.replace_edge_at(edge_head.index(), edge_tail.index(), new_edge, index);
 
             if let Some(selection_set) = &provided_field.selection_set {
@@ -802,7 +919,7 @@ impl<'s> Graph<'s> {
     pub fn join_subgraphs(&mut self) -> JsResult<&mut Self> {
         // for each entity type, we want to assign one entity node to a matching entity node in other subgraphs
         // for each interface type, we want to assign one interface node to a matching interface node in other subgraphs
-        let mut edges_to_add: Vec<Edge<'s>> = Vec::new();
+        let mut edges_to_add: Vec<Edge> = Vec::new();
         let mut tail_keys: Vec<Option<TailKeys<'s>>> = vec![None; self.nodes.len()];
 
         for i in 0..self.nodes.len() {
@@ -874,11 +991,8 @@ impl<'s> Graph<'s> {
                                 }
 
                                 let key_fields = self.selection_resolver.resolve(interface_name, &key.fields)?;
-                                edges_to_add.push(Edge::new(
-                                    head,
-                                    Move::Abstract(AbstractMove::new(Some(key_fields))),
-                                    interface_node,
-                                ));
+                                let r#move = self.moves.abstract_move(Some(key_fields));
+                                edges_to_add.push(Edge::new(head, r#move, interface_node));
                             }
                         }
                     }
@@ -896,11 +1010,11 @@ impl<'s> Graph<'s> {
         drop(edges_to_add);
 
         // iterate over all edges
-        let head_edges_length = self.edges_by_head_type_index.len();
+        let head_edges_length = self.nodes.len();
         for head_index in 0..head_edges_length {
-            let edges_length = self.edges_by_head_type_index[head_index].len();
+            let edges_length = self.edges_by_head_type_index.of(head_index).len();
             for edge_index in 0..edges_length {
-                let edge = self.edges_by_head_type_index[head_index][edge_index];
+                let edge = self.edges_by_head_type_index.of(head_index)[edge_index];
 
                 // if it's a cross-graph edge, we don't want to resolve it
                 if self.is_cross_graph_edge(edge) {
@@ -908,7 +1022,7 @@ impl<'s> Graph<'s> {
                 }
 
                 // ignore non-field edges
-                let Some(provides) = self.edge(edge).r#move.as_field().and_then(|m| m.provides.clone()) else {
+                let Some(provides) = self.move_of(edge).as_field().and_then(|m| m.provides.clone()) else {
                     continue;
                 };
 
@@ -916,9 +1030,9 @@ impl<'s> Graph<'s> {
                 // if they are not available, create them
                 let (edge_head, edge_tail, edge_move) = {
                     let e = self.edge(edge);
-                    (e.head, e.tail, e.r#move.clone())
+                    (e.head, e.tail, e.r#move)
                 };
-                let new_tail = self.duplicate_node(edge_tail, &edge_move);
+                let new_tail = self.duplicate_node(edge_tail);
                 let new_edge = self.push_edge(Edge::new(edge_head, edge_move, new_tail));
                 self.replace_edge_at(head_index, edge_tail.index(), new_edge, edge_index);
 
@@ -992,32 +1106,30 @@ impl<'s> Graph<'s> {
                         };
 
                         // When the label is on, use the field with `@override(from:)`
-                        if let Move::Field(m) = &mut self.edges[super_field_edge.index()].r#move {
-                            Rc::make_mut(m).r#override = Some(FieldMoveOverride {
+                        self.update_override(
+                            super_field_edge,
+                            FieldMoveOverride {
                                 label: field_state_in_graph.override_label(),
                                 value: true,
                                 from_graph_id: Some(from_graph_id),
-                            });
-                        }
+                            },
+                        )?;
 
                         // When the label is off, use the other field
-                        self.add_edge(Edge::new(
-                            head,
-                            Move::field(FieldMove::new(
-                                type_name,
-                                field_name,
-                                None,
-                                None,
-                                Some(FieldMoveOverride {
-                                    label: field_state_in_graph.override_label(),
-                                    value: false,
-                                    from_graph_id: None,
-                                }),
-                                false,
-                                ContextMask::zero(),
-                            )),
-                            tail,
+                        let r#move = self.moves.field(FieldMove::new(
+                            type_name,
+                            field_name,
+                            None,
+                            None,
+                            Some(FieldMoveOverride {
+                                label: field_state_in_graph.override_label(),
+                                value: false,
+                                from_graph_id: None,
+                            }),
+                            false,
+                            ContextMask::zero(),
                         ));
+                        self.add_edge(Edge::new(head, r#move, tail));
                     }
                 }
             }
@@ -1072,13 +1184,16 @@ impl<'s> Graph<'s> {
                         }
                     };
 
-                    self.edges[field_edge.index()].update_override(FieldMoveOverride {
-                        label,
-                        // we negate the value, because we want to have 2 possible values
-                        // for a given progressive override
-                        value: !value,
-                        from_graph_id: None,
-                    })?;
+                    self.update_override(
+                        field_edge,
+                        FieldMoveOverride {
+                            label,
+                            // we negate the value, because we want to have 2 possible values
+                            // for a given progressive override
+                            value: !value,
+                            from_graph_id: None,
+                        },
+                    )?;
                 }
             }
         }
@@ -1126,7 +1241,22 @@ impl<'s> Graph<'s> {
         Ok(self)
     }
 
-    fn duplicate_node(&mut self, original_node: NodeId, r#move: &Move<'s>) -> NodeId {
+    /// `edge.updateOverride(override)`. Throws when the move is not a field move. The edge gets a
+    /// move of its own, so the edges sharing its move keep theirs.
+    fn update_override(&mut self, edge: EdgeId, r#override: FieldMoveOverride<'s>) -> JsResult<()> {
+        let Some(m) = self.move_of(edge).as_field() else {
+            return Err(JsError::error(format!(
+                "Expected move to be FieldMove, but got {}",
+                self.move_of(edge)
+            )));
+        };
+        let mut m = m.clone();
+        m.r#override = Some(r#override);
+        self.edges[edge.index()].r#move = self.moves.field(m);
+        Ok(())
+    }
+
+    fn duplicate_node(&mut self, original_node: NodeId) -> NodeId {
         let (type_name, type_state, graph_id, graph_name, graph_name_id) = {
             let n = self.node(original_node);
             (n.type_name, n.type_state, n.graph_id, n.graph_name, n.graph_name_id)
@@ -1135,28 +1265,19 @@ impl<'s> Graph<'s> {
 
         for edge in self.edges_of_head(original_node) {
             let e = self.edge(edge);
-            let new_edge = Edge::new(new_node, e.r#move.clone(), e.tail);
+            let new_edge = Edge::new(new_node, e.r#move, e.tail);
             self.add_edge(new_edge);
-        }
-
-        if let Move::Field(field_move) = r#move {
-            self.nodes[new_node.index()].debug_post_fix = format!(" (for {})", field_move);
         }
 
         new_node
     }
 
     fn replace_edge_at(&mut self, head_index: usize, tail_index: usize, new_edge: EdgeId, edge_index: usize) {
-        self.edges_by_head_type_index[head_index][edge_index] = new_edge;
+        self.edges_by_head_type_index.list_mut(head_index)[edge_index] = new_edge;
 
-        let mut new_edges_by_tail: Vec<EdgeId> = self.edges_by_tail_type_index[tail_index]
-            .iter()
-            .copied()
-            .filter(|&edge| edge != new_edge)
-            .collect();
-
-        new_edges_by_tail.push(new_edge);
-        self.edges_by_tail_type_index[tail_index] = new_edges_by_tail;
+        let tail_edges = self.edges_by_tail_type_index.list_mut(tail_index);
+        tail_edges.retain(|&edge| edge != new_edge);
+        tail_edges.push(new_edge);
     }
 
     pub fn graph_name_to_id(&self, graph_name: &str) -> Option<&'s str> {
@@ -1218,13 +1339,13 @@ impl<'s> Graph<'s> {
         I: Iterator<Item = (u32, &'static str)> + 'a,
     {
         let head_graph = self.node(head).graph_name_id;
-        let head_edges = &self.edges_by_head_type_index[head.index()];
+        let head_edges = self.edges_by_head_type_index.of(head.index());
         indexes.filter_map(move |(i, kind)| {
             let edge = head_edges[i as usize];
-            let e = self.edge(edge);
-            if e.is_ignored() {
+            if self.is_ignored(edge) {
                 return None;
             }
+            let e = self.edge(edge);
 
             if self.node(e.head).graph_name_id == head_graph {
                 return Some(edge);
@@ -1281,16 +1402,14 @@ impl<'s> Graph<'s> {
         for i in 0..self.nodes.len() {
             edges.extend(self.scan_indirect_edges(NodeId::new(i)).map(|edge| {
                 let e = self.edge(edge);
+                let tail_graph = self.node(e.tail).graph_name_id.index() as u32;
+                debug_assert!(tail_graph < FIELD_EDGE);
                 IndirectEdge {
                     edge,
-                    tail_graph: self.node(e.tail).graph_name_id,
-                    key_fields: match &e.r#move {
-                        Move::Entity(m) => Some(m.key_fields.id()),
-                        Move::Abstract(m) => m.key_fields.as_ref().map(|k| k.id()),
-                        Move::Field(_) => None,
-                    },
-                    is_abstract: is_abstract_edge(e),
-                    is_field: matches!(e.r#move, Move::Field(_)),
+                    tail: tail_graph
+                        | if is_abstract_edge(e) { ABSTRACT_EDGE } else { 0 }
+                        | if e.r#move.is_field() { FIELD_EDGE } else { 0 },
+                    key_fields: self.moves.get(e.r#move).key_fields().map_or(u32::MAX, |k| k.id()),
                 }
             }));
             offsets.push(edges.len() as u32);
@@ -1307,18 +1426,35 @@ impl<'s> Graph<'s> {
             }
             let mut tail_graphs = vec![0u64; words].into_boxed_slice();
             for e in node_edges {
-                tail_graphs[e.tail_graph.index() / 64] |= 1 << (e.tail_graph.index() % 64);
+                tail_graphs[e.tail_graph().index() / 64] |= 1 << (e.tail_graph().index() % 64);
             }
             let mut by_graph: Box<[u32]> = (0..node_edges.len() as u32).collect();
-            by_graph.sort_by_key(|&p| (node_edges[p as usize].tail_graph.index(), p));
+            by_graph.sort_by_key(|&p| (node_edges[p as usize].tail_graph().index(), p));
             wide_at.push(wide.len() as u32);
             wide.push(WideIndirectEdges { tail_graphs, by_graph });
         }
 
+        edges.shrink_to_fit();
         self.indirect_edges = edges;
         self.indirect_edge_offsets = offsets;
         self.wide_indirect_edges_at = wide_at;
         self.wide_indirect_edges = wide;
+    }
+
+    /// Ends the building of the graph: the lists only read while building are dropped, the head
+    /// lists are laid out in one array, and the arrays lose their spare capacity. The walk reads
+    /// a frozen graph; [`Graph::index_indirect_edges`] runs before.
+    pub fn freeze(&mut self) {
+        self.edges_by_head_type_index.freeze();
+        self.edges_by_tail_type_index = Adjacency::default();
+        for node in &mut self.nodes {
+            node.cross_graph_edge_indexes = EdgeIndexes::new();
+        }
+        self.nodes.shrink_to_fit();
+        self.edges.shrink_to_fit();
+        self.moves.shrink_to_fit();
+        self.ignored.shrink_to_fit();
+        self.type_name_to_node_indexes.shrink_to_fit();
     }
 
     /// Fills `out` with the positions in `indirect_edges_of_head(head)` of the edges whose tail
@@ -1327,7 +1463,7 @@ impl<'s> Graph<'s> {
         out.clear();
         let edges = self.indirect_edges_of_head(head);
         let outside = |p: &u32| {
-            let g = edges[*p as usize].tail_graph;
+            let g = edges[*p as usize].tail_graph();
             !a.contains(g) && !b.contains(g)
         };
         let Some(wide) = self
@@ -1352,11 +1488,11 @@ impl<'s> Graph<'s> {
                 bits &= bits - 1;
                 let start = wide
                     .by_graph
-                    .partition_point(|&p| edges[p as usize].tail_graph.index() < g);
+                    .partition_point(|&p| edges[p as usize].tail_graph().index() < g);
                 out.extend(
                     wide.by_graph[start..]
                         .iter()
-                        .take_while(|&&p| edges[p as usize].tail_graph.index() == g),
+                        .take_while(|&&p| edges[p as usize].tail_graph().index() == g),
                 );
             }
         }
@@ -1370,23 +1506,25 @@ impl<'s> Graph<'s> {
     }
 
     pub fn edges_of_head(&self, head: NodeId) -> Vec<EdgeId> {
-        self.edges_by_head_type_index[head.index()]
+        self.edges_by_head_type_index
+            .of(head.index())
             .iter()
             .copied()
             .filter(|&edge| {
                 let e = self.edge(edge);
-                e.head == head && !e.is_ignored()
+                e.head == head && !self.is_ignored(edge)
             })
             .collect()
     }
 
     pub fn edges_of_tail(&self, tail: NodeId) -> Vec<EdgeId> {
-        self.edges_by_tail_type_index[tail.index()]
+        self.edges_by_tail_type_index
+            .of(tail.index())
             .iter()
             .copied()
             .filter(|&edge| {
                 let e = self.edge(edge);
-                e.tail == tail && !e.is_ignored()
+                e.tail == tail && !self.is_ignored(edge)
             })
             .collect()
     }
@@ -1478,7 +1616,8 @@ impl<'s> Graph<'s> {
             match pending {
                 PendingEdge::Abstract => {
                     // TODO: if it's inaccessible and this.ignoreInaccessible is true, we should not add the edge
-                    self.add_edge(Edge::new(head, Move::Abstract(AbstractMove::new(None)), tail));
+                    let r#move = self.moves.abstract_move(None);
+                    self.add_edge(Edge::new(head, r#move, tail));
                 }
                 PendingEdge::ObjectField(field, output_type_name) => {
                     self.end_edge_for_object_type_field(head, field, output_type_name, tail)?;
@@ -1705,19 +1844,17 @@ impl<'s> Graph<'s> {
         };
         let required_contexts = self.required_contexts_of_field(head, FieldStateRef::Interface(field));
 
-        self.add_edge(Edge::new(
-            head,
-            Move::field(FieldMove::new(
-                head_type_name,
-                self.field_names.intern(&field.name),
-                requires,
-                provides,
-                None,
-                false,
-                required_contexts,
-            )),
-            tail,
+        let field_name = self.field_names.intern(&field.name);
+        let r#move = self.moves.field(FieldMove::new(
+            head_type_name,
+            field_name,
+            requires,
+            provides,
+            None,
+            false,
+            required_contexts,
         ));
+        self.add_edge(Edge::new(head, r#move, tail));
 
         Ok(())
     }
@@ -1794,19 +1931,17 @@ impl<'s> Graph<'s> {
             // - one for the case when the gateway should override the field
             // - one for the case when it should not
             // This is because we want to allow progressive overrides
-            let edge = Edge::new(
-                head,
-                Move::field(FieldMove::new(
-                    head_type_name,
-                    self.field_names.intern(field.name),
-                    None,
-                    None,
-                    None,
-                    false,
-                    ContextMask::zero(),
-                )),
-                tail,
-            );
+            let field_name = self.field_names.intern(field.name);
+            let r#move = self.moves.field(FieldMove::new(
+                head_type_name,
+                field_name,
+                None,
+                None,
+                None,
+                false,
+                ContextMask::zero(),
+            ));
+            let edge = Edge::new(head, r#move, tail);
             let apply_override =
                 is_truthy_str(&field.details().r#override) && is_truthy_str(&field.details().override_label);
             let edge = self.add_edge(edge);
@@ -1846,19 +1981,17 @@ impl<'s> Graph<'s> {
         };
         let required_contexts = self.required_contexts_of_field(head, FieldStateRef::Object(field));
 
-        self.add_edge(Edge::new(
-            head,
-            Move::field(FieldMove::new(
-                head_type_name,
-                self.field_names.intern(field.name),
-                requires,
-                provides,
-                r#override,
-                false,
-                required_contexts,
-            )),
-            tail,
+        let field_name = self.field_names.intern(field.name);
+        let r#move = self.moves.field(FieldMove::new(
+            head_type_name,
+            field_name,
+            requires,
+            provides,
+            r#override,
+            false,
+            required_contexts,
         ));
+        self.add_edge(Edge::new(head, r#move, tail));
 
         Ok(())
     }
@@ -1909,36 +2042,40 @@ impl<'s> Graph<'s> {
             .or_default()
             .push(index.index());
         self.nodes.push(node);
-        self.edges_by_head_type_index.push(Vec::new());
-        self.edges_by_tail_type_index.push(Vec::new());
+        self.edges_by_head_type_index.push_node();
+        self.edges_by_tail_type_index.push_node();
         index
     }
 
     /// Soft delete: removing an edge from every index is not worth it.
     fn ignore_edge(&mut self, edge: EdgeId) {
-        self.edges[edge.index()].set_ignored(true);
+        if self.ignored.len() <= edge.index() / 64 {
+            self.ignored.resize(edge.index() / 64 + 1, 0);
+        }
+        self.ignored[edge.index() / 64] |= 1 << (edge.index() % 64);
     }
 
     /// Stores an edge in the arena without indexing it (the `new Edge(..)` passed to
     /// `replaceEdgeAt`).
-    fn push_edge(&mut self, edge: Edge<'s>) -> EdgeId {
+    fn push_edge(&mut self, edge: Edge) -> EdgeId {
         let id = EdgeId::new(self.edges.len());
         self.edges.push(edge);
         id
     }
 
-    fn add_edge(&mut self, edge: Edge<'s>) -> EdgeId {
+    fn add_edge(&mut self, edge: Edge) -> EdgeId {
         let (head, tail) = (edge.head, edge.tail);
         let edge_id = EdgeId::new(self.edges.len());
 
-        let edge_index = self.edges_by_head_type_index[head.index()].len();
-        self.edges_by_head_type_index[head.index()].push(edge_id);
-        self.edges_by_tail_type_index[tail.index()].push(edge_id);
+        let head_edges = self.edges_by_head_type_index.list_mut(head.index());
+        let edge_index = head_edges.len();
+        head_edges.push(edge_id);
+        self.edges_by_tail_type_index.list_mut(tail.index()).push(edge_id);
 
         let is_cross_graph_edge = self.nodes[head.index()].graph_id != self.nodes[tail.index()].graph_id;
         let head_node = &mut self.nodes[head.index()];
 
-        match &edge.r#move {
+        match self.moves.get(edge.r#move) {
             Move::Field(field_move) => {
                 if let Some(r#override) = &field_move.r#override {
                     if r#override.label.is_some_and(|label| !label.is_empty()) {
@@ -2024,14 +2161,14 @@ enum CreateFrameKind<'s> {
     },
     /// `createNodeForUnionType`: the loop over the members.
     Union {
-        members: Option<&'s IndexSet<String>>,
+        members: Option<&'s IndexSet<Atom>>,
         next_member: usize,
     },
     /// `createNodeForInterfaceType`: the loop over the implementations, then the one over the
     /// fields.
     Interface {
         type_state: &'s InterfaceTypeState,
-        implemented_by: Option<&'s IndexSet<String>>,
+        implemented_by: Option<&'s IndexSet<Atom>>,
         next_member: usize,
         next_field: usize,
     },

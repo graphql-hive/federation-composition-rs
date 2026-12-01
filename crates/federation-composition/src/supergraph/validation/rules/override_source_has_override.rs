@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/validation/rules/override-source-has-override.ts`.
 
 use crate::utils::collections::IndexSet;
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 use crate::supergraph::composition::object_type::{FieldStateInGraph, ObjectTypeFieldState, ObjectTypeState};
@@ -41,13 +42,13 @@ impl<'s> SupergraphVisitor<'s> for OverrideSourceHasOverrideRule {
 
         for (graph, field_state_in_graph) in &graphs_with_override {
             // find any circular references
-            let mut visited_graphs: IndexSet<String> = IndexSet::default();
+            let mut visited_graphs: IndexSet<Atom> = IndexSet::default();
             let override_name = field_state_in_graph.r#override().expect("filtered by onlyWithOverride");
             let mut override_value = cx.graph_name_to_id(override_name);
 
             // `while (overrideValue)`: graph ids are strings; `""` is falsy.
             while let Some(current) = override_value.clone().filter(|v| !v.is_empty()) {
-                if visited_graphs.contains(&current) {
+                if visited_graphs.contains(current.as_str()) {
                     let graph_name = cx.graph_id_to_name(graph)?;
                     let override_graph_name = cx.graph_id_to_name(&current)?;
                     cx.report_error(GraphQLError::with_code(
@@ -60,7 +61,7 @@ impl<'s> SupergraphVisitor<'s> for OverrideSourceHasOverrideRule {
                     break;
                 }
 
-                visited_graphs.insert(current.clone());
+                visited_graphs.insert(current.clone().into());
                 let Some(graph_from_override) = field_state.by_graph.get(&current) else {
                     break;
                 };

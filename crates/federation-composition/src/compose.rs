@@ -12,7 +12,7 @@ use crate::specifications::federation::FederationVersion;
 use crate::specifications::link::print_link;
 use crate::specifications::{authenticated, context, cost, inaccessible, join, link, policy, requires_scopes, tag};
 use crate::subgraph::validation::validate_subgraph::InternalOptions;
-use crate::types::ServiceDefinition;
+use crate::types::ParsedService;
 use crate::utils::js::{JsError, JsResult};
 use crate::validate::{validate, ValidationResult};
 use crate::Error;
@@ -20,9 +20,11 @@ use crate::Error;
 /// `composeServices(services, __internal?)`.
 /// `Err` is a throw escaping the TS (`validate` and the parse of the core schema).
 pub fn compose_services(
-    services: &[ServiceDefinition],
+    services: Vec<ParsedService>,
     internal: Option<&InternalOptions>,
 ) -> JsResult<CompositionResult> {
+    // Equal names share one allocation across the subgraphs, the states and the supergraph.
+    let _scope = graphql_core::InternScope::enter();
     let validation_result = match validate(services, internal)? {
         ValidationResult::Failure { errors } => {
             return Ok(CompositionResult::Failure(CompositionFailure { errors }));

@@ -14,12 +14,11 @@ federation-composition = "0.1"
 Compose two subgraphs into a supergraph:
 
 ```rust
-use federation_composition::{compose_services, graphql_core, CompositionResult, ServiceDefinition};
+use federation_composition::{compose_services, CompositionResult, ServiceDefinition};
 
 let users = ServiceDefinition::new(
     "users",
-    graphql_core::parse(
-        r#"
+    r#"
         extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
 
         type Query {
@@ -31,14 +30,12 @@ let users = ServiceDefinition::new(
           name: String
         }
         "#,
-    )?,
 )
 .with_url("http://users.internal/graphql");
 
 let reviews = ServiceDefinition::new(
     "reviews",
-    graphql_core::parse(
-        r#"
+    r#"
         extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
 
         type User @key(fields: "id") {
@@ -50,7 +47,6 @@ let reviews = ServiceDefinition::new(
           body: String!
         }
         "#,
-    )?,
 );
 
 match compose_services(&[users, reviews])? {
@@ -71,14 +67,11 @@ match compose_services(&[users, reviews])? {
 When the subgraphs do not compose, the result is a `CompositionResult::Failure` whose errors carry the TypeScript library's message and code:
 
 ```rust
-use federation_composition::{compose_services, graphql_core, ServiceDefinition};
+use federation_composition::{compose_services, ServiceDefinition};
 
-let subgraph = |name: &str, sdl: &str| -> Result<ServiceDefinition, graphql_core::GraphQLError> {
-    Ok(ServiceDefinition::new(name, graphql_core::parse(sdl)?))
-};
 let result = compose_services(&[
-    subgraph("a", "type Query { price: Int }")?,
-    subgraph("b", "type Query { price: String }")?,
+    ServiceDefinition::new("a", "type Query { price: Int }"),
+    ServiceDefinition::new("b", "type Query { price: String }"),
 ])?;
 
 let errors = result.errors().expect("the field types differ");
@@ -93,17 +86,16 @@ assert!(errors.iter().any(|error| error.code() == Some("FIELD_TYPE_MISMATCH")));
 There are two kinds of errors, as in the TypeScript library:
 
 - **Composition errors** are the expected outcome of composing incompatible subgraphs. They are returned in a `CompositionFailure` (or a failed `ValidationResult`) as `GraphQLError`s, each with an `extensions.code` such as `FIELD_TYPE_MISMATCH` or `SATISFIABILITY_ERROR`.
-- **`Error`** is returned where the TypeScript library throws instead, for example for two subgraphs with the same name or an invalid `@link` URL, and for a document nested deeper than `graphql_core::MAX_NESTING_DEPTH` levels, which only a document built in code can be ([SECURITY.md](https://github.com/lemonberrylabs/federation-composition/blob/main/SECURITY.md#untrusted-input)). It implements `std::error::Error`, `Send` and `Sync`; `Error::code` and `Error::graphql_error` give the code and the GraphQL error when the thrown value is one.
+- **`Error`** is returned where the TypeScript library throws instead, for example for two subgraphs with the same name or an invalid `@link` URL, and for SDL that does not parse, including SDL nested deeper than `graphql_core::MAX_NESTING_DEPTH` levels ([SECURITY.md](https://github.com/lemonberrylabs/federation-composition/blob/main/SECURITY.md#untrusted-input)). It implements `std::error::Error`, `Send` and `Sync`; `Error::code` and `Error::graphql_error` give the code and the GraphQL error when the thrown value is one.
 
 ### Schema contracts
 
 ```rust
-use federation_composition::{compose_schema_contract, graphql_core, SchemaContractFilter, ServiceDefinition};
+use federation_composition::{compose_schema_contract, SchemaContractFilter, ServiceDefinition};
 
 let products = ServiceDefinition::new(
     "products",
-    graphql_core::parse(
-        r#"
+    r#"
         extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@tag"])
 
         type Query {
@@ -116,7 +108,6 @@ let products = ServiceDefinition::new(
           cost: Int
         }
         "#,
-    )?,
 );
 
 let filter = SchemaContractFilter::new(["public"], Vec::<String>::new());

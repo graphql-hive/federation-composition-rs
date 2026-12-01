@@ -8,6 +8,7 @@ use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::format::and_list;
 use crate::utils::js::JsResult;
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 /// `InvalidFieldSharingRule(context, supergraphState)`.
@@ -124,7 +125,7 @@ impl<'s> SupergraphVisitor<'s> for InvalidFieldSharingRule<'s> {
         }
 
         // [Graph ID, Interface name]
-        let mut interface_object_field_in: Vec<(&str, &String)> = Vec::new();
+        let mut interface_object_field_in: Vec<(&str, &Atom)> = Vec::new();
 
         if !non_sharable_in.is_empty() {
             // Check if there are any @interfaceObject types that implement the field

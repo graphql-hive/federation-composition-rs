@@ -1,6 +1,7 @@
 //! Port of `src/contracts/add-inaccessible-to-unreachable-types.ts`.
 
 use crate::utils::collections::IndexSet;
+use graphql_core::Atom;
 
 use super::reachable_type_filter::{add_directive_on_types, get_reachable_types, AddDirectiveOnTypesArgs};
 use crate::compose::{create_composition_success_read_cache_container, CompositionSuccess};
@@ -16,7 +17,7 @@ pub fn add_inaccessible_to_unreachable_types(
     composition_result: &CompositionSuccess,
 ) -> JsResult<CompositionSuccess> {
     let inaccessible_directive_name = resolve_name("https://specs.apollo.dev/inaccessible", "@inaccessible");
-    let federation_types: IndexSet<String> = [
+    let federation_types: IndexSet<Atom> = [
         resolve_name("https://specs.apollo.dev/join", "FieldSet"),
         resolve_name("https://specs.apollo.dev/join", "Graph"),
         resolve_name("https://specs.apollo.dev/link", "Import"),
@@ -29,6 +30,7 @@ pub fn add_inaccessible_to_unreachable_types(
         resolve_name("https://specs.apollo.dev/context", "ContextFieldValue"),
     ]
     .into_iter()
+    .map(Atom::from)
     .collect();
 
     // we retrieve the list of reachable types from the public api sdl

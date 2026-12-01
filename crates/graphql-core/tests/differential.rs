@@ -535,7 +535,7 @@ fn run_scenario(name: &str, doc: &Document) -> (EditResult, Vec<String>) {
                         .into(),
                     ),
                     NodeRef::Name(n) => {
-                        log.push(n.value.clone());
+                        log.push(n.value.to_string());
                         EditAction::Continue
                     }
                     _ => EditAction::Continue,
@@ -649,7 +649,7 @@ fn run_scenario(name: &str, doc: &Document) -> (EditResult, Vec<String>) {
                         .into(),
                     ),
                     NodeRef::Name(n) => {
-                        log.push(n.value.clone());
+                        log.push(n.value.to_string());
                         EditAction::Continue
                     }
                     _ => EditAction::Continue,
@@ -685,7 +685,7 @@ fn run_scenario(name: &str, doc: &Document) -> (EditResult, Vec<String>) {
                     },
                     |node, _| match node {
                         NodeRef::EnumValueDefinition(e) => {
-                            log.borrow_mut().push(e.name.value.clone());
+                            log.borrow_mut().push(e.name.value.to_string());
                             if e.name.value.len() % 2 == 0 {
                                 EditAction::Delete
                             } else {
@@ -851,7 +851,7 @@ fn run_scenario(name: &str, doc: &Document) -> (EditResult, Vec<String>) {
                     ),
                     NodeRef::SelectionSet(_) => match info.parent {
                         Some(Ancestor::Node(NodeRef::Field(f))) if !f.directives.is_empty() => {
-                            log.push(f.name.value.clone());
+                            log.push(f.name.value.to_string());
                             EditAction::Break
                         }
                         _ => EditAction::Continue,

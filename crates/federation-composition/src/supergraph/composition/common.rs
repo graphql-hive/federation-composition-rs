@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/composition/common.ts`.
 
 use crate::utils::collections::IndexMap;
+use graphql_core::Atom;
 use graphql_core::{ConstDirective, Definition, Directive as DirectiveNode};
 use std::rc::Rc;
 
@@ -194,7 +195,7 @@ pub type Graph = crate::subgraph::state::SubgraphGraph;
 pub struct ComposeHelpers<'s> {
     pub supergraph_state: &'s SupergraphState<'s>,
     /// `graphNameToIdMap` of the supergraph state builder.
-    pub graph_name_to_id_map: &'s IndexMap<String, String>,
+    pub graph_name_to_id_map: &'s IndexMap<Atom, String>,
 }
 
 impl ComposeHelpers<'_> {
@@ -212,13 +213,7 @@ impl ComposeHelpers<'_> {
 /// explicitly, because the type being composed lives inside the supergraph state.
 /// `'a` is the lifetime of the subgraph states, which the supergraph state may borrow from.
 pub trait TypeBuilder<'a, T, S> {
-    fn visit_subgraph_state(
-        &mut self,
-        graph: &'a Graph,
-        state: &mut IndexMap<String, S>,
-        type_name: &'a str,
-        ty: &'a T,
-    );
+    fn visit_subgraph_state(&mut self, graph: &'a Graph, state: &mut IndexMap<Atom, S>, type_name: &'a str, ty: &'a T);
 
     /// Returns a `TypeDefinitionNode | DirectiveDefinitionNode`. Fallible because the TS
     /// bodies call `ensureValue` and can throw.
@@ -234,10 +229,13 @@ pub trait TypeBuilder<'a, T, S> {
 /// PERF: looks the key up before allocating it; `entry(key.to_string())` allocated a `String`
 /// on every visit, and the key is already present for every subgraph after the first. A new
 /// entry is appended, as with `entry`.
-pub fn get_or_insert_with<'m, V>(map: &'m mut IndexMap<String, V>, key: &str, create: impl FnOnce() -> V) -> &'m mut V {
+pub fn get_or_insert_with<'m, K, V>(map: &'m mut IndexMap<K, V>, key: &str, create: impl FnOnce() -> V) -> &'m mut V
+where
+    K: std::hash::Hash + Eq + std::borrow::Borrow<str> + for<'k> From<&'k str>,
+{
     let index = match map.get_index_of(key) {
         Some(index) => index,
-        None => map.insert_full(key.to_string(), create()).0,
+        None => map.insert_full(K::from(key), create()).0,
     };
     &mut map[index]
 }

@@ -57,11 +57,11 @@ impl ExtendContext {
     /// graphql-js `namedTypeFromAST`.
     fn named_type_from_ast(&self, node: &NamedType) -> Result<String, GraphQLError> {
         let name = &node.name.value;
-        if !self.type_names.contains(name) {
+        if !self.type_names.contains(name.as_str()) {
             // TS: invariant(type !== undefined, `Unknown type: "${name}".`)
             return Err(GraphQLError::new(format!("Unknown type: \"{name}\".")));
         }
-        Ok(name.clone())
+        Ok(name.to_string())
     }
 
     /// graphql-js `typeFromAST` (the closure in `extendSchemaImpl`).
@@ -86,7 +86,7 @@ impl ExtendContext {
                 let args = self.build_argument_map(&field.arguments)?;
                 let deprecation_reason = self.get_deprecation_reason(&field.directives)?;
                 field_config_map.insert(
-                    field.name.value.clone(),
+                    field.name.value.to_string(),
                     GraphQLFieldConfig {
                         description,
                         ty,
@@ -109,7 +109,7 @@ impl ExtendContext {
         for arg in args {
             let ty = self.type_from_ast(&arg.ty)?;
             arg_config_map.insert(
-                arg.name.value.clone(),
+                arg.name.value.to_string(),
                 GraphQLArgumentConfig {
                     ty,
                     description: arg.description.as_ref().map(|d| d.value.clone()),
@@ -132,7 +132,7 @@ impl ExtendContext {
             for field in fields_nodes {
                 let ty = self.type_from_ast(&field.ty)?;
                 input_field_map.insert(
-                    field.name.value.clone(),
+                    field.name.value.to_string(),
                     GraphQLInputFieldConfig {
                         ty,
                         description: field.description.as_ref().map(|d| d.value.clone()),
@@ -155,7 +155,7 @@ impl ExtendContext {
         for values_nodes in nodes {
             for value in values_nodes {
                 enum_value_map.insert(
-                    value.name.value.clone(),
+                    value.name.value.to_string(),
                     GraphQLEnumValueConfig {
                         description: value.description.as_ref().map(|d| d.value.clone()),
                         value: None,
@@ -367,7 +367,10 @@ fn build_directive(
     directive_extensions: &AccumulatorMap<DirectiveExtension>,
     node: &DirectiveDefinition,
 ) -> Result<GraphQLDirective, GraphQLError> {
-    let extension_ast_nodes = directive_extensions.get(&node.name.value).cloned().unwrap_or_default();
+    let extension_ast_nodes = directive_extensions
+        .get(node.name.value.as_str())
+        .cloned()
+        .unwrap_or_default();
     let deprecation_reason = match context.get_deprecation_reason(&node.directives)? {
         Some(reason) => Some(reason),
         None => {
@@ -382,7 +385,7 @@ fn build_directive(
     };
     let args = context.build_argument_map(&node.arguments)?;
     GraphQLDirective::new(GraphQLDirectiveConfig {
-        name: node.name.value.clone(),
+        name: node.name.value.to_string(),
         description: node.description.as_ref().map(|d| d.value.clone()),
         // NOTE(port): graphql-js keeps the location names as strings. The parser accepts only
         // directive locations, but a document built in code (or deserialized) can name anything;
@@ -420,7 +423,7 @@ fn build_named_type(
             let extension_ast_nodes = extensions_of(&extensions.object, &name);
             let all_nodes = Arc::new((ast_node.clone(), extension_ast_nodes.clone()));
             GraphQLNamedType::Object(GraphQLObjectType::new(GraphQLObjectTypeConfig {
-                name,
+                name: name.to_string(),
                 description: ast_node.description.as_ref().map(|d| d.value.clone()),
                 interfaces: {
                     let (context, all_nodes) = (context.clone(), all_nodes.clone());
@@ -443,7 +446,7 @@ fn build_named_type(
             let extension_ast_nodes = extensions_of(&extensions.interface, &name);
             let all_nodes = Arc::new((ast_node.clone(), extension_ast_nodes.clone()));
             GraphQLNamedType::Interface(GraphQLInterfaceType::new(GraphQLInterfaceTypeConfig {
-                name,
+                name: name.to_string(),
                 description: ast_node.description.as_ref().map(|d| d.value.clone()),
                 interfaces: {
                     let (context, all_nodes) = (context.clone(), all_nodes.clone());
@@ -467,7 +470,7 @@ fn build_named_type(
             let all_nodes: Arc<(EnumTypeDefinition, Vec<EnumTypeExtension>)> =
                 Arc::new((ast_node.clone(), extension_ast_nodes.clone()));
             GraphQLNamedType::Enum(GraphQLEnumType::new(GraphQLEnumTypeConfig {
-                name,
+                name: name.to_string(),
                 description: ast_node.description.as_ref().map(|d| d.value.clone()),
                 values: {
                     let context = context.clone();
@@ -488,7 +491,7 @@ fn build_named_type(
             let all_nodes: Arc<(UnionTypeDefinition, Vec<UnionTypeExtension>)> =
                 Arc::new((ast_node.clone(), extension_ast_nodes.clone()));
             GraphQLNamedType::Union(GraphQLUnionType::new(GraphQLUnionTypeConfig {
-                name,
+                name: name.to_string(),
                 description: ast_node.description.as_ref().map(|d| d.value.clone()),
                 types: {
                     let context = context.clone();
@@ -513,7 +516,7 @@ fn build_named_type(
                     .or(specified_by_url);
             }
             GraphQLNamedType::Scalar(GraphQLScalarType::new(GraphQLScalarTypeConfig {
-                name,
+                name: name.to_string(),
                 description: ast_node.description.as_ref().map(|d| d.value.clone()),
                 specified_by_url,
                 ast_node: Some(ScalarTypeDefinition::clone(ast_node)),
@@ -536,7 +539,7 @@ fn build_named_type(
             };
             let is_one_of = context.is_one_of(&ast_node.directives)?;
             GraphQLNamedType::InputObject(GraphQLInputObjectType::new(GraphQLInputObjectTypeConfig {
-                name,
+                name: name.to_string(),
                 description: ast_node.description.as_ref().map(|d| d.value.clone()),
                 fields,
                 ast_node: Some(ast_node.clone()),

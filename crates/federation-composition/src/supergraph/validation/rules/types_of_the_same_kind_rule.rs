@@ -3,14 +3,15 @@
 use crate::subgraph::state::{SubgraphType, TypeKind};
 use crate::supergraph::validation::validation_context::SupergraphValidationContext;
 use crate::utils::collections::{IndexMap, IndexSet};
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 /// `TypesOfTheSameKindRule(context)`: a pre-supergraph rule (runs before the subgraphs are merged).
 pub fn types_of_the_same_kind_rule(context: &mut SupergraphValidationContext) {
     // Map<typeName, Map<kind, Set<graphName>>>
-    let mut type_to_kind_with_graphs: IndexMap<String, IndexMap<TypeKind, Vec<GraphTypeValidationContext>>> =
+    let mut type_to_kind_with_graphs: IndexMap<Atom, IndexMap<TypeKind, Vec<GraphTypeValidationContext>>> =
         IndexMap::default();
-    let mut types_with_conflict: IndexSet<String> = IndexSet::default();
+    let mut types_with_conflict: IndexSet<Atom> = IndexSet::default();
 
     for (_graph, state) in &context.subgraph_states {
         for ty in state.types.values() {
@@ -22,7 +23,7 @@ pub fn types_of_the_same_kind_rule(context: &mut SupergraphValidationContext) {
             // `context.graphIdToName(graph)`: `graph` is a key of `subgraphStates`, so this is
             // the name of `state`'s graph and cannot throw.
             let graphs_value = GraphTypeValidationContext {
-                graph_name: state.graph.name.clone(),
+                graph_name: state.graph.name.to_string(),
                 is_interface_object,
             };
 
@@ -40,13 +41,13 @@ pub fn types_of_the_same_kind_rule(context: &mut SupergraphValidationContext) {
                 // If it has more than 1 kind
                 if kind_to_graphs.len() > 1 {
                     // Add it to the conflict set
-                    types_with_conflict.insert(ty.name().to_string());
+                    types_with_conflict.insert(ty.name().to_string().into());
                 }
             } else {
                 // We haven't seen this type yet
                 let mut kinds = IndexMap::default();
                 kinds.insert(ty.kind(), vec![graphs_value]);
-                type_to_kind_with_graphs.insert(ty.name().to_string(), kinds);
+                type_to_kind_with_graphs.insert(ty.name().to_string().into(), kinds);
             }
         }
     }

@@ -1,5 +1,6 @@
 //! Port of `src/supergraph/composition/object-type.ts`.
 
+use graphql_core::Atom;
 use std::borrow::Cow;
 
 use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
@@ -34,7 +35,7 @@ pub struct RequiresUsageStateInGraph {
 }
 
 /// `RequiresFieldUsageIndex`: field coordinate to graph id to usage.
-pub type RequiresFieldUsageIndex = IndexMap<String, IndexMap<String, RequiresUsageStateInGraph>>;
+pub type RequiresFieldUsageIndex = IndexMap<Atom, IndexMap<Atom, RequiresUsageStateInGraph>>;
 
 /// `isFederationExtension(meta, version)`.
 pub fn is_federation_extension(meta: &ObjectTypeStateInGraph, version: FederationVersion) -> bool {
@@ -94,10 +95,10 @@ impl ObjectTypeBuilder {
         &mut self,
         object_type: &mut ObjectTypeState,
         _graphs: &SubgraphStates,
-        interface_types: &IndexMap<String, InterfaceTypeState>,
+        interface_types: &IndexMap<Atom, InterfaceTypeState>,
     ) -> JsResult<()> {
         for interface_name in &object_type.interfaces {
-            let Some(interface_state) = interface_types.get(interface_name) else {
+            let Some(interface_state) = interface_types.get(interface_name.as_str()) else {
                 return Err(interface_not_found(interface_name));
             };
 
@@ -143,19 +144,19 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
     fn visit_subgraph_state(
         &mut self,
         graph: &'a Graph,
-        state: &mut IndexMap<String, ObjectTypeState<'a>>,
+        state: &mut IndexMap<Atom, ObjectTypeState<'a>>,
         type_name: &'a str,
         ty: &'a ObjectType,
     ) {
         let object_type_state = get_or_create_object_type(state, type_name);
 
         for tag in &ty.tags {
-            object_type_state.tags.insert(tag.clone());
+            object_type_state.tags.insert(tag.to_string().into());
         }
         for context_name in &ty.contexts {
             object_type_state
                 .contexts
-                .insert(format!("{}__{}", graph.name, context_name));
+                .insert(format!("{}__{}", graph.name, context_name).into());
         }
 
         if ty.inaccessible {
@@ -195,7 +196,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
         }
 
         for interface_name in &ty.interfaces {
-            object_type_state.interfaces.insert(interface_name.clone());
+            object_type_state.interfaces.insert(interface_name.to_string().into());
         }
 
         if !ty.keys.is_empty() {
@@ -242,7 +243,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
             let field_state = get_or_create_field(object_type_state, &field.name, &field.r#type);
 
             for tag in &field.details().tags {
-                field_state.details_mut().tags.insert(tag.clone());
+                field_state.details_mut().tags.insert(tag.to_string().into());
             }
 
             let used_as_key = ty.fields_used_as_keys.contains(&field.name);
@@ -356,7 +357,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                 let arg_state = get_or_create_arg(field_state, &arg.name, &arg.r#type, arg.kind);
 
                 for tag in &arg.details().tags {
-                    arg_state.tags.insert(tag.clone());
+                    arg_state.tags.insert(tag.to_string().into());
                 }
 
                 if arg.r#type.ends_with('!') {
@@ -459,7 +460,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
         };
 
         // a list of fields defined by interfaces (that type implements)
-        let mut interface_field_graphs_by_field_name: IndexMap<String, IndexSet<String>> = IndexMap::default();
+        let mut interface_field_graphs_by_field_name: IndexMap<Atom, IndexSet<Atom>> = IndexMap::default();
         let mut resolvable_fields_from_interface_objects: Vec<&InterfaceTypeFieldState> = Vec::new();
 
         for interface_name in &object_type.interfaces {
@@ -468,14 +469,14 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
             };
 
             for (interface_field_name, interface_field) in &interface_state.fields {
-                if let Some(found) = interface_field_graphs_by_field_name.get_mut(interface_field_name) {
+                if let Some(found) = interface_field_graphs_by_field_name.get_mut(interface_field_name.as_str()) {
                     for graph_id in interface_field.by_graph.keys() {
-                        found.insert(graph_id.to_string());
+                        found.insert(graph_id.clone().into());
                     }
                 } else {
                     interface_field_graphs_by_field_name.insert(
                         interface_field_name.clone(),
-                        interface_field.by_graph.keys().map(str::to_string).collect(),
+                        interface_field.by_graph.keys().map(Atom::from).collect(),
                     );
                 }
 
@@ -646,7 +647,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                 );
             }
 
-            let empty_override_labels: IndexMap<String, String> = IndexMap::default();
+            let empty_override_labels: IndexMap<Atom, String> = IndexMap::default();
             let override_labels = override_join_field_info
                 .as_ref()
                 .map_or(&empty_override_labels, |info| &info.override_labels);
@@ -896,7 +897,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                         }),
                         None => None,
                     },
-                    tags: arg.tags.iter().cloned().collect(),
+                    tags: arg.tags.iter().map(|s| s.to_string()).collect(),
                     default_value: arg.default_value.clone(),
                     description: arg.description.clone(),
                     deprecated: arg.deprecated.clone(),
@@ -910,13 +911,13 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
             };
 
             fields.push(FieldAst {
-                name: field.name.to_string(),
+                name: field.name.clone().into(),
                 r#type: field.r#type.to_string(),
                 inaccessible: field.inaccessible,
                 authenticated: field.authenticated,
                 policies: field.details().policies.clone(),
                 scopes: field.details().scopes.clone(),
-                tags: field.details().tags.iter().cloned().collect(),
+                tags: field.details().tags.iter().map(|s| s.to_string()).collect(),
                 description,
                 deprecated: field.details().deprecated.clone(),
                 cost: field_cost,
@@ -993,7 +994,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                         }),
                         None => None,
                     },
-                    tags: arg.tags.iter().cloned().collect(),
+                    tags: arg.tags.iter().map(|s| s.to_string()).collect(),
                     default_value: arg.default_value.clone(),
                     description: arg.description.clone(),
                     deprecated: arg.deprecated.clone(),
@@ -1010,7 +1011,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                 scopes,
                 cost: field_cost,
                 list_size: field_list_size,
-                tags: field.tags.iter().cloned().collect(),
+                tags: field.tags.iter().map(|s| s.to_string()).collect(),
                 description: field.description.clone(),
                 deprecated: field.deprecated.clone(),
                 ast: convert_to_const(&field.ast.directives),
@@ -1030,7 +1031,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                     implements.push(JoinImplementsAst {
                         // NOTE(port): JS `toUpperCase`; graph ids are ASCII.
                         graph: graph.to_uppercase(),
-                        interface: interface_name.clone(),
+                        interface: interface_name.to_string(),
                     });
                 }
             }
@@ -1043,13 +1044,13 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
             cost,
             description: object_type.description.clone(),
             fields,
-            interfaces: object_type.interfaces.iter().cloned().collect(),
-            tags: object_type.tags.iter().cloned().collect(),
+            interfaces: object_type.interfaces.iter().map(|s| s.to_string()).collect(),
+            tags: object_type.tags.iter().map(|s| s.to_string()).collect(),
             inaccessible: object_type.inaccessible,
             authenticated: object_type.authenticated,
             policies: object_type.policies.clone(),
             scopes: object_type.scopes.clone(),
-            contexts: object_type.contexts.iter().cloned().collect(),
+            contexts: object_type.contexts.iter().map(|s| s.to_string()).collect(),
             join: JoinAst {
                 r#type: join_types,
                 implements,
@@ -1116,8 +1117,8 @@ enum OverrideJoinFieldMode {
 /// The result of `collectOverrideJoinFieldInfo`.
 /// NOTE(port): `overrideLabels` is a plain object keyed by graph id; it is only looked up.
 struct OverrideJoinFieldInfo {
-    override_labels: IndexMap<String, String>,
-    overridden_graphs: IndexSet<String>,
+    override_labels: IndexMap<Atom, String>,
+    overridden_graphs: IndexSet<Atom>,
 }
 
 /// The locals of `composeSupergraphNode` its inner functions (`buildContextArguments`,
@@ -1126,7 +1127,7 @@ struct ObjectComposeCx<'a> {
     object_type: &'a ObjectTypeState<'a>,
     graphs: &'a SubgraphStates,
     helpers: ComposeHelpers<'a>,
-    interface_field_graphs_by_field_name: &'a IndexMap<String, IndexSet<String>>,
+    interface_field_graphs_by_field_name: &'a IndexMap<Atom, IndexSet<Atom>>,
 }
 
 impl ObjectComposeCx<'_> {
@@ -1311,8 +1312,8 @@ impl ObjectComposeCx<'_> {
         &self,
         field_in_graphs: &[(&str, &FieldStateInGraph)],
     ) -> OverrideJoinFieldInfo {
-        let mut override_labels: IndexMap<String, String> = IndexMap::default();
-        let mut overridden_graphs: IndexSet<String> = IndexSet::default();
+        let mut override_labels: IndexMap<Atom, String> = IndexMap::default();
+        let mut overridden_graphs: IndexSet<Atom> = IndexSet::default();
 
         for (to_graph_id, meta) in field_in_graphs {
             let Some(override_name) = meta.r#override().filter(|o| !o.is_empty()) else {
@@ -1323,11 +1324,11 @@ impl ObjectComposeCx<'_> {
                 continue;
             };
 
-            overridden_graphs.insert(from_graph_id.clone());
+            overridden_graphs.insert(from_graph_id.clone().into());
 
             if let Some(override_label) = meta.override_label().filter(|l| !l.is_empty()) {
-                override_labels.insert(from_graph_id, override_label.to_string());
-                override_labels.insert((*to_graph_id).to_string(), override_label.to_string());
+                override_labels.insert(from_graph_id.into(), override_label.to_string());
+                override_labels.insert((*to_graph_id).to_string().into(), override_label.to_string());
             }
         }
 
@@ -1421,7 +1422,7 @@ impl<'s> ObjectOrInterfaceTypeState<'s> {
 fn is_used_overridden_in_graph(
     field: &ObjectTypeFieldState,
     field_state_in_graph: &FieldStateInGraph,
-    interface_field_graphs_by_field_name: &IndexMap<String, IndexSet<String>>,
+    interface_field_graphs_by_field_name: &IndexMap<Atom, IndexSet<Atom>>,
     graph_id: &str,
     helpers: ComposeHelpers<'_>,
 ) -> bool {
@@ -1495,7 +1496,7 @@ struct ShouldKeepObjectTypeJoinTypeInGraphInput<'i> {
     graph_id: &'i str,
     object_type: &'i ObjectTypeState<'i>,
     requires_usage_index: &'i RequiresFieldUsageIndex,
-    interface_field_graphs_by_field_name: &'i IndexMap<String, IndexSet<String>>,
+    interface_field_graphs_by_field_name: &'i IndexMap<Atom, IndexSet<Atom>>,
     helpers: ComposeHelpers<'i>,
 }
 
@@ -1555,7 +1556,7 @@ fn should_keep_object_type_join_type_in_graph(input: ShouldKeepObjectTypeJoinTyp
     false
 }
 
-fn collect_overridden_graphs_by_field(field: &ObjectTypeFieldState, helpers: ComposeHelpers<'_>) -> IndexSet<String> {
+fn collect_overridden_graphs_by_field(field: &ObjectTypeFieldState, helpers: ComposeHelpers<'_>) -> IndexSet<Atom> {
     // Collect source graphs that are overridden by this field via `@override`
     let mut overridden_graphs = IndexSet::default();
 
@@ -1565,7 +1566,7 @@ fn collect_overridden_graphs_by_field(field: &ObjectTypeFieldState, helpers: Com
         };
 
         if let Some(source_graph_id) = helpers.graph_name_to_id(override_name).filter(|id| !id.is_empty()) {
-            overridden_graphs.insert(source_graph_id);
+            overridden_graphs.insert(source_graph_id.into());
         }
     }
 
@@ -1698,17 +1699,17 @@ fn mark_requires_usage_for_coordinate(
 /// `'a` is the lifetime of the subgraph states: names, types and descriptions that come
 /// unchanged from a subgraph are borrowed from it rather than copied.
 pub struct ObjectTypeState<'a> {
-    pub name: String,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub tags: IndexSet<Atom>,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
-    pub contexts: IndexSet<String>,
+    pub contexts: IndexSet<Atom>,
     pub cost: Option<f64>,
     pub has_definition: bool,
     pub by_graph: MapByGraph<ObjectTypeStateInGraph<'a>>,
-    pub interfaces: IndexSet<String>,
+    pub interfaces: IndexSet<Atom>,
     pub fields: IndexMap<&'a str, ObjectTypeFieldState<'a>>,
     pub is_entity: bool,
     pub description: Option<Description>,
@@ -1725,7 +1726,7 @@ pub struct ObjectTypeFieldState<'a> {
     pub authenticated: bool,
     pub used_as_key: bool,
     pub by_graph: MapByGraph<FieldStateInGraph<'a>>,
-    pub args: IndexMap<String, ObjectTypeFieldArgState>,
+    pub args: IndexMap<Atom, ObjectTypeFieldArgState>,
     pub description: Option<&'a Description>,
     pub ast: Ast,
     /// `internal.seenNonExternal`.
@@ -1736,7 +1737,7 @@ pub struct ObjectTypeFieldState<'a> {
 /// The parts of an [`ObjectTypeFieldState`] most fields do not set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ObjectTypeFieldDetails {
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
@@ -1780,10 +1781,10 @@ impl ObjectTypeFieldState<'_> {
 /// `ObjectTypeFieldArgState`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ObjectTypeFieldArgState {
-    pub name: String,
+    pub name: Atom,
     pub r#type: String,
     pub kind: ArgumentKind,
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub inaccessible: bool,
     pub cost: Option<f64>,
     pub default_value: Option<String>,
@@ -1806,7 +1807,7 @@ pub struct ObjectTypeStateInGraph<'a> {
     pub policies: &'a [Vec<String>],
     pub scopes: &'a [Vec<String>],
     pub keys: &'a [Key],
-    pub interfaces: &'a IndexSet<String>,
+    pub interfaces: &'a IndexSet<Atom>,
     pub inaccessible: bool,
     pub shareable: bool,
     pub version: FederationVersion,
@@ -1869,11 +1870,11 @@ pub struct ArgStateInGraph {
 }
 
 fn get_or_create_object_type<'s, 'a>(
-    state: &'s mut IndexMap<String, ObjectTypeState<'a>>,
+    state: &'s mut IndexMap<Atom, ObjectTypeState<'a>>,
     type_name: &str,
 ) -> &'s mut ObjectTypeState<'a> {
     get_or_insert_with(state, type_name, || ObjectTypeState {
-        name: type_name.to_string(),
+        name: type_name.to_string().into(),
         tags: IndexSet::default(),
         has_definition: false,
         is_entity: false,
@@ -1919,7 +1920,7 @@ fn get_or_create_arg<'s>(
     arg_kind: ArgumentKind,
 ) -> &'s mut ObjectTypeFieldArgState {
     get_or_insert_with(&mut field_state.args, arg_name, || ObjectTypeFieldArgState {
-        name: arg_name.to_string(),
+        name: arg_name.to_string().into(),
         r#type: arg_type.to_string(),
         kind: arg_kind,
         tags: IndexSet::default(),
@@ -2035,7 +2036,7 @@ mod tests {
     }
 
     fn add_field<'a>(
-        state: &mut IndexMap<String, ObjectTypeState<'a>>,
+        state: &mut IndexMap<Atom, ObjectTypeState<'a>>,
         type_name: &str,
         field_name: &'a str,
         field_type: &'a str,

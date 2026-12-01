@@ -1,5 +1,6 @@
 //! Port of `src/supergraph/validation/rules/satisfiablity-rule.ts`.
 
+use graphql_core::Atom;
 use std::rc::Rc;
 
 use crate::utils::collections::IndexMap;
@@ -29,7 +30,7 @@ pub struct SatisfiabilityRule<'s> {
     supergraph_graph: Rc<Graph<'s>>,
     /// The merged graph: resolves each tracker's errors.
     merged_graph: Rc<Graph<'s>>,
-    error_by_coordinate: IndexMap<String, Vec<WalkTracker<'s>>>,
+    error_by_coordinate: IndexMap<Atom, Vec<WalkTracker<'s>>>,
 }
 
 impl<'s> SupergraphRule<'s> for SatisfiabilityRule<'s> {
@@ -44,7 +45,7 @@ impl<'s> SupergraphRule<'s> for SatisfiabilityRule<'s> {
 
         // NOTE(port): a plain object in TS. Lookups of inherited keys (a type named `constructor`
         // or `toString`) would hit `Object.prototype` there; such type names are not handled.
-        let mut error_by_coordinate: IndexMap<String, Vec<WalkTracker<'s>>> = IndexMap::default();
+        let mut error_by_coordinate: IndexMap<Atom, Vec<WalkTracker<'s>>> = IndexMap::default();
 
         for unreachable in unreachables {
             let Some(edge) = unreachable.super_path.edge() else {
@@ -52,14 +53,17 @@ impl<'s> SupergraphRule<'s> for SatisfiabilityRule<'s> {
             };
 
             let e = supergraph_graph.edge(edge);
-            let coordinate = match &e.r#move {
+            let coordinate = match supergraph_graph.move_of(edge) {
                 Move::Field(field_move) if is_field_edge(e) => {
                     format!("{}.{}", field_move.type_name, field_move.field_name)
                 }
                 _ => supergraph_graph.node(e.head).type_name.to_string(),
             };
 
-            error_by_coordinate.entry(coordinate).or_default().push(unreachable);
+            error_by_coordinate
+                .entry(coordinate.into())
+                .or_default()
+                .push(unreachable);
         }
 
         Ok(SatisfiabilityRule {
@@ -73,7 +77,7 @@ impl<'s> SupergraphRule<'s> for SatisfiabilityRule<'s> {
 
 /// The keys of a JS object in `for..in` order: integer-like keys (array indexes) first in
 /// ascending numeric order, then the other keys in insertion order.
-fn js_object_key_order<'a>(keys: impl IntoIterator<Item = &'a String>) -> Vec<&'a String> {
+fn js_object_key_order<'a, K: AsRef<str>>(keys: impl IntoIterator<Item = &'a K>) -> Vec<&'a K> {
     fn array_index(key: &str) -> Option<u32> {
         if key.is_empty() || (key.len() > 1 && key.starts_with('0')) || !key.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -85,10 +89,10 @@ fn js_object_key_order<'a>(keys: impl IntoIterator<Item = &'a String>) -> Vec<&'
             .map(|n| n as u32)
     }
 
-    let mut integer_keys: Vec<(u32, &String)> = Vec::new();
-    let mut other_keys: Vec<&String> = Vec::new();
+    let mut integer_keys: Vec<(u32, &K)> = Vec::new();
+    let mut other_keys: Vec<&K> = Vec::new();
     for key in keys {
-        match array_index(key) {
+        match array_index(key.as_ref()) {
             Some(n) => integer_keys.push((n, key)),
             None => other_keys.push(key),
         }
@@ -116,7 +120,7 @@ impl<'s> SatisfiabilityRule<'s> {
             _ => type_name.to_string(),
         };
 
-        let Some(unreachables) = self.error_by_coordinate.get(&coordinate) else {
+        let Some(unreachables) = self.error_by_coordinate.get(coordinate.as_str()) else {
             return Ok(());
         };
 
@@ -133,21 +137,21 @@ impl<'s> SatisfiabilityRule<'s> {
             }
 
             // A plain object in TS (`Record<string, SatisfiabilityError[]>`) iterated with `for..in`.
-            let mut errors_by_source_graph: IndexMap<String, Vec<SatisfiabilityError>> = IndexMap::default();
+            let mut errors_by_source_graph: IndexMap<Atom, Vec<SatisfiabilityError>> = IndexMap::default();
             let mut reasons: Vec<(String, Vec<String>)> = Vec::new();
 
             for error in unreachable.list_errors(&self.supergraph_graph, &self.merged_graph)? {
                 errors_by_source_graph
-                    .entry(error.source_graph_name.clone())
+                    .entry(error.source_graph_name.clone().into())
                     .or_default()
                     .push(error);
             }
 
             // NOTE(port): subgraph names could be integer-like, so the JS key order is applied.
             for source_graph_name in js_object_key_order(errors_by_source_graph.keys()) {
-                let errors = &errors_by_source_graph[source_graph_name];
+                let errors = &errors_by_source_graph[source_graph_name.as_str()];
                 reasons.push((
-                    source_graph_name.clone(),
+                    source_graph_name.to_string(),
                     errors.iter().map(|e| e.message.clone()).collect(),
                 ));
             }
@@ -339,8 +343,8 @@ fn print_query_path(supergraph_state: &SupergraphState, query_path: &[Step<'_>])
 
             if i == query_path.len() - 1 {
                 let output_type_name = strip_type_modifiers(field_state.r#type);
-                ends_with_scalar = supergraph_state.scalar_types.contains_key(&output_type_name)
-                    || supergraph_state.enum_types.contains_key(&output_type_name)
+                ends_with_scalar = supergraph_state.scalar_types.contains_key(output_type_name.as_str())
+                    || supergraph_state.enum_types.contains_key(output_type_name.as_str())
                     || is_specified_scalar_type(&output_type_name);
 
                 if ends_with_scalar {
@@ -502,7 +506,7 @@ mod tests {
 
         fn field_in_graph(name: &str, ty: &str) -> FieldStateInGraph<'static> {
             let field: &'static Field = Box::leak(Box::new(Field {
-                name: name.to_string(),
+                name: name.to_string().into(),
                 r#type: ty.to_string(),
                 is_leaf: false,
                 args: IndexMap::default(),
@@ -567,7 +571,7 @@ mod tests {
 
         fn object(name: &str, graphs: &[&str], fields: Vec<ObjectTypeFieldState<'static>>) -> ObjectTypeState<'static> {
             ObjectTypeState {
-                name: name.to_string(),
+                name: name.to_string().into(),
                 tags: IndexSet::default(),
                 inaccessible: false,
                 authenticated: false,
@@ -589,7 +593,7 @@ mod tests {
             Rc::new(SubgraphState {
                 graph: SubgraphGraph {
                     id: id.into(),
-                    name: id.to_string(),
+                    name: id.to_string().into(),
                     version: FederationVersion::V2_3,
                     url: None,
                 },

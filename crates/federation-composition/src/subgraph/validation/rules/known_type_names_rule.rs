@@ -3,6 +3,7 @@
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 use crate::utils::collections::IndexSet;
 use graphql_core::Ancestor;
+use graphql_core::Atom;
 use graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use std::sync::LazyLock;
 
@@ -50,7 +51,7 @@ impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for KnownTypeNamesRule<'a> {
         if !self.type_names.contains(type_name.as_str()) {
             let definition_node = info.ancestors.get(2).copied().or(info.parent);
             let is_sdl = definition_node.is_some_and(is_sdl_node);
-            if is_sdl && STANDARD_TYPE_NAMES.contains(type_name) {
+            if is_sdl && STANDARD_TYPE_NAMES.contains(type_name.as_str()) {
                 return VisitAction::Continue;
             }
 
@@ -69,10 +70,10 @@ fn is_type_definition_or_extension_node(node: NodeRef<'_>) -> bool {
 }
 
 /// `standardTypeNames`: the specified scalar names.
-static STANDARD_TYPE_NAMES: LazyLock<IndexSet<String>> = LazyLock::new(|| {
+static STANDARD_TYPE_NAMES: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
     graphql_core::specified_scalar_types()
         .iter()
-        .map(|t| t.name.to_string())
+        .map(|t| t.name.to_string().into())
         .collect()
 });
 

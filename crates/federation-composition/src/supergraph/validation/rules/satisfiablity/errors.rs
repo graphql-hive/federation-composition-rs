@@ -191,7 +191,7 @@ impl<'s> LazyError<'s> {
     fn build(self, graph: &Graph<'s>, out: &mut Vec<SatisfiabilityError>) -> JsResult<()> {
         let field_error = |edge: EdgeId, of_tail: bool| {
             let e = graph.edge(edge);
-            let m = e.r#move.as_field().expect("a field edge's error");
+            let m = graph.move_of(edge).as_field().expect("a field edge's error");
             let graph_name = graph.node(if of_tail { e.tail } else { e.head }).graph_name;
             (graph_name, m.type_name, m.field_name.as_str())
         };
@@ -199,11 +199,12 @@ impl<'s> LazyError<'s> {
             LazyError::Key(edge) => {
                 let e = graph.edge(edge);
                 let (head, tail) = (graph.node(e.head), graph.node(e.tail));
-                let key_fields = match &e.r#move {
-                    Move::Entity(m) => m.key_fields.to_string(),
-                    Move::Abstract(m) => m.key_fields.as_ref().map(|k| k.to_string()).unwrap_or_default(),
-                    Move::Field(_) => unreachable!("a key error is about an entity or abstract edge"),
-                };
+                // A key error is about an entity or abstract edge.
+                let key_fields = graph
+                    .move_of(edge)
+                    .key_fields()
+                    .map(|k| k.to_string())
+                    .unwrap_or_default();
                 SatisfiabilityError::for_key(head.graph_name, tail.graph_name, head.type_name, &key_fields)
             }
             LazyError::Require(edge) => {
@@ -256,7 +257,7 @@ fn build_missing_field_or_no_key<'s>(
     for type_node in graph.nodes_of(type_name, true)? {
         for edge in graph.field_edges_of_head(type_node, field_name) {
             let e = graph.edge(edge);
-            let Move::Field(field_move) = &e.r#move else {
+            let Move::Field(field_move) = graph.move_of(edge) else {
                 continue;
             };
             if

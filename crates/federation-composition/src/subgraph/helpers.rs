@@ -317,7 +317,7 @@ pub fn visit_fields<'a>(
                 let interface_name = &type_condition.name.value;
                 let Some(interface_definition) = context
                     .get_subgraph_object_or_interface_types()
-                    .get(interface_name)
+                    .get(interface_name.as_str())
                     .cloned()
                 else {
                     continue;
@@ -361,7 +361,7 @@ pub fn visit_fields<'a>(
                             context,
                             &InterceptFieldInfo {
                                 type_definition: type_definition.clone(),
-                                field_name: selection.name.value.clone(),
+                                field_name: selection.name.value.to_string(),
                             },
                         )?;
                     }
@@ -376,11 +376,11 @@ pub fn visit_fields<'a>(
             for directive in &selection.directives {
                 let is_known = context
                     .get_subgraph_directive_definitions()
-                    .contains_key(&directive.name.value);
+                    .contains_key(directive.name.value.as_str());
                 interceptor.intercept_directive(
                     context,
                     &InterceptDirectiveInfo {
-                        directive_name: directive.name.value.clone(),
+                        directive_name: directive.name.value.to_string(),
                         is_known,
                     },
                 )?;
@@ -401,7 +401,7 @@ pub fn visit_fields<'a>(
                 context,
                 &InterceptFieldInfo {
                     type_definition: type_definition.clone(),
-                    field_name: selection.name.value.clone(),
+                    field_name: selection.name.value.to_string(),
                 },
             )?;
         }
@@ -411,7 +411,7 @@ pub fn visit_fields<'a>(
                 context,
                 &InterceptFieldInfo {
                     type_definition: type_definition.clone(),
-                    field_name: selection.name.value.clone(),
+                    field_name: selection.name.value.to_string(),
                 },
             )?;
             continue;
@@ -446,7 +446,7 @@ pub fn visit_fields<'a>(
                         context,
                         &InterceptFieldInfo {
                             type_definition: type_definition.clone(),
-                            field_name: field_name.clone(),
+                            field_name: field_name.to_string(),
                         },
                     )?;
                 } else if !is_external && intercepts.non_external_field {
@@ -454,7 +454,7 @@ pub fn visit_fields<'a>(
                         context,
                         &InterceptFieldInfo {
                             type_definition: type_definition.clone(),
-                            field_name: field_name.clone(),
+                            field_name: field_name.to_string(),
                         },
                     )?;
                 }
@@ -475,7 +475,7 @@ pub fn visit_fields<'a>(
                     context,
                     &InterceptFieldInfo {
                         type_definition: type_definition.clone(),
-                        field_name: selection.name.value.clone(),
+                        field_name: selection.name.value.to_string(),
                     },
                 )?;
             }
@@ -486,7 +486,7 @@ pub fn visit_fields<'a>(
                         context,
                         &InterceptMissingSelectionSetInfo {
                             type_definition: type_definition.clone(),
-                            field_name: selection.name.value.clone(),
+                            field_name: selection.name.value.to_string(),
                             output_type: print(&selection_field_def.ty),
                         },
                     )?;
@@ -517,12 +517,13 @@ pub fn visit_fields<'a>(
         // This does not return a type definition for union fields.
         let inner_type_def = context
             .get_subgraph_object_or_interface_types()
-            .get(output_type)
+            .get(output_type.as_str())
             .cloned();
 
         let Some(inner_type_def) = inner_type_def else {
             // In case it is a union type we need to process the selection for each union member
-            let Some(union_member_type_names) = context.get_subgraph_union_types().get(output_type).cloned() else {
+            let Some(union_member_type_names) = context.get_subgraph_union_types().get(output_type.as_str()).cloned()
+            else {
                 continue;
             };
 
@@ -649,8 +650,8 @@ mod tests {
         ss.selections
             .iter()
             .map(|s| match s {
-                Selection::Field(f) => f.name.value.clone(),
-                _ => String::new(),
+                Selection::Field(f) => f.name.value.to_string(),
+                _ => String::new().into(),
             })
             .collect()
     }

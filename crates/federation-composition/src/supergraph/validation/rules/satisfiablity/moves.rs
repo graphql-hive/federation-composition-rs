@@ -1,7 +1,7 @@
 //! Port of `src/supergraph/validation/rules/satisfiablity/moves.ts`.
 //!
-//! `Move` is an interface with three classes; here it is an enum. `instanceof FieldMove` is
-//! `matches!(m, Move::Field(_))`.
+//! `Move` is an interface with three classes. Here an edge holds a [`MoveId`] into its graph's
+//! [`Moves`], and [`Move`] is the view of one.
 
 use std::fmt;
 use std::rc::Rc;
@@ -10,35 +10,147 @@ use super::contexts::ContextMask;
 use super::node::FieldName;
 use super::selection::Selection;
 
-/// `Move`. A field move is the large one, and the edges copied onto the other nodes of an
-/// interface or union share it, as in TS.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Move<'s> {
-    Field(Rc<FieldMove<'s>>),
-    Abstract(AbstractMove<'s>),
-    Entity(EntityMove<'s>),
-}
+/// A move as stored on an edge: the kind in the top two bits, and below them the position of the
+/// move's data in its graph's [`Moves`]. Edges copied from one another share the id, as the TS
+/// edges share the move object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MoveId(u32);
 
-impl<'s> Move<'s> {
-    pub fn field(m: FieldMove<'s>) -> Self {
-        Move::Field(Rc::new(m))
+const KIND_SHIFT: u32 = 30;
+const PAYLOAD: u32 = (1 << KIND_SHIFT) - 1;
+const FIELD: u32 = 0;
+const ABSTRACT: u32 = 1;
+const ENTITY: u32 = 2;
+
+impl MoveId {
+    fn new(kind: u32, payload: usize) -> Self {
+        assert!(payload < PAYLOAD as usize, "too many moves in one graph");
+        MoveId(kind << KIND_SHIFT | payload as u32)
     }
 
-    pub fn as_field(&self) -> Option<&FieldMove<'s>> {
+    fn kind(self) -> u32 {
+        self.0 >> KIND_SHIFT
+    }
+
+    fn payload(self) -> u32 {
+        self.0 & PAYLOAD
+    }
+
+    pub fn is_field(self) -> bool {
+        self.kind() == FIELD
+    }
+
+    pub fn is_abstract(self) -> bool {
+        self.kind() == ABSTRACT
+    }
+
+    pub fn is_entity(self) -> bool {
+        self.kind() == ENTITY
+    }
+
+    /// The same move in a graph whose tables start `fields` and `keys` entries later (see
+    /// [`Moves::append`]).
+    fn shifted(self, fields: usize, keys: usize) -> Self {
+        match self.kind() {
+            FIELD => MoveId::new(FIELD, self.payload() as usize + fields),
+            _ if self.payload() == PAYLOAD - 1 => self,
+            kind => MoveId::new(kind, self.payload() as usize + keys),
+        }
+    }
+}
+
+/// The abstract move without key fields.
+const NO_KEY: usize = (PAYLOAD - 1) as usize;
+
+/// The data of a graph's moves: field moves, and the key fields of entity and abstract moves.
+#[derive(Debug, Default)]
+pub struct Moves<'s> {
+    fields: Vec<FieldMove<'s>>,
+    keys: Vec<Rc<Selection<'s>>>,
+}
+
+impl<'s> Moves<'s> {
+    pub fn field(&mut self, m: FieldMove<'s>) -> MoveId {
+        self.fields.push(m);
+        MoveId::new(FIELD, self.fields.len() - 1)
+    }
+
+    /// `new AbstractMove(keyFields)`.
+    pub fn abstract_move(&mut self, key_fields: Option<Rc<Selection<'s>>>) -> MoveId {
+        match key_fields {
+            Some(key_fields) => {
+                self.keys.push(key_fields);
+                MoveId::new(ABSTRACT, self.keys.len() - 1)
+            }
+            None => MoveId::new(ABSTRACT, NO_KEY),
+        }
+    }
+
+    /// `new EntityMove(keyFields)`.
+    pub fn entity(&mut self, key_fields: Rc<Selection<'s>>) -> MoveId {
+        self.keys.push(key_fields);
+        MoveId::new(ENTITY, self.keys.len() - 1)
+    }
+
+    pub fn get(&self, id: MoveId) -> Move<'_, 's> {
+        match id.kind() {
+            FIELD => Move::Field(&self.fields[id.payload() as usize]),
+            ABSTRACT if id.payload() as usize == NO_KEY => Move::Abstract(None),
+            ABSTRACT => Move::Abstract(Some(&self.keys[id.payload() as usize])),
+            _ => Move::Entity(&self.keys[id.payload() as usize]),
+        }
+    }
+
+    pub fn shrink_to_fit(&mut self) {
+        self.fields.shrink_to_fit();
+        self.keys.shrink_to_fit();
+    }
+
+    /// Moves `other`'s data after this graph's; `other`'s ids become `shift(id)`.
+    pub fn append(&mut self, other: Moves<'s>) -> impl Fn(MoveId) -> MoveId {
+        let (fields, keys) = (self.fields.len(), self.keys.len());
+        self.fields.extend(other.fields);
+        self.keys.extend(other.keys);
+        move |id: MoveId| id.shifted(fields, keys)
+    }
+}
+
+/// `Move`: a view of a move in its graph. `instanceof FieldMove` is `matches!(m, Move::Field(_))`.
+#[derive(Clone, Copy, Debug)]
+pub enum Move<'a, 's> {
+    Field(&'a FieldMove<'s>),
+    /// `AbstractMove` and its key fields.
+    Abstract(Option<&'a Rc<Selection<'s>>>),
+    /// `EntityMove` and its key fields.
+    Entity(&'a Rc<Selection<'s>>),
+}
+
+impl<'a, 's> Move<'a, 's> {
+    pub fn as_field(self) -> Option<&'a FieldMove<'s>> {
         match self {
             Move::Field(m) => Some(m),
             _ => None,
         }
     }
+
+    /// The key fields of an entity or abstract move.
+    pub fn key_fields(self) -> Option<&'a Rc<Selection<'s>>> {
+        match self {
+            Move::Entity(k) => Some(k),
+            Move::Abstract(k) => k,
+            Move::Field(_) => None,
+        }
+    }
 }
 
-impl fmt::Display for Move<'_> {
+impl fmt::Display for Move<'_, '_> {
     /// `toString()`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Move::Field(m) => m.fmt(f),
-            Move::Abstract(m) => m.fmt(f),
-            Move::Entity(m) => m.fmt(f),
+            Move::Abstract(Some(k)) => write!(f, "🔮 🔑 {k}"),
+            Move::Abstract(None) => f.write_str("🔮"),
+            Move::Entity(k) => write!(f, "🔑 {k}"),
         }
     }
 }
@@ -89,7 +201,7 @@ impl<'s> FieldMove<'s> {
 }
 
 impl fmt::Display for FieldMove<'_> {
-    /// `toString()` (lazy in TS). Used for logging and for the `debugPostFix` of duplicated nodes.
+    /// `toString()` (lazy in TS). Used for logging.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.field_name.as_str())?;
 
@@ -116,47 +228,6 @@ impl fmt::Display for FieldMove<'_> {
         }
 
         Ok(())
-    }
-}
-
-/// `AbstractMove`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AbstractMove<'s> {
-    pub key_fields: Option<Rc<Selection<'s>>>,
-}
-
-impl<'s> AbstractMove<'s> {
-    pub fn new(key_fields: Option<Rc<Selection<'s>>>) -> Self {
-        AbstractMove { key_fields }
-    }
-}
-
-impl fmt::Display for AbstractMove<'_> {
-    /// `toString()`.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.key_fields {
-            Some(k) => write!(f, "🔮 🔑 {k}"),
-            None => f.write_str("🔮"),
-        }
-    }
-}
-
-/// `EntityMove`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct EntityMove<'s> {
-    pub key_fields: Rc<Selection<'s>>,
-}
-
-impl<'s> EntityMove<'s> {
-    pub fn new(key_fields: Rc<Selection<'s>>) -> Self {
-        EntityMove { key_fields }
-    }
-}
-
-impl fmt::Display for EntityMove<'_> {
-    /// `toString()`.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "🔑 {}", self.key_fields)
     }
 }
 
@@ -220,8 +291,12 @@ mod tests {
 
     #[test]
     fn abstract_and_entity_move_to_string() {
-        assert_eq!(AbstractMove::new(None).to_string(), "🔮");
-        assert_eq!(AbstractMove::new(Some(selection("id"))).to_string(), "🔮 🔑 id");
-        assert_eq!(EntityMove::new(selection("id  name")).to_string(), "🔑 id name");
+        let mut moves = Moves::default();
+        let none = moves.abstract_move(None);
+        let key = moves.abstract_move(Some(selection("id")));
+        let entity = moves.entity(selection("id  name"));
+        assert_eq!(moves.get(none).to_string(), "🔮");
+        assert_eq!(moves.get(key).to_string(), "🔮 🔑 id");
+        assert_eq!(moves.get(entity).to_string(), "🔑 id name");
     }
 }

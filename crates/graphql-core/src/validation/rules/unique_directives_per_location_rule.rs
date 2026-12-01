@@ -28,7 +28,7 @@ impl<'a> UniqueDirectivesPerLocationRule<'a> {
         }
         for def in &context.get_document().definitions {
             if let Definition::DirectiveDefinition(def) = def {
-                unique_directive_map.insert(def.name.value.clone(), !def.repeatable);
+                unique_directive_map.insert(def.name.value.to_string(), !def.repeatable);
             }
         }
         UniqueDirectivesPerLocationRule {

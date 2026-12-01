@@ -85,11 +85,13 @@ impl<'s> Supergraph<'s> {
         merged_graph.join_subgraphs()?;
         merged_graph.add_overridden_fields()?;
         merged_graph.index_indirect_edges();
+        merged_graph.freeze();
 
         supergraph
             .add_from_roots()?
             .add_overridden_fields()?
             .add_interface_object_fields()?;
+        supergraph.freeze();
 
         let merged_graph = Rc::new(merged_graph);
         let move_requirement_checker = MoveValidator::new(&logger, merged_graph.clone());

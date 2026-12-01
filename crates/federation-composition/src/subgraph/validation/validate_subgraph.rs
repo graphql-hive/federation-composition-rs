@@ -9,6 +9,7 @@
 //! A visitor that throws records the error in the context (`cx.throw`); after the visit,
 //! `validate_subgraph` returns it as `Err`.
 
+use graphql_core::Atom;
 use std::sync::LazyLock;
 
 use crate::utils::collections::{IndexMap, IndexSet};
@@ -204,9 +205,9 @@ pub fn validate_subgraph(
             Some(name) => {
                 let state = &validation_context.state_builder.state;
                 if matches!(def, Definition::DirectiveDefinition(_)) {
-                    !state.directives.contains_key(&name.value)
+                    !state.directives.contains_key(name.value.as_str())
                 } else {
-                    !state.types.contains_key(&name.value)
+                    !state.types.contains_key(name.value.as_str())
                 }
             }
             None => true,
@@ -219,7 +220,7 @@ pub fn validate_subgraph(
         .filter(|def| {
             // `def.name.value`: every spec definition has a name.
             !def.name()
-                .is_some_and(|name| federation_definition_replacements.contains(&name.value))
+                .is_some_and(|name| federation_definition_replacements.contains(name.value.as_str()))
         })
         .collect();
     let link_spec_document: Option<Vec<&'static Definition>> =
@@ -555,8 +556,8 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
 
     let mut errors: Vec<GraphQLError> = Vec::new();
     let mut links: Vec<Link> = Vec::new();
-    let mut identities: IndexSet<String> = IndexSet::default();
-    let mut reported_as_duplicate: IndexSet<String> = IndexSet::default();
+    let mut identities: IndexSet<Atom> = IndexSet::default();
+    let mut reported_as_duplicate: IndexSet<Atom> = IndexSet::default();
 
     for link_directive in link_directives {
         // The body of the `try` block; `Ok(())` is a `continue` or the end of the iteration.
@@ -565,15 +566,15 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
                 return Ok(());
             };
 
-            if identities.contains(&link.identity) && !reported_as_duplicate.contains(&link.identity) {
+            if identities.contains(link.identity.as_str()) && !reported_as_duplicate.contains(link.identity.as_str()) {
                 errors.push(GraphQLError::with_code(
                     format!("Duplicate inclusion of feature {}", link.identity),
                     "INVALID_LINK_DIRECTIVE_USAGE",
                 ));
-                reported_as_duplicate.insert(link.identity.clone());
+                reported_as_duplicate.insert(link.identity.clone().into());
             }
 
-            identities.insert(link.identity.clone());
+            identities.insert(link.identity.clone().into());
 
             let has_invalid_version =
                 is_truthy_str(&link.version) && !is_version_string(link.version.as_deref().unwrap_or_default());
@@ -732,7 +733,7 @@ fn clean_subgraph_type_defs_from_subgraph_spec(type_defs: &mut Document) {
 
     let query_type_name: String = schema_def_operation_types
         .and_then(|ops| ops.iter().find(|op| op.operation == OperationType::Query))
-        .map(|op| op.ty.name.value.clone())
+        .map(|op| op.ty.name.value.to_string())
         .unwrap_or_else(|| "Query".to_string());
 
     type_defs.definitions.retain(|def| match def {

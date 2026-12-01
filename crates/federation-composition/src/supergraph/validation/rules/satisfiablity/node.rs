@@ -43,6 +43,10 @@ impl GraphNameId {
     pub fn index(self) -> usize {
         self.0 as usize
     }
+
+    pub fn from_index(index: u32) -> Self {
+        GraphNameId(index)
+    }
 }
 
 /// A set of graph names (`visitedGraphs`, `resolvedGraphs`), as a bit set over the interned
@@ -230,7 +234,6 @@ pub struct Node<'s> {
     /// Contexts (`@context(name:)`) set by this type, including the ones inherited from
     /// implemented interfaces and from unions this type is a member of.
     pub contexts: ContextMask,
-    pub debug_post_fix: String,
     pub is_leaf: bool,
     /// `childrenIndex` of `abstract__X` and `cross-graph__X`: positions in the head's edge list.
     /// NOTE(port): the TS keys them by type name, but always the node's own one, so each is a
@@ -280,7 +283,6 @@ impl<'s> Node<'s> {
             graph_name,
             graph_name_id,
             contexts,
-            debug_post_fix: String::new(),
             is_leaf,
             abstract_edge_indexes: EdgeIndexes::new(),
             cross_graph_edge_indexes: EdgeIndexes::new(),
@@ -336,8 +338,9 @@ impl<'s> Node<'s> {
 }
 
 impl fmt::Display for Node<'_> {
-    /// `toString()`: `${typeName}/${graphName}${debugPostFix}` (lazy in TS; logging only).
+    /// `toString()`: `${typeName}/${graphName}`. NOTE(port): the TS appends a `debugPostFix` to
+    /// duplicated nodes; it only shows in debug logs, so it is dropped.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}{}", self.type_name, self.graph_name, self.debug_post_fix)
+        write!(f, "{}/{}", self.type_name, self.graph_name)
     }
 }

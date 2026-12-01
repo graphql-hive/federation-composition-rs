@@ -65,7 +65,7 @@ impl<'s> SupergraphVisitor<'s> for InterfaceKeyMissingImplementationTypeRule {
                 .implemented_by
                 .iter()
                 .filter(|object_type_name| !interface_state_in_graph.implemented_by.contains(*object_type_name))
-                .cloned()
+                .map(|s| s.to_string())
                 .collect();
             types_to_define.sort();
 

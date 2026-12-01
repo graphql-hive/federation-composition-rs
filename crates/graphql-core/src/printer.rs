@@ -91,7 +91,7 @@ fn p(node: NodeRef<'_>) -> String {
 }
 
 fn print_name(n: &Name) -> String {
-    n.value.clone()
+    n.value.to_string()
 }
 
 fn print_variable(n: &Variable) -> String {
@@ -246,7 +246,7 @@ fn print_null_value(_: &NullValue) -> String {
 }
 
 fn print_enum_value(n: &EnumValue) -> String {
-    n.value.clone()
+    n.value.to_string()
 }
 
 fn print_list_value(n: &ListValue) -> String {

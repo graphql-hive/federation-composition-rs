@@ -168,8 +168,8 @@ fn directive<'a>(directive_node: &'a Directive, context: &mut SubgraphValidation
     let printed_fields_value = print(&fields_arg.value);
 
     let fields_value = match &fields_arg.value {
-        Value::String(value) => &value.value,
-        Value::Enum(value) => &value.value,
+        Value::String(value) => value.value.as_str(),
+        Value::Enum(value) => value.value.as_str(),
         _ => {
             context.report_error(GraphQLError::with_code(
                 format!(

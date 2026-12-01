@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/composition/input-object-type.ts`.
 
 use crate::utils::collections::{IndexMap, IndexSet};
+use graphql_core::Atom;
 use graphql_core::Definition;
 
 use super::ast::{
@@ -26,14 +27,14 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
     fn visit_subgraph_state(
         &mut self,
         graph: &'a Graph,
-        state: &mut IndexMap<String, InputObjectTypeState>,
+        state: &mut IndexMap<Atom, InputObjectTypeState>,
         type_name: &'a str,
         ty: &'a InputObjectType,
     ) {
         let input_object_type_state = get_or_create_input_object_type(state, type_name);
 
         for tag in &ty.tags {
-            input_object_type_state.tags.insert(tag.clone());
+            input_object_type_state.tags.insert(tag.to_string().into());
         }
 
         if ty.inaccessible {
@@ -74,7 +75,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
             let field_state = get_or_create_field(input_object_type_state, &field.name, &field.r#type, field.kind);
 
             for tag in &field.details().tags {
-                field_state.tags.insert(tag.clone());
+                field_state.tags.insert(tag.to_string().into());
             }
 
             if field.r#type.ends_with('!') && !field_state.r#type.ends_with('!') {
@@ -140,7 +141,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
             fields.push(InputFieldAst {
                 name: field.name.clone(),
                 r#type: field.r#type.clone(),
-                tags: field.tags.iter().cloned().collect(),
+                tags: field.tags.iter().map(|s| s.to_string()).collect(),
                 inaccessible: field.inaccessible,
                 cost: match field.cost {
                     Some(cost) => Some(CostAst {
@@ -181,7 +182,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
 
         create_input_object_type_node(InputObjectTypeAst {
             name: input_object_type.name.clone(),
-            tags: input_object_type.tags.iter().cloned().collect(),
+            tags: input_object_type.tags.iter().map(|s| s.to_string()).collect(),
             inaccessible: input_object_type.inaccessible,
             description: input_object_type.description.clone(),
             is_one_of: input_object_type.is_one_of == Some(true),
@@ -206,24 +207,24 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
 /// `InputObjectTypeState` (`kind: "input"`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectTypeState {
-    pub name: String,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub tags: IndexSet<Atom>,
     pub inaccessible: bool,
     pub has_definition: bool,
     pub description: Option<Description>,
     pub is_one_of: Option<bool>,
     pub by_graph: MapByGraph<InputObjectTypeStateInGraph>,
-    pub fields: IndexMap<String, InputObjectTypeFieldState>,
+    pub fields: IndexMap<Atom, InputObjectTypeFieldState>,
     pub ast: Ast,
 }
 
 /// `InputObjectTypeFieldState`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectTypeFieldState {
-    pub name: String,
+    pub name: Atom,
     pub r#type: String,
     pub kind: ArgumentKind,
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub inaccessible: bool,
     pub cost: Option<f64>,
     pub default_value: Option<String>,
@@ -250,11 +251,11 @@ pub struct InputObjectFieldStateInGraph {
 }
 
 fn get_or_create_input_object_type<'s>(
-    state: &'s mut IndexMap<String, InputObjectTypeState>,
+    state: &'s mut IndexMap<Atom, InputObjectTypeState>,
     type_name: &str,
 ) -> &'s mut InputObjectTypeState {
     get_or_insert_with(state, type_name, || InputObjectTypeState {
-        name: type_name.to_string(),
+        name: type_name.to_string().into(),
         tags: IndexSet::default(),
         has_definition: false,
         inaccessible: false,
@@ -274,7 +275,7 @@ fn get_or_create_field<'s>(
 ) -> &'s mut InputObjectTypeFieldState {
     get_or_insert_with(&mut object_type_state.fields, field_name, || {
         InputObjectTypeFieldState {
-            name: field_name.to_string(),
+            name: field_name.to_string().into(),
             r#type: field_type.to_string(),
             kind: field_kind,
             tags: IndexSet::default(),
@@ -298,7 +299,7 @@ mod tests {
     fn graph(id: &str) -> Graph {
         Graph {
             id: id.into(),
-            name: id.to_lowercase(),
+            name: id.to_lowercase().into(),
             version: FederationVersion::V2_3,
             url: None,
         }

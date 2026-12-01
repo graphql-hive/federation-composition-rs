@@ -1,0 +1,112 @@
+//! Heap profile of one composition of a directory of `.graphqls` subgraphs.
+//!
+//! `cargo run -p federation-composition --release --example mem_profile -- <dir> [pause-at-MB] [pause-secs]`
+//!
+//! Prints live heap bytes every 100 ms and the peak. With `pause-at-MB`, the first allocation that
+//! takes the live heap past it sleeps `pause-secs` (default 20) so `malloc_history -callTree` can
+//! read the process at that point (run with `MallocStackLogging=1`).
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
+
+use federation_composition::ServiceDefinition;
+
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+static PAUSE_AT: AtomicUsize = AtomicUsize::new(usize::MAX);
+static PAUSE_SECS: AtomicUsize = AtomicUsize::new(20);
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
+struct Counting;
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let live = LIVE.fetch_add(layout.size(), Relaxed) + layout.size();
+        PEAK.fetch_max(live, Relaxed);
+        if live >= PAUSE_AT.load(Relaxed) && !PAUSED.swap(true, Relaxed) {
+            std::thread::sleep(Duration::from_secs(PAUSE_SECS.load(Relaxed) as u64));
+        }
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        LIVE.fetch_sub(layout.size(), Relaxed);
+        unsafe { System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if new_size > layout.size() {
+            let live = LIVE.fetch_add(new_size - layout.size(), Relaxed) + new_size - layout.size();
+            PEAK.fetch_max(live, Relaxed);
+        } else {
+            LIVE.fetch_sub(layout.size() - new_size, Relaxed);
+        }
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL: Counting = Counting;
+
+fn mb(bytes: usize) -> f64 {
+    bytes as f64 / 1_048_576.0
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let dir = args.next().expect("a directory of .graphqls files");
+    if let Some(at) = args.next() {
+        PAUSE_AT.store(at.parse::<usize>().expect("pause-at-MB") << 20, Relaxed);
+    }
+    if let Some(secs) = args.next() {
+        PAUSE_SECS.store(secs.parse().expect("pause-secs"), Relaxed);
+    }
+    eprintln!("pid {}", std::process::id());
+
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .expect("readable directory")
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "graphqls"))
+        .collect();
+    files.sort();
+    let services: Vec<ServiceDefinition> = files
+        .iter()
+        .map(|p| ServiceDefinition {
+            name: p.file_stem().unwrap().to_string_lossy().into_owned(),
+            url: None,
+            sdl: std::fs::read_to_string(p).unwrap(),
+        })
+        .collect();
+    let base = LIVE.load(Relaxed);
+    PEAK.store(base, Relaxed);
+    eprintln!("read {} subgraphs: live {:.1} MB", services.len(), mb(base));
+
+    let start = Instant::now();
+    let sampler = std::thread::spawn(move || {
+        let mut last = 0;
+        while !DONE.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(100));
+            let live = LIVE.load(Relaxed);
+            if live.abs_diff(last) > 8 << 20 {
+                eprintln!(
+                    "{:6.2}s  live {:8.1} MB",
+                    start.elapsed().as_secs_f64(),
+                    mb(live - base)
+                );
+                last = live;
+            }
+        }
+    });
+    let result = federation_composition::compose_services(&services).expect("no throw");
+    DONE.store(true, Relaxed);
+    sampler.join().unwrap();
+    let ok = matches!(result, federation_composition::CompositionResult::Success(_));
+    eprintln!(
+        "composed (success={ok}) in {:.2}s: peak {:.1} MB ({:.1} MB above inputs), result live {:.1} MB",
+        start.elapsed().as_secs_f64(),
+        mb(PEAK.load(Relaxed)),
+        mb(PEAK.load(Relaxed) - base),
+        mb(LIVE.load(Relaxed) - base)
+    );
+}
+
+static DONE: AtomicBool = AtomicBool::new(false);

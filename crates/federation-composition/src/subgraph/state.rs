@@ -1,7 +1,7 @@
 //! Port of `src/subgraph/state.ts`: the state of one subgraph, built while its SDL is visited.
 //!
 //! Representation (see "Design decisions" in `crates/PORTING.md`):
-//! - `SubgraphState` owns everything; types live in `types: IndexMap<String, SubgraphType>`.
+//! - `SubgraphState` owns everything; types live in `types: IndexMap<Atom, SubgraphType>`.
 //! - `createSubgraphStateBuilder` returns an object of factories closing over `state`; here it
 //!   is [`SubgraphStateBuilder`], which owns the state and the captured locals. Each TS factory
 //!   (`objectTypeFactory(state, ...)`) is a short-lived borrowing struct obtained from the
@@ -14,8 +14,8 @@
 
 use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
 use graphql_core::{
-    specified_scalar_types, Ancestor, Definition, Directive as DirectiveNode, DirectiveDefinition, DirectiveLocation,
-    Document, EnumValueDefinition, FieldDefinition, InputValueDefinition, InterfaceTypeDefinition,
+    specified_scalar_types, Ancestor, Atom, Definition, Directive as DirectiveNode, DirectiveDefinition,
+    DirectiveLocation, Document, EnumValueDefinition, FieldDefinition, InputValueDefinition, InterfaceTypeDefinition,
     InterfaceTypeExtension, NodeRef, ObjectTypeDefinition, ObjectTypeExtension, OperationType, ScalarTypeDefinition,
     SchemaDefinition, StringValue, Type, UnionTypeDefinition, UnionTypeExtension, Value, VisitAction, VisitInfo,
     Visitor,
@@ -115,12 +115,12 @@ pub struct Ast {
 /// `Directive` (`kind: TypeKind.DIRECTIVE`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Directive {
-    pub name: String,
+    pub name: Atom,
     /// Marked by @composeDirective directive as a composed directive.
     pub composed: bool,
     pub repeatable: bool,
-    pub locations: IndexSet<String>,
-    pub args: IndexMap<String, Argument>,
+    pub locations: IndexSet<Atom>,
+    pub args: IndexMap<Atom, Argument>,
 }
 
 impl Directive {
@@ -134,13 +134,13 @@ impl Directive {
 /// `ScalarType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScalarType {
-    pub name: String,
+    pub name: Atom,
     pub inaccessible: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub authenticated: bool,
     pub cost: Option<f64>,
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub description: Option<Description>,
     pub specified_by: Option<String>,
     pub ast: Ast,
@@ -158,22 +158,22 @@ pub enum ExtensionType {
 /// `ObjectType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ObjectType {
-    pub name: String,
-    pub fields: IndexMap<String, Field>,
-    pub contexts: IndexSet<String>,
+    pub name: Atom,
+    pub fields: IndexMap<Atom, Field>,
+    pub contexts: IndexSet<Atom>,
     pub extension: bool,
     pub extension_type: Option<ExtensionType>,
     pub external: bool,
     pub keys: Vec<Key>,
-    pub fields_used_as_keys: IndexSet<String>,
+    pub fields_used_as_keys: IndexSet<Atom>,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
     pub shareable: bool,
-    pub tags: IndexSet<String>,
-    pub interfaces: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
+    pub interfaces: IndexSet<Atom>,
     pub is_definition: bool,
     pub description: Option<Description>,
     pub deprecated: Option<Deprecated>,
@@ -183,30 +183,30 @@ pub struct ObjectType {
 /// `InterfaceType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterfaceType {
-    pub name: String,
-    pub fields: IndexMap<String, Field>,
-    pub contexts: IndexSet<String>,
-    pub fields_used_as_keys: IndexSet<String>,
+    pub name: Atom,
+    pub fields: IndexMap<Atom, Field>,
+    pub contexts: IndexSet<Atom>,
+    pub fields_used_as_keys: IndexSet<Atom>,
     pub extension: bool,
     pub keys: Vec<Key>,
     pub inaccessible: bool,
-    pub tags: IndexSet<String>,
-    pub interfaces: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
+    pub interfaces: IndexSet<Atom>,
     pub is_definition: bool,
     pub is_interface_object: bool,
     pub description: Option<Description>,
-    pub implemented_by: IndexSet<String>,
+    pub implemented_by: IndexSet<Atom>,
     pub ast: Ast,
 }
 
 /// `InputObjectType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectType {
-    pub name: String,
-    pub fields: IndexMap<String, InputField>,
+    pub name: Atom,
+    pub fields: IndexMap<Atom, InputField>,
     pub extension: bool,
     pub inaccessible: bool,
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub is_definition: bool,
     pub description: Option<Description>,
     pub ast: Ast,
@@ -217,10 +217,10 @@ pub struct InputObjectType {
 /// `UnionType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnionType {
-    pub name: String,
-    pub members: IndexSet<String>,
-    pub contexts: IndexSet<String>,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub members: IndexSet<Atom>,
+    pub contexts: IndexSet<Atom>,
+    pub tags: IndexSet<Atom>,
     pub inaccessible: bool,
     pub is_definition: bool,
     pub description: Option<Description>,
@@ -230,31 +230,31 @@ pub struct UnionType {
 /// `EnumType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnumType {
-    pub name: String,
-    pub values: IndexMap<String, EnumValue>,
+    pub name: Atom,
+    pub values: IndexMap<Atom, EnumValue>,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub is_definition: bool,
     pub description: Option<Description>,
     pub referenced_by_input_type: bool,
     pub referenced_by_output_type: bool,
-    pub input_type_references: IndexSet<String>,
-    pub output_type_references: IndexSet<String>,
+    pub input_type_references: IndexSet<Atom>,
+    pub output_type_references: IndexSet<Atom>,
     pub ast: Ast,
 }
 
 /// `Field` (object and interface fields).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
-    pub name: String,
+    pub name: Atom,
     /// The printed output type (`printOutputType`), `"MISSING"` until set.
     pub r#type: String,
     pub is_leaf: bool,
-    pub args: IndexMap<String, Argument>,
+    pub args: IndexMap<Atom, Argument>,
     pub external: bool,
     pub inaccessible: bool,
     pub authenticated: bool,
@@ -280,7 +280,7 @@ pub struct FieldDetails {
     pub override_label: Option<String>,
     pub provides: Option<String>,
     pub requires: Option<String>,
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub deprecated: Option<Deprecated>,
 }
 
@@ -320,7 +320,7 @@ impl Field {
 /// `InputField`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputField {
-    pub name: String,
+    pub name: Atom,
     pub r#type: String,
     pub kind: ArgumentKind,
     pub inaccessible: bool,
@@ -334,7 +334,7 @@ pub struct InputField {
 /// The parts of an [`InputField`] most input fields do not set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputFieldDetails {
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub cost: Option<f64>,
     pub deprecated: Option<Deprecated>,
 }
@@ -376,7 +376,7 @@ pub struct EnumValue {
 /// The rarely set parts of an [`EnumValue`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EnumValueDetails {
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub description: Option<Description>,
     pub deprecated: Option<Deprecated>,
     pub ast: Ast,
@@ -402,7 +402,7 @@ pub struct FromContext {
 /// `Argument` (field and directive arguments).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
-    pub name: String,
+    pub name: Atom,
     pub r#type: String,
     pub kind: ArgumentKind,
     pub inaccessible: bool,
@@ -415,7 +415,7 @@ pub struct Argument {
 /// The parts of an [`Argument`] most arguments do not set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArgumentDetails {
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub cost: Option<f64>,
     pub from_context: Option<FromContext>,
     pub deprecated: Option<Deprecated>,
@@ -487,7 +487,7 @@ pub struct ListSize {
 pub struct SubgraphGraph {
     /// Shared by every per-graph entry of the supergraph state.
     pub id: Rc<str>,
-    pub name: String,
+    pub name: Atom,
     pub version: FederationVersion,
     pub url: Option<String>,
 }
@@ -496,7 +496,7 @@ pub struct SubgraphGraph {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphInput {
     pub id: String,
-    pub name: String,
+    pub name: Atom,
     pub url: Option<String>,
 }
 
@@ -618,12 +618,12 @@ pub struct SubgraphFederation {
 pub struct SubgraphState {
     pub graph: SubgraphGraph,
     /// `[typeName, Type]`.
-    pub types: IndexMap<String, SubgraphType>,
+    pub types: IndexMap<Atom, SubgraphType>,
     /// `[directiveName, Directive]`.
     ///
     /// Directives live in a namespace of their own in GraphQL,
     /// so a directive and a type may share a name.
-    pub directives: IndexMap<String, Directive>,
+    pub directives: IndexMap<Atom, Directive>,
     /// If an operation type is defined, the subgraph provides that type.
     pub schema: SubgraphSchema,
     pub links: Vec<Link>,
@@ -666,17 +666,17 @@ impl RootTypeNames {
 pub struct SubgraphStateBuilder {
     pub state: SubgraphState,
     /// A set of directive names that are marked as composed directives.
-    pub composed_directives: IndexSet<String>,
+    pub composed_directives: IndexSet<Atom>,
     pub root_type_names: RootTypeNames,
     /// `specifiedScalarTypes.map((type) => type.name)`.
     specified_scalars: Vec<String>,
-    leaf_type_names: IndexSet<String>,
-    enum_type_names: IndexSet<String>,
-    input_object_type_names: IndexSet<String>,
+    leaf_type_names: IndexSet<Atom>,
+    enum_type_names: IndexSet<Atom>,
+    input_object_type_names: IndexSet<Atom>,
     /// The names of enum definitions and extensions in `typeDefs`; computed by `visitor()` in
     /// TS (from the same document object, after `validateSubgraph` strips `_Any`, `_Entity`,
     /// `_Service` and `_service`/`_entities`, which does not change enum names).
-    enum_types_by_name: IndexSet<String>,
+    enum_types_by_name: IndexSet<Atom>,
 }
 
 /// `createSubgraphStateBuilder(graph, typeDefs, version, links)`.
@@ -736,9 +736,9 @@ pub fn create_subgraph_state_builder(
 
     let schema_def = type_defs.definitions.iter().find_map(is_schema_definition);
 
-    let mut leaf_type_names: IndexSet<String> = specified_scalars.iter().cloned().collect();
-    let mut enum_type_names: IndexSet<String> = IndexSet::default();
-    let mut input_object_type_names: IndexSet<String> = IndexSet::default();
+    let mut leaf_type_names: IndexSet<Atom> = specified_scalars.iter().map(Atom::from).collect();
+    let mut enum_type_names: IndexSet<Atom> = IndexSet::default();
+    let mut input_object_type_names: IndexSet<Atom> = IndexSet::default();
 
     for type_def in &type_defs.definitions {
         match type_def {
@@ -774,13 +774,13 @@ pub fn create_subgraph_state_builder(
 
     // NOTE(port): the TS computes `enumTypesByName` in `visitor()`, from the same `typeDefs`
     // object; the enum definitions it reads do not change in between, so it is computed here.
-    let enum_types_by_name: IndexSet<String> = type_defs
+    let enum_types_by_name: IndexSet<Atom> = type_defs
         .definitions
         .iter()
         .filter(|def| is_enum_type(def))
         .filter_map(|def| match def {
-            Definition::EnumTypeDefinition(def) => Some(def.name.value.clone()),
-            Definition::EnumTypeExtension(def) => Some(def.name.value.clone()),
+            Definition::EnumTypeDefinition(def) => Some(def.name.value.to_string().into()),
+            Definition::EnumTypeExtension(def) => Some(def.name.value.clone().clone().into()),
             _ => None,
         })
         .collect();
@@ -902,7 +902,7 @@ fn is_interface_object(state: &SubgraphState, type_name: &str) -> bool {
 /// and stops the traversal (see `SubgraphValidationContext::throw`).
 #[derive(Clone, Debug)]
 pub struct SubgraphStateVisitor {
-    enum_types_by_name: IndexSet<String>,
+    enum_types_by_name: IndexSet<Atom>,
 }
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for SubgraphStateVisitor {
@@ -1321,7 +1321,7 @@ fn enum_value_definition(
 
 /// `ScalarTypeDefinition(node)`.
 fn scalar_type_definition(node: &ScalarTypeDefinition, b: &mut SubgraphStateBuilder) -> JsResult<()> {
-    if !b.specified_scalars.contains(&node.name.value) {
+    if !b.specified_scalars.iter().any(|s| *s == node.name.value) {
         b.scalar_type().set_definition(&node.name.value)?;
     }
     Ok(())
@@ -1329,7 +1329,7 @@ fn scalar_type_definition(node: &ScalarTypeDefinition, b: &mut SubgraphStateBuil
 
 /// `Directive(node)`.
 fn directive(node: &DirectiveNode, b: &mut SubgraphStateBuilder, type_node_info: &TypeNodeInfo<'_>) -> JsResult<()> {
-    if b.composed_directives.contains(&node.name.value) {
+    if b.composed_directives.contains(node.name.value.as_str()) {
         let type_def = type_node_info.get_type_def();
         let field_def = type_node_info.get_field_def();
         let enum_value_def = type_node_info.get_value_def();
@@ -1647,7 +1647,7 @@ impl<'s> DirectiveBuilder<'s> {
     pub fn set_location(self, directive_name: &str, location: &str) -> JsResult<()> {
         get_or_create_directive(self.state, directive_name)?
             .locations
-            .insert(location.to_string());
+            .insert(location.into());
         Ok(())
     }
     pub fn set_repeatable(self, directive_name: &str) -> JsResult<()> {
@@ -1670,7 +1670,7 @@ impl DirectiveArgBuilder<'_> {
         get_or_create_directive_arg(self.state, directive_name, arg_name)?
             .details_mut()
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_type(self, directive_name: &str, arg_name: &str, arg_type: &str) -> JsResult<()> {
@@ -1751,7 +1751,7 @@ impl ScalarTypeBuilder<'_> {
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
         get_or_create_scalar_type(self.state, type_name)?
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -1838,17 +1838,17 @@ impl<'s> ObjectTypeBuilder<'s> {
 
         get_or_create_object_type(self.state, self.roots, type_name)?
             .interfaces
-            .insert(interface_name.to_string());
+            .insert(interface_name.into());
         get_or_create_interface_type(self.state, interface_name)?
             .implemented_by
-            .insert(type_name.to_string());
+            .insert(type_name.into());
         Ok(())
     }
     pub fn set_key(
         mut self,
         type_name: &str,
         fields: &str,
-        fields_used_in_key: &IndexSet<String>,
+        fields_used_in_key: &IndexSet<Atom>,
         resolvable: bool,
     ) -> JsResult<()> {
         if self.is_interface_object(type_name) {
@@ -1863,7 +1863,7 @@ impl<'s> ObjectTypeBuilder<'s> {
         });
 
         for field in fields_used_in_key {
-            object_type.fields_used_as_keys.insert(field.clone());
+            object_type.fields_used_as_keys.insert(field.clone().into());
         }
         Ok(())
     }
@@ -1918,7 +1918,7 @@ impl<'s> ObjectTypeBuilder<'s> {
 
         get_or_create_object_type(self.state, self.roots, type_name)?
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_directive(mut self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -1939,7 +1939,7 @@ impl<'s> ObjectTypeBuilder<'s> {
 
         get_or_create_object_type(self.state, self.roots, type_name)?
             .contexts
-            .insert(context_name.to_string());
+            .insert(context_name.into());
         Ok(())
     }
     /// `objectType.field`.
@@ -2149,10 +2149,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
             return self.interface_field().set_tag(type_name, field_name, tag);
         }
 
-        self.field(type_name, field_name)?
-            .details_mut()
-            .tags
-            .insert(tag.to_string());
+        self.field(type_name, field_name)?.details_mut().tags.insert(tag.into());
         Ok(())
     }
     pub fn set_used(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -2309,7 +2306,7 @@ impl<'s> ObjectTypeFieldArgBuilder<'s> {
         self.arg(type_name, field_name, arg_name)?
             .details_mut()
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_cost(self, type_name: &str, field_name: &str, arg_name: &str, cost: f64) -> JsResult<()> {
@@ -2341,7 +2338,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
     pub fn set_interface(self, type_name: &str, interface_name: &str) -> JsResult<()> {
         get_or_create_interface_type(self.state, type_name)?
             .interfaces
-            .insert(interface_name.to_string());
+            .insert(interface_name.into());
         Ok(())
     }
     pub fn set_interface_object(self, type_name: &str) -> JsResult<()> {
@@ -2352,7 +2349,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
         self,
         type_name: &str,
         fields: &str,
-        fields_used_in_key: &IndexSet<String>,
+        fields_used_in_key: &IndexSet<Atom>,
         resolvable: bool,
     ) -> JsResult<()> {
         let interface_type = get_or_create_interface_type(self.state, type_name)?;
@@ -2362,7 +2359,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
         });
 
         for field in fields_used_in_key {
-            interface_type.fields_used_as_keys.insert(field.clone());
+            interface_type.fields_used_as_keys.insert(field.clone().into());
         }
         Ok(())
     }
@@ -2374,7 +2371,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
         get_or_create_interface_type(self.state, type_name)?
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -2387,7 +2384,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
     pub fn add_context(self, type_name: &str, context_name: &str) -> JsResult<()> {
         get_or_create_interface_type(self.state, type_name)?
             .contexts
-            .insert(context_name.to_string());
+            .insert(context_name.into());
         Ok(())
     }
     pub fn set_description(self, type_name: &str, description: Description) -> JsResult<()> {
@@ -2473,10 +2470,7 @@ impl<'s> InterfaceTypeFieldBuilder<'s> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, field_name: &str, tag: &str) -> JsResult<()> {
-        self.field(type_name, field_name)?
-            .details_mut()
-            .tags
-            .insert(tag.to_string());
+        self.field(type_name, field_name)?.details_mut().tags.insert(tag.into());
         Ok(())
     }
     pub fn set_used(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -2560,7 +2554,7 @@ impl<'s> InterfaceTypeFieldArgBuilder<'s> {
         self.arg(type_name, field_name, arg_name)?
             .details_mut()
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_inaccessible(self, type_name: &str, field_name: &str, arg_name: &str) -> JsResult<()> {
@@ -2635,7 +2629,7 @@ impl<'s> InputObjectTypeBuilder<'s> {
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
         get_or_create_input_object_type(self.state, type_name)?
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_one_of(self, type_name: &str) -> JsResult<()> {
@@ -2657,7 +2651,7 @@ impl<'s> InputObjectTypeBuilder<'s> {
             // Create the definition and flag the type as isOneOf
             None => {
                 let one_of_directive = get_or_create_directive(self.state, "oneOf")?;
-                one_of_directive.locations.insert(input_object.to_string());
+                one_of_directive.locations.insert(input_object.into());
                 one_of_directive.composed = true; // force including in the composed output
 
                 get_or_create_input_object_type(self.state, type_name)?.is_one_of = Some(true);
@@ -2710,10 +2704,7 @@ impl<'s> InputObjectTypeFieldBuilder<'s> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, field_name: &str, tag: &str) -> JsResult<()> {
-        self.field(type_name, field_name)?
-            .details_mut()
-            .tags
-            .insert(tag.to_string());
+        self.field(type_name, field_name)?.details_mut().tags.insert(tag.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, field_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -2744,9 +2735,7 @@ impl UnionTypeBuilder<'_> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
-        get_or_create_union_type(self.state, type_name)?
-            .tags
-            .insert(tag.to_string());
+        get_or_create_union_type(self.state, type_name)?.tags.insert(tag.into());
         Ok(())
     }
     pub fn set_description(self, type_name: &str, description: Description) -> JsResult<()> {
@@ -2756,7 +2745,7 @@ impl UnionTypeBuilder<'_> {
     pub fn set_member(self, type_name: &str, member: &str) -> JsResult<()> {
         get_or_create_union_type(self.state, type_name)?
             .members
-            .insert(member.to_string());
+            .insert(member.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -2769,7 +2758,7 @@ impl UnionTypeBuilder<'_> {
     pub fn add_context(self, type_name: &str, context_name: &str) -> JsResult<()> {
         get_or_create_union_type(self.state, type_name)?
             .contexts
-            .insert(context_name.to_string());
+            .insert(context_name.into());
         Ok(())
     }
 }
@@ -2811,23 +2800,21 @@ impl<'s> EnumTypeBuilder<'s> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
-        get_or_create_enum_type(self.state, type_name)?
-            .tags
-            .insert(tag.to_string());
+        get_or_create_enum_type(self.state, type_name)?.tags.insert(tag.into());
         Ok(())
     }
     pub fn set_referenced_by_input_type(self, type_name: &str, schema_coordinate: &str) -> JsResult<()> {
         get_or_create_enum_type(self.state, type_name)?.referenced_by_input_type = true;
         get_or_create_enum_type(self.state, type_name)?
             .input_type_references
-            .insert(schema_coordinate.to_string());
+            .insert(schema_coordinate.into());
         Ok(())
     }
     pub fn set_referenced_by_output_type(self, type_name: &str, schema_coordinate: &str) -> JsResult<()> {
         get_or_create_enum_type(self.state, type_name)?.referenced_by_output_type = true;
         get_or_create_enum_type(self.state, type_name)?
             .output_type_references
-            .insert(schema_coordinate.to_string());
+            .insert(schema_coordinate.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -2874,10 +2861,7 @@ impl<'s> EnumTypeValueBuilder<'s> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, value_name: &str, tag: &str) -> JsResult<()> {
-        self.value(type_name, value_name)?
-            .details_mut()
-            .tags
-            .insert(tag.to_string());
+        self.value(type_name, value_name)?.details_mut().tags.insert(tag.into());
         Ok(())
     }
     pub fn set_deprecated(self, type_name: &str, value_name: &str, reason: Option<&str>) -> JsResult<()> {
@@ -2922,10 +2906,10 @@ fn get_or_create_type<'s, T>(
 /// PERF: the TS `if (!map.has(key)) map.set(key, ...); map.get(key)`, and the port's
 /// `entry(key.to_string()).or_insert_with(..)`, done with one lookup when the key is present
 /// and without allocating the key then. Insertion order is the same.
-fn get_or_insert_with<'m, V>(map: &'m mut IndexMap<String, V>, key: &str, create: impl FnOnce() -> V) -> &'m mut V {
+fn get_or_insert_with<'m, V>(map: &'m mut IndexMap<Atom, V>, key: &str, create: impl FnOnce() -> V) -> &'m mut V {
     let index = match map.get_index_of(key) {
         Some(index) => index,
-        None => map.insert_full(key.to_string(), create()).0,
+        None => map.insert_full(Atom::from(key), create()).0,
     };
     &mut map[index]
 }
@@ -2933,9 +2917,9 @@ fn get_or_insert_with<'m, V>(map: &'m mut IndexMap<String, V>, key: &str, create
 fn get_or_create_directive<'s>(state: &'s mut SubgraphState, directive_name: &str) -> JsResult<&'s mut Directive> {
     Ok(state
         .directives
-        .entry(directive_name.to_string())
+        .entry(directive_name.into())
         .or_insert_with(|| Directive {
-            name: directive_name.to_string(),
+            name: directive_name.into(),
             locations: IndexSet::default(),
             repeatable: false,
             composed: false,
@@ -2946,7 +2930,7 @@ fn get_or_create_directive<'s>(state: &'s mut SubgraphState, directive_name: &st
 /// A new `Argument` (field and directive arguments share the defaults).
 fn new_argument(arg_name: &str) -> Argument {
     Argument {
-        name: arg_name.to_string(),
+        name: arg_name.into(),
         r#type: MISSING.to_string(),
         kind: ArgumentKind::Scalar,
         inaccessible: false,
@@ -2960,7 +2944,7 @@ fn new_argument(arg_name: &str) -> Argument {
 /// A new `Field` (object and interface fields share the defaults).
 fn new_field(field_name: &str) -> Field {
     Field {
-        name: field_name.to_string(),
+        name: field_name.into(),
         r#type: MISSING.to_string(),
         used_as_key: false,
         is_leaf: false,
@@ -2998,7 +2982,7 @@ fn get_or_create_scalar_type<'s>(state: &'s mut SubgraphState, type_name: &str) 
         type_name,
         || {
             SubgraphType::Scalar(Box::new(ScalarType {
-                name: type_name.to_string(),
+                name: type_name.into(),
                 tags: IndexSet::default(),
                 inaccessible: false,
                 authenticated: false,
@@ -3030,7 +3014,7 @@ fn get_or_create_object_type<'s>(
         type_name,
         || {
             SubgraphType::Object(Box::new(ObjectType {
-                name: type_name.to_string(),
+                name: type_name.into(),
                 fields: IndexMap::default(),
                 contexts: IndexSet::default(),
                 fields_used_as_keys: IndexSet::default(),
@@ -3066,7 +3050,7 @@ fn get_or_create_interface_type<'s>(state: &'s mut SubgraphState, type_name: &st
         type_name,
         || {
             SubgraphType::Interface(Box::new(InterfaceType {
-                name: type_name.to_string(),
+                name: type_name.into(),
                 fields: IndexMap::default(),
                 contexts: IndexSet::default(),
                 fields_used_as_keys: IndexSet::default(),
@@ -3099,7 +3083,7 @@ fn get_or_create_input_object_type<'s>(
         type_name,
         || {
             SubgraphType::InputObject(Box::new(InputObjectType {
-                name: type_name.to_string(),
+                name: type_name.into(),
                 fields: IndexMap::default(),
                 extension: false,
                 inaccessible: false,
@@ -3124,7 +3108,7 @@ fn get_or_create_enum_type<'s>(state: &'s mut SubgraphState, type_name: &str) ->
         type_name,
         || {
             SubgraphType::Enum(Box::new(EnumType {
-                name: type_name.to_string(),
+                name: type_name.into(),
                 values: IndexMap::default(),
                 inaccessible: false,
                 authenticated: false,
@@ -3155,7 +3139,7 @@ fn get_or_create_union_type<'s>(state: &'s mut SubgraphState, type_name: &str) -
         type_name,
         || {
             SubgraphType::Union(Box::new(UnionType {
-                name: type_name.to_string(),
+                name: type_name.into(),
                 members: IndexSet::default(),
                 contexts: IndexSet::default(),
                 inaccessible: false,
@@ -3207,7 +3191,7 @@ fn get_or_create_input_object_field<'s>(
 
     Ok(get_or_insert_with(&mut input_object_type.fields, field_name, || {
         InputField {
-            name: field_name.to_string(),
+            name: field_name.into(),
             r#type: MISSING.to_string(),
             kind: ArgumentKind::Scalar,
             inaccessible: false,
@@ -3289,7 +3273,7 @@ fn is_enum_type(node: &graphql_core::Definition) -> bool {
 fn decide_on_root_type_name(schema_def: Option<&SchemaDefinition>, kind: OperationType, default_name: &str) -> String {
     schema_def
         .and_then(|s| s.operation_types.iter().find(|op| op.operation == kind))
-        .map(|op| op.ty.name.value.clone())
+        .map(|op| op.ty.name.value.to_string())
         .unwrap_or_else(|| default_name.to_string())
 }
 
@@ -3306,7 +3290,7 @@ mod tests {
     fn graph() -> GraphInput {
         GraphInput {
             id: "a".to_string(),
-            name: "A".to_string(),
+            name: "A".into(),
             url: None,
         }
     }
@@ -3505,7 +3489,7 @@ mod tests {
         b.object_type().set_shareable("Foo").unwrap();
         b.object_type().set_cost("Foo", 5.0).unwrap();
         b.object_type()
-            .set_key("Foo", "id", &IndexSet::from_iter(["id".to_string()]), true)
+            .set_key("Foo", "id", &IndexSet::from_iter([Atom::from("id")]), true)
             .unwrap();
 
         let Some(SubgraphType::Interface(foo)) = b.state.types.get("Foo") else {

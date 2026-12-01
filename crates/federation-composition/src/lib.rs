@@ -43,28 +43,26 @@ pub use compose::{
 /// upstream's order). On success the supergraph SDL is byte for byte what upstream produces.
 ///
 /// `Err` where upstream throws instead of returning a failure, for example for two subgraphs
-/// with the same name.
+/// with the same name, and for SDL that does not parse.
 ///
 /// ```
-/// use federation_composition::{compose_services, graphql_core, ServiceDefinition};
+/// use federation_composition::{compose_services, ServiceDefinition};
 ///
 /// let users = ServiceDefinition::new(
 ///     "users",
-///     graphql_core::parse(
-///         r#"
-///         extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
-///         type Query { me: User }
-///         type User @key(fields: "id") { id: ID! name: String }
-///         "#,
-///     )?,
+///     r#"
+///     extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+///     type Query { me: User }
+///     type User @key(fields: "id") { id: ID! name: String }
+///     "#,
 /// );
 /// let result = compose_services(&[users])?;
 /// assert!(result.is_success());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn compose_services(services: &[ServiceDefinition]) -> Result<CompositionResult, Error> {
-    check_services(services)?;
-    Ok(compose::compose_services(services, None)?)
+    let _scope = graphql_core::InternScope::enter();
+    Ok(compose::compose_services(types::parse_services(services)?, None)?)
 }
 
 /// Upstream's `assertCompositionSuccess(compositionResult, message?)`: `Err` with `message`
@@ -90,8 +88,8 @@ pub use validate::{ValidationResult, ValidationSuccess};
 ///
 /// `Err` where upstream throws, as for [`compose_services`].
 pub fn validate(subgraphs: &[ServiceDefinition]) -> Result<ValidationResult, Error> {
-    check_services(subgraphs)?;
-    Ok(validate::validate(subgraphs, None)?)
+    let _scope = graphql_core::InternScope::enter();
+    Ok(validate::validate(types::parse_services(subgraphs)?, None)?)
 }
 
 /// Validates one subgraph on its own: upstream's `validateSubgraph(subgraph)`. The errors are
@@ -100,8 +98,8 @@ pub fn validate(subgraphs: &[ServiceDefinition]) -> Result<ValidationResult, Err
 ///
 /// `Err` where upstream throws.
 pub fn validate_subgraph(subgraph: &ServiceDefinition) -> Result<Vec<GraphQLError>, Error> {
-    check_nesting_depth(&subgraph.type_defs)?;
-    Ok(validate::validate_subgraph(subgraph)?)
+    let _scope = graphql_core::InternScope::enter();
+    Ok(validate::validate_subgraph(subgraph.parse()?)?)
 }
 
 // `export * from "./utils/link/index.js"`, with the types its functions return.
@@ -174,9 +172,9 @@ pub fn compose_schema_contract(
     tag_filter: &SchemaContractFilter,
     remove_unreachable_types: bool,
 ) -> Result<CompositionResult, Error> {
-    check_services(services)?;
+    let _scope = graphql_core::InternScope::enter();
     Ok(contracts::schema_contract::compose_schema_contract(
-        services,
+        types::parse_services(services)?,
         tag_filter,
         remove_unreachable_types,
     )?)
@@ -202,17 +200,24 @@ pub fn add_inaccessible_to_unreachable_types(
 }
 
 /// Upstream's `applyTagFilterOnSubgraphs(subgraphs, filter)`: the subgraphs with `@inaccessible`
-/// on what the tag filter removes from a contract.
+/// on what the tag filter removes from a contract, printed back to SDL.
 ///
 /// `Err` where upstream throws.
 pub fn apply_tag_filter_on_subgraphs(
     subgraphs: &[ServiceDefinition],
     filter: &SchemaContractFilter,
 ) -> Result<Vec<ServiceDefinition>, Error> {
-    check_services(subgraphs)?;
-    Ok(contracts::tag_extraction::apply_tag_filter_on_subgraphs(
-        subgraphs, filter,
-    )?)
+    let parsed = types::parse_services(subgraphs)?;
+    Ok(
+        contracts::tag_extraction::apply_tag_filter_on_subgraphs(&parsed, filter)?
+            .into_iter()
+            .map(|s| ServiceDefinition {
+                sdl: graphql_core::print(&s.type_defs),
+                name: s.name,
+                url: s.url,
+            })
+            .collect(),
+    )
 }
 
 /// Not in upstream: the functions above that take documents reject one that nests deeper than
@@ -222,13 +227,6 @@ pub fn apply_tag_filter_on_subgraphs(
 pub(crate) fn check_nesting_depth(document: &graphql_core::Document) -> Result<(), Error> {
     graphql_core::check_nesting_depth(document, graphql_core::MAX_NESTING_DEPTH)
         .map_err(|error| Error::from(utils::js::JsError::GraphQL(error)))
-}
-
-/// [`check_nesting_depth`] for each subgraph's type definitions.
-fn check_services(services: &[ServiceDefinition]) -> Result<(), Error> {
-    services
-        .iter()
-        .try_for_each(|service| check_nesting_depth(&service.type_defs))
 }
 
 /// Internals for this repository's test suite and WebAssembly bindings. **Not part of the
@@ -242,6 +240,7 @@ pub mod __internal {
     /// `src/compose.ts`.
     pub mod compose {
         pub use crate::compose::{assert_composition_failure, assert_composition_success, compose_services};
+        pub use crate::types::ParsedService;
     }
 
     /// `src/contracts/`.
@@ -251,6 +250,11 @@ pub mod __internal {
             pub use crate::contracts::reachable_type_filter::{
                 add_directive_on_types, get_reachable_types, AddDirectiveOnTypesArgs,
             };
+        }
+
+        /// `src/contracts/schema-contract.ts`.
+        pub mod schema_contract {
+            pub use crate::contracts::schema_contract::compose_schema_contract;
         }
 
         /// `src/contracts/tag-extraction.ts`.

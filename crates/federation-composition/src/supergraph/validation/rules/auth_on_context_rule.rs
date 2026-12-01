@@ -33,7 +33,7 @@ impl<'s> SupergraphVisitor<'s> for AuthOnContextRule<'s> {
     ) -> JsResult<()> {
         let supergraph = self.supergraph;
         for ContextualArg { graph_id, from_context } in contextual_args(field_state) {
-            let subgraph_state = cx.subgraph_states.get(&graph_id).cloned();
+            let subgraph_state = cx.subgraph_states.get(graph_id.as_str()).cloned();
             let selection_set = parse_fields(&from_context.selection)?;
 
             let (Some(subgraph_state), Some(selection_set)) = (subgraph_state, selection_set) else {
@@ -43,14 +43,14 @@ impl<'s> SupergraphVisitor<'s> for AuthOnContextRule<'s> {
             let mut provisioned_access = ProvisionedAccess::new(object_type_state, field_state);
 
             for provider_name in find_context_providers(&subgraph_state, &from_context.context) {
-                let provider_type = if let Some(t) = supergraph.object_types.get(&provider_name) {
+                let provider_type = if let Some(t) = supergraph.object_types.get(provider_name.as_str()) {
                     Some(RequiresCurrentType::Object(t))
-                } else if let Some(t) = supergraph.interface_types.get(&provider_name) {
+                } else if let Some(t) = supergraph.interface_types.get(provider_name.as_str()) {
                     Some(RequiresCurrentType::Interface(t))
                 } else {
                     supergraph
                         .union_types
-                        .get(&provider_name)
+                        .get(provider_name.as_str())
                         .map(RequiresCurrentType::Union)
                 };
 
@@ -113,7 +113,7 @@ fn find_context_providers(subgraph_state: &SubgraphState, context_name: &str) ->
             _ => None,
         };
         if contexts.is_some_and(|c| c.contains(context_name)) {
-            providers.push(type_name.clone());
+            providers.push(type_name.to_string());
         }
     }
 

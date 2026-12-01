@@ -9,6 +9,7 @@
 #![allow(dead_code)]
 
 use crate::utils::collections::IndexMap;
+use graphql_core::Atom;
 
 use crate::utils::js::{JsError, JsResult};
 
@@ -29,13 +30,13 @@ pub enum NodeData<T> {
 /// `createDFS(edges, leavesOnly, result, circular)` returns a closure keeping `visited` across
 /// calls. Ported as a struct; `run(start)` is the returned function.
 struct Dfs<'g> {
-    edges: &'g IndexMap<String, Vec<String>>,
+    edges: &'g IndexMap<Atom, Vec<String>>,
     leaves_only: bool,
     circular: bool,
-    visited: IndexMap<String, bool>,
+    visited: IndexMap<Atom, bool>,
 }
 
-fn create_dfs<'g>(edges: &'g IndexMap<String, Vec<String>>, leaves_only: Option<bool>, circular: bool) -> Dfs<'g> {
+fn create_dfs<'g>(edges: &'g IndexMap<Atom, Vec<String>>, leaves_only: Option<bool>, circular: bool) -> Dfs<'g> {
     Dfs {
         edges,
         leaves_only: leaves_only.unwrap_or(false),
@@ -50,7 +51,7 @@ impl Dfs<'_> {
         if self.visited.get(start).copied().unwrap_or(false) {
             return Ok(());
         }
-        let mut in_current_path: IndexMap<String, bool> = IndexMap::default();
+        let mut in_current_path: IndexMap<Atom, bool> = IndexMap::default();
         let mut current_path: Vec<String> = Vec::new();
         // used as a stack: (node, processed)
         let mut todo: Vec<(String, bool)> = Vec::new();
@@ -62,10 +63,10 @@ impl Dfs<'_> {
             let node = todo[last].0.clone();
             if !processed {
                 // Haven't visited edges yet (visiting phase)
-                if self.visited.get(&node).copied().unwrap_or(false) {
+                if self.visited.get(node.as_str()).copied().unwrap_or(false) {
                     todo.pop();
                     continue;
-                } else if in_current_path.get(&node).copied().unwrap_or(false) {
+                } else if in_current_path.get(node.as_str()).copied().unwrap_or(false) {
                     // It's not a DAG
                     if self.circular {
                         todo.pop();
@@ -76,11 +77,11 @@ impl Dfs<'_> {
                     return Err(DepGraphCycleError::new(current_path));
                 }
 
-                in_current_path.insert(node.clone(), true);
+                in_current_path.insert(node.clone().into(), true);
                 current_path.push(node.clone());
                 // NOTE(port): every node reachable through an edge has an edge list (removeNode
                 // removes the node from all lists); the TS would throw a TypeError otherwise.
-                let node_edges = self.edges.get(&node).map(Vec::as_slice).unwrap_or(&[]);
+                let node_edges = self.edges.get(node.as_str()).map(Vec::as_slice).unwrap_or(&[]);
                 // (push edges onto the todo stack in reverse order to be order-compatible with the old DFS implementation)
                 for edge in node_edges.iter().rev() {
                     todo.push((edge.clone(), false));
@@ -90,9 +91,9 @@ impl Dfs<'_> {
                 // Have visited edges (stack unrolling phase)
                 todo.pop();
                 current_path.pop();
-                in_current_path.insert(node.clone(), false);
-                self.visited.insert(node.clone(), true);
-                if !self.leaves_only || self.edges.get(&node).is_none_or(|e| e.is_empty()) {
+                in_current_path.insert(node.clone().into(), false);
+                self.visited.insert(node.clone().into(), true);
+                if !self.leaves_only || self.edges.get(node.as_str()).is_none_or(|e| e.is_empty()) {
                     result.push(node);
                 }
             }
@@ -104,9 +105,9 @@ impl Dfs<'_> {
 /// `DepGraph<T>`.
 #[derive(Clone, Debug)]
 pub struct DepGraph<T> {
-    nodes: IndexMap<String, NodeData<T>>,
-    outgoing_edges: IndexMap<String, Vec<String>>,
-    incoming_edges: IndexMap<String, Vec<String>>,
+    nodes: IndexMap<Atom, NodeData<T>>,
+    outgoing_edges: IndexMap<Atom, Vec<String>>,
+    incoming_edges: IndexMap<Atom, Vec<String>>,
     circular: bool,
 }
 
@@ -135,14 +136,15 @@ impl<T: Clone> DepGraph<T> {
             // Checking the arguments length allows the user to add a node with undefined data
             match data {
                 Some(data) => {
-                    self.nodes.insert(name.to_string(), NodeData::Data(data));
+                    self.nodes.insert(name.to_string().into(), NodeData::Data(data));
                 }
                 None => {
-                    self.nodes.insert(name.to_string(), NodeData::Name(name.to_string()));
+                    self.nodes
+                        .insert(name.to_string().into(), NodeData::Name(name.to_string()));
                 }
             }
-            self.outgoing_edges.insert(name.to_string(), Vec::new());
-            self.incoming_edges.insert(name.to_string(), Vec::new());
+            self.outgoing_edges.insert(name.to_string().into(), Vec::new());
+            self.incoming_edges.insert(name.to_string().into(), Vec::new());
         }
     }
 
@@ -328,7 +330,7 @@ impl<T: Clone> DepGraph<T> {
 
 /// `Object.keys(object)`: integer-like keys (array indexes) first in ascending numeric order,
 /// then the other keys in insertion order.
-fn object_keys<V>(object: &IndexMap<String, V>) -> Vec<String> {
+fn object_keys<V>(object: &IndexMap<Atom, V>) -> Vec<String> {
     fn array_index(key: &str) -> Option<u32> {
         if key.is_empty() || (key.len() > 1 && key.starts_with('0')) || !key.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -336,12 +338,12 @@ fn object_keys<V>(object: &IndexMap<String, V>) -> Vec<String> {
         // Array indexes are below 2^32 - 1.
         key.parse::<u32>().ok().filter(|n| *n != u32::MAX)
     }
-    let mut indexes: Vec<(u32, &String)> = object.keys().filter_map(|k| array_index(k).map(|n| (n, k))).collect();
+    let mut indexes: Vec<(u32, &Atom)> = object.keys().filter_map(|k| array_index(k).map(|n| (n, k))).collect();
     indexes.sort_by_key(|(n, _)| *n);
     indexes
         .into_iter()
-        .map(|(_, k)| k.clone())
-        .chain(object.keys().filter(|k| array_index(k).is_none()).cloned())
+        .map(|(_, k)| k.to_string())
+        .chain(object.keys().filter(|k| array_index(k).is_none()).map(Atom::to_string))
         .collect()
 }
 

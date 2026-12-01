@@ -20,8 +20,7 @@ fn kind_order_weight(node: &Definition) -> u8 {
 }
 
 /// `moveSchemaAndDirectiveDefinitionsToTop(ast)`: a new document with a stable sort by weight.
-pub fn move_schema_and_directive_definitions_to_top(ast: &Document) -> Document {
-    let mut definitions = ast.definitions.clone();
-    definitions.sort_by_key(kind_order_weight);
-    Document { definitions }
+pub fn move_schema_and_directive_definitions_to_top(mut ast: Document) -> Document {
+    ast.definitions.sort_by_key(kind_order_weight);
+    ast
 }

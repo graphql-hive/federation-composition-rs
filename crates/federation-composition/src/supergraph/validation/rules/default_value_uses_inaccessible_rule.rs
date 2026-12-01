@@ -9,6 +9,7 @@ use crate::supergraph::validation::validation_context::{SupergraphRule, Supergra
 use crate::utils::collections::IndexMap;
 use crate::utils::js::JsResult;
 use crate::utils::state::strip_type_modifiers;
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 /// `DefaultValueUsesInaccessibleRule(context, supergraph)`.
@@ -85,12 +86,12 @@ fn detect_inaccessible_default_value(
     schema_coordinate: &dyn Fn() -> String,
     output_type: &str,
     default_value: &str,
-    enum_types: &IndexMap<String, EnumTypeState>,
+    enum_types: &IndexMap<Atom, EnumTypeState>,
 ) {
     // TODO: another example why we should switch from strings to AST (but maybe enhanced with the string for ease of use)
     // `outputType.replace(/[\[\]\!]+/g, "")`
     let output_type_name = strip_type_modifiers(output_type);
-    let Some(enum_type) = enum_types.get(&output_type_name) else {
+    let Some(enum_type) = enum_types.get(output_type_name.as_str()) else {
         // Only enum value can be used as a default value and be marked as inaccessible
         return;
     };

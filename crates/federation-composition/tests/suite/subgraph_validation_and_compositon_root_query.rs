@@ -64,7 +64,7 @@ mod test_to_validate_custom_root_query_is_treated_as_query {
 
     #[test]
     fn should_treat_root_query_and_custom_query_name_as_query_when_validating_subgraphs() {
-        let validation_result = validate(&subgraph_services(), None).unwrap();
+        let validation_result = validate(subgraph_services(), None).unwrap();
 
         let ValidationResult::Success(validation_result) = validation_result else {
             panic!("Validation failed");

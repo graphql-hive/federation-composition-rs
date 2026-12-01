@@ -58,7 +58,7 @@ impl<'s> SupergraphVisitor<'s> for ListSizeSlicingArgumentsRule<'s> {
             SlicingArgumentsCheck::Error(error) => cx.report_error(error),
             SlicingArgumentsCheck::Replace(slicing_arguments) => {
                 cx.defer_state_update(SupergraphStateUpdate::ObjectFieldSlicingArguments {
-                    type_name: object_state.name.clone(),
+                    type_name: object_state.name.to_string(),
                     field_name: field_state.name.to_string(),
                     slicing_arguments,
                 })
@@ -90,7 +90,7 @@ impl<'s> SupergraphVisitor<'s> for ListSizeSlicingArgumentsRule<'s> {
             }
             SlicingArgumentsCheck::Replace(slicing_arguments) => {
                 cx.defer_state_update(SupergraphStateUpdate::InterfaceFieldSlicingArguments {
-                    type_name: interface_state.name.clone(),
+                    type_name: interface_state.name.to_string(),
                     field_name: field_state.name.to_string(),
                     slicing_arguments,
                 })
@@ -124,7 +124,7 @@ impl<'s> SupergraphVisitor<'s> for ListSizeSlicingArgumentsRule<'s> {
             // No idea why though, I would print it only when they are different or something.
             // It's `true` by default anyway, so it doesn't really matter.
             cx.defer_state_update(SupergraphStateUpdate::InterfaceFieldPrintRequireOneSlicingArgument {
-                type_name: interface_state.name.clone(),
+                type_name: interface_state.name.to_string(),
                 field_name: field_state.name.to_string(),
             });
         }

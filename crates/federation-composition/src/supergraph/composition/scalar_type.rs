@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/composition/scalar-type.ts`.
 
 use crate::utils::collections::{IndexMap, IndexSet};
+use graphql_core::Atom;
 use graphql_core::Definition;
 
 use super::ast::{create_scalar_type_node, CostAst, JoinAst, JoinTypeAst, ScalarTypeAst};
@@ -25,14 +26,14 @@ impl<'a> TypeBuilder<'a, ScalarType, ScalarTypeState> for ScalarTypeBuilder {
     fn visit_subgraph_state(
         &mut self,
         graph: &'a Graph,
-        state: &mut IndexMap<String, ScalarTypeState>,
+        state: &mut IndexMap<Atom, ScalarTypeState>,
         type_name: &'a str,
         ty: &'a ScalarType,
     ) {
         let scalar_type_state = get_or_create_scalar_type(state, type_name);
 
         for tag in &ty.tags {
-            scalar_type_state.tags.insert(tag.clone());
+            scalar_type_state.tags.insert(tag.to_string().into());
         }
 
         if ty.inaccessible {
@@ -97,7 +98,7 @@ impl<'a> TypeBuilder<'a, ScalarType, ScalarTypeState> for ScalarTypeBuilder {
         Ok(Definition::ScalarTypeDefinition(create_scalar_type_node(
             ScalarTypeAst {
                 name: scalar_type.name.clone(),
-                tags: scalar_type.tags.iter().cloned().collect(),
+                tags: scalar_type.tags.iter().map(|s| s.to_string()).collect(),
                 inaccessible: scalar_type.inaccessible,
                 authenticated: scalar_type.authenticated,
                 policies: scalar_type.policies.clone(),
@@ -125,8 +126,8 @@ impl<'a> TypeBuilder<'a, ScalarType, ScalarTypeState> for ScalarTypeBuilder {
 /// `ScalarTypeState` (`kind: "scalar"`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScalarTypeState {
-    pub name: String,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub tags: IndexSet<Atom>,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
@@ -146,11 +147,11 @@ pub struct ScalarTypeStateInGraph {
 }
 
 fn get_or_create_scalar_type<'s>(
-    state: &'s mut IndexMap<String, ScalarTypeState>,
+    state: &'s mut IndexMap<Atom, ScalarTypeState>,
     type_name: &str,
 ) -> &'s mut ScalarTypeState {
     get_or_insert_with(state, type_name, || ScalarTypeState {
-        name: type_name.to_string(),
+        name: type_name.to_string().into(),
         tags: IndexSet::default(),
         inaccessible: false,
         authenticated: false,

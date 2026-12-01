@@ -22,6 +22,8 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::str::FromStr;
 
+pub use crate::atom::Atom;
+
 use serde::de::{self, IgnoredAny, MapAccess};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -747,7 +749,7 @@ impl<'a> NodeRef<'a> {
 define_nodes! {
     /// graphql-js `NameNode`.
     Name "Name" {
-        value: String = scalar "value",
+        value: Atom = scalar "value",
     }
 
     /// graphql-js `DocumentNode`.
@@ -855,7 +857,7 @@ define_nodes! {
 
     /// graphql-js `EnumValueNode`.
     EnumValue "EnumValue" {
-        value: String = scalar "value",
+        value: Atom = scalar "value",
     }
 
     /// graphql-js `ListValueNode`.
@@ -1465,14 +1467,14 @@ list_elems! {
 
 impl Name {
     /// A name.
-    pub fn new(value: impl Into<String>) -> Self {
+    pub fn new(value: impl Into<Atom>) -> Self {
         Name { value: value.into() }
     }
 }
 
 impl NamedType {
     /// A reference to the named type `name`.
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<Atom>) -> Self {
         NamedType { name: Name::new(name) }
     }
 }
@@ -1489,14 +1491,14 @@ impl StringValue {
 
 impl Variable {
     /// The variable `$name` (`name` without the `$`).
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<Atom>) -> Self {
         Variable { name: Name::new(name) }
     }
 }
 
 impl Argument {
     /// An argument.
-    pub fn new(name: impl Into<String>, value: Value) -> Self {
+    pub fn new(name: impl Into<Atom>, value: Value) -> Self {
         Argument {
             name: Name::new(name),
             value,
@@ -1506,7 +1508,7 @@ impl Argument {
 
 impl ObjectField {
     /// A field of an input object value.
-    pub fn new(name: impl Into<String>, value: Value) -> Self {
+    pub fn new(name: impl Into<Atom>, value: Value) -> Self {
         ObjectField {
             name: Name::new(name),
             value,
@@ -1516,7 +1518,7 @@ impl ObjectField {
 
 impl Directive {
     /// The directive `@name(arguments)` (`name` without the `@`).
-    pub fn new(name: impl Into<String>, arguments: Vec<Argument>) -> Self {
+    pub fn new(name: impl Into<Atom>, arguments: Vec<Argument>) -> Self {
         Directive {
             name: Name::new(name),
             arguments,
@@ -1533,7 +1535,7 @@ impl Document {
 
 impl Type {
     /// The named type `name`.
-    pub fn named(name: impl Into<String>) -> Self {
+    pub fn named(name: impl Into<Atom>) -> Self {
         Type::Named(NamedType::new(name))
     }
 
@@ -1580,12 +1582,12 @@ impl Value {
     }
 
     /// An enum value.
-    pub fn enum_value(value: impl Into<String>) -> Self {
+    pub fn enum_value(value: impl Into<Atom>) -> Self {
         Value::Enum(EnumValue { value: value.into() })
     }
 
     /// The variable `$name` (`name` without the `$`).
-    pub fn variable(name: impl Into<String>) -> Self {
+    pub fn variable(name: impl Into<Atom>) -> Self {
         Value::Variable(Variable::new(name))
     }
 

@@ -293,7 +293,7 @@ fn validate_input_literal_impl(
             let mut known_fields = Vec::new();
             for field_node in &object.fields {
                 let field_name = &field_node.name.value;
-                if !field_defs.contains_key(field_name) {
+                if !field_defs.contains_key(field_name.as_str()) {
                     let suggestion = if hide_suggestions {
                         String::new()
                     } else {
@@ -327,7 +327,7 @@ fn validate_input_literal_impl(
                     report_invalid_literal(
                         on_error,
                         get_one_of_input_object_error_message(input_object),
-                        &add_path(path, PathItem::Key(field_name.clone())),
+                        &add_path(path, PathItem::Key(field_name.to_string())),
                     );
                 }
             }

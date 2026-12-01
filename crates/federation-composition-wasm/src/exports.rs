@@ -16,13 +16,14 @@
 
 use std::cell::RefCell;
 
+use fc::__internal::compose::ParsedService;
 use fc::__internal::contracts::reachable_type_filter::AddDirectiveOnTypesArgs;
 use fc::__internal::contracts::tag_extraction::{SchemaCoordinateToTagsRegistry, TagFilterTransformResult};
 use fc::__internal::specifications::federation::FederationVersion;
 use fc::__internal::subgraph::validation::validate_subgraph::InternalOptions;
 use fc::__internal::supergraph::composition::ast as core_ast;
 use fc::__internal::utils::js::JsError;
-use fc::{CompositionResult, SchemaContractFilter, ServiceDefinition, ValidationResult};
+use fc::{CompositionResult, SchemaContractFilter, ValidationResult};
 use fc::{FederatedLink, FederatedLinkImport, FederatedLinkUrl, LinkImplementations, LinkVersion, SupportsVersion};
 use federation_composition as fc;
 use federation_composition::__internal::utils::collections::{IndexMap, IndexSet};
@@ -44,9 +45,9 @@ struct Service {
     type_defs: Document,
 }
 
-impl From<Service> for ServiceDefinition {
+impl From<Service> for ParsedService {
     fn from(s: Service) -> Self {
-        ServiceDefinition {
+        ParsedService {
             type_defs: s.type_defs,
             name: s.name,
             url: s.url,
@@ -54,7 +55,7 @@ impl From<Service> for ServiceDefinition {
     }
 }
 
-fn services(json: &[u8]) -> JsResult<Vec<ServiceDefinition>> {
+fn services(json: &[u8]) -> JsResult<Vec<ParsedService>> {
     let services = from_json::<Vec<Service>>("services", json)?;
     for service in &services {
         check_nesting_depth(&service.type_defs)?;
@@ -194,7 +195,7 @@ fn documents(what: &str, json: &[u8]) -> JsResult<Vec<Document>> {
 pub fn compose_services(services_json: &[u8], internal_json: Option<String>) -> JsResult<JsValue> {
     let services = services(services_json)?;
     let internal = internal(internal_json)?;
-    let result = fc::__internal::compose::compose_services(&services, internal.as_ref()).map_err(thrown)?;
+    let result = fc::__internal::compose::compose_services(services, internal.as_ref()).map_err(thrown)?;
     Ok(composition_out(result))
 }
 
@@ -216,19 +217,17 @@ pub fn compose_services_sdl(services_json: &[u8], internal_json: Option<String>)
     let services = from_json::<Vec<SdlService>>("services", services_json)?
         .into_iter()
         .map(|s| {
-            Ok(ServiceDefinition {
+            Ok(ParsedService {
                 type_defs: graphql_core::parse(&s.sdl).map_err(ThrownError::graphql)?,
                 name: s.name,
                 url: s.url,
             })
         })
         .collect::<JsResult<Vec<_>>>()?;
-    let result = match internal(internal_json)? {
-        // The public entry point also enforces the input limits (nesting depth).
-        None => fc::compose_services(&services).map_err(thrown)?,
-        Some(internal) => fc::__internal::compose::compose_services(&services, Some(&internal)).map_err(thrown)?,
-    };
-    drop(services);
+    // The parser enforces the input limits (nesting depth). The documents are dropped as soon as
+    // the subgraph states are built.
+    let result =
+        fc::__internal::compose::compose_services(services, internal(internal_json)?.as_ref()).map_err(thrown)?;
 
     let out = js_sys::Object::new();
     let (key, value) = match result {
@@ -255,7 +254,7 @@ pub fn print_supergraph(document_json: &[u8]) -> JsResult<String> {
 pub fn validate(subgraphs_json: &[u8], internal_json: Option<String>) -> JsResult<String> {
     let subgraphs = services(subgraphs_json)?;
     let internal = internal(internal_json)?;
-    let result = fc::__internal::validate::validate(&subgraphs, internal.as_ref()).map_err(thrown)?;
+    let result = fc::__internal::validate::validate(subgraphs, internal.as_ref()).map_err(thrown)?;
     // Serialized from these structs rather than `json!`, which would first copy the supergraph
     // definitions into a `serde_json::Value`.
     #[derive(Serialize)]
@@ -292,8 +291,7 @@ pub fn validate(subgraphs_json: &[u8], internal_json: Option<String>) -> JsResul
 pub fn validate_subgraph(subgraph_json: &[u8]) -> JsResult<String> {
     let subgraph: Service = from_json("subgraph", subgraph_json)?;
     check_nesting_depth(&subgraph.type_defs)?;
-    let subgraph: ServiceDefinition = subgraph.into();
-    let errors = fc::validate_subgraph(&subgraph).map_err(thrown)?;
+    let errors = fc::__internal::validate::validate_subgraph(subgraph.into()).map_err(thrown)?;
     Ok(to_json(&errors.iter().map(graphql_error_json).collect::<Vec<_>>()))
 }
 
@@ -332,7 +330,12 @@ pub fn compose_schema_contract(
 ) -> JsResult<JsValue> {
     let services = services(services_json)?;
     let filter = tag_filter(tag_filter_json)?;
-    let result = fc::compose_schema_contract(&services, &filter, remove_unreachable_types).map_err(thrown)?;
+    let result = fc::__internal::contracts::schema_contract::compose_schema_contract(
+        services,
+        &filter,
+        remove_unreachable_types,
+    )
+    .map_err(thrown)?;
     Ok(composition_out(result))
 }
 
@@ -384,7 +387,7 @@ pub fn get_reachable_types(document_json: &[u8]) -> JsResult<String> {
 pub fn add_directive_on_types(args_json: &[u8]) -> JsResult<String> {
     let args: AddDirectiveOnTypesIn = from_json("args", args_json)?;
     check_nesting_depth(&args.document_node)?;
-    let excluded: IndexSet<String> = args.excluded_type_names.into_iter().collect();
+    let excluded: IndexSet<graphql_core::Atom> = args.excluded_type_names.into_iter().map(Into::into).collect();
     Ok(to_json(
         &fc::__internal::contracts::reachable_type_filter::add_directive_on_types(AddDirectiveOnTypesArgs {
             document_node: &args.document_node,
@@ -437,7 +440,7 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
     let register: Vec<(String, Vec<String>)> = from_json("tagRegister", tag_register_json.as_bytes())?;
     let register: SchemaCoordinateToTagsRegistry = register
         .into_iter()
-        .map(|(coordinate, tags)| (coordinate, tags.into_iter().collect()))
+        .map(|(coordinate, tags)| (coordinate.into(), tags.into_iter().map(Into::into).collect()))
         .collect::<IndexMap<_, _>>();
     let filter = tag_filter(filter_json)?;
     let result =
