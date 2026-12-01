@@ -14,11 +14,11 @@ use graphql_core::GraphQLError;
 /// `InvalidFieldSharingRule(context, supergraphState)`.
 /// Visitor callbacks: `ObjectTypeField`, `InterfaceTypeField`.
 pub struct InvalidFieldSharingRule<'s> {
-    supergraph: &'s SupergraphState<'s>,
+    supergraph: &'s SupergraphState,
     /// PERF: not in the TS. The result of the "is it the Subscription type" check for the last
     /// object type seen. The check depends only on the object type, and the TS repeats it for
     /// every field (a lookup per subgraph of the type).
-    last_subscription_check: Option<(&'s ObjectTypeState<'s>, bool)>,
+    last_subscription_check: Option<(&'s ObjectTypeState, bool)>,
 }
 
 impl<'s> SupergraphRule<'s> for InvalidFieldSharingRule<'s> {
@@ -137,7 +137,7 @@ impl<'s> SupergraphVisitor<'s> for InvalidFieldSharingRule<'s> {
                     continue;
                 }
 
-                let Some(interface_object_field_state) = interface_state.fields.get(field_state.name) else {
+                let Some(interface_object_field_state) = interface_state.fields.get(&field_state.name) else {
                     continue;
                 };
                 if interface_object_field_state.used_as_key {

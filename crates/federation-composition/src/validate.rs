@@ -386,7 +386,7 @@ pub fn validate(
         .collect();
     // The supergraph state borrows from the subgraph states, so it is created after them.
     let mut state = create_supergraph_state_builder();
-    let supergraph_errors = validate_supergraph(&subgraph_states, &mut state, internal)?;
+    let supergraph_errors = validate_supergraph(subgraph_states, &mut state, internal)?;
 
     // If supergraph-level errors are detected, we skip the generation of a supergraph.
     // It's corrupted anyway...

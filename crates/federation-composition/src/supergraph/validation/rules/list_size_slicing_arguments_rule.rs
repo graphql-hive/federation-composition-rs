@@ -21,7 +21,7 @@ use graphql_core::GraphQLError;
 /// `ListSizeSlicingArgumentsRule(context, supergraph)`.
 /// Visitor callbacks: `ObjectTypeField`, `InterfaceTypeField`.
 pub struct ListSizeSlicingArgumentsRule<'s> {
-    supergraph: &'s SupergraphState<'s>,
+    supergraph: &'s SupergraphState,
 }
 
 impl<'s> SupergraphRule<'s> for ListSizeSlicingArgumentsRule<'s> {
@@ -48,7 +48,7 @@ impl<'s> SupergraphVisitor<'s> for ListSizeSlicingArgumentsRule<'s> {
     ) -> JsResult<()> {
         let result = ensure_slicing_arguments_exist(
             &object_state.name,
-            field_state.name,
+            &field_state.name,
             field_state.details().list_size.as_ref(),
             |arg_name| field_state.args.get(arg_name).map(|a| a.by_graph.len()),
             field_state.by_graph.len(),

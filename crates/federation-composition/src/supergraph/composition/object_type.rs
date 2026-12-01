@@ -1,7 +1,6 @@
 //! Port of `src/supergraph/composition/object-type.ts`.
 
 use graphql_core::Atom;
-use std::borrow::Cow;
 
 use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
 use graphql_core::{Definition, Selection, SelectionSet};
@@ -10,9 +9,7 @@ use super::ast::{
     create_object_type_node, CostAst, FieldArgumentAst, FieldAst, JoinAst, JoinFieldAst, JoinFieldContextArgumentAst,
     JoinImplementsAst, JoinTypeAst, ObjectTypeAst,
 };
-use super::common::{
-    convert_to_const, get_or_insert_borrowed, get_or_insert_with, ComposeHelpers, Graph, Key, MapByGraph, TypeBuilder,
-};
+use super::common::{convert_to_const, get_or_insert_with, ComposeHelpers, Graph, Key, MapByGraph, TypeBuilder};
 use super::interface_type::{
     graph_federation_version, list_size_ast, merge_list_size, truthy, InterfaceTypeFieldState, InterfaceTypeState,
 };
@@ -140,11 +137,11 @@ fn last_index_of_bang(value: &str) -> i64 {
     value.rfind('!').map_or(-1, |i| i as i64)
 }
 
-impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder {
+impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
     fn visit_subgraph_state(
         &mut self,
         graph: &'a Graph,
-        state: &mut IndexMap<Atom, ObjectTypeState<'a>>,
+        state: &mut IndexMap<Atom, ObjectTypeState>,
         type_name: &'a str,
         ty: &'a ObjectType,
     ) {
@@ -212,14 +209,14 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                 extension: ty.extension,
                 extension_type: ty.extension_type,
                 external: ty.external,
-                keys: &ty.keys,
+                keys: ty.keys.clone(),
                 inaccessible: ty.inaccessible,
                 shareable: ty.shareable,
-                interfaces: &ty.interfaces,
+                interfaces: ty.interfaces.clone(),
                 version: graph.version,
                 authenticated: ty.authenticated,
-                policies: &ty.policies,
-                scopes: &ty.scopes,
+                policies: ty.policies.clone(),
+                scopes: ty.scopes.clone(),
             },
         );
         // NOTE(port): the TS keeps `typeInGraph` and calls `isFederationExtension(typeInGraph,
@@ -275,11 +272,11 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                     // [A!]     -> [A]      -> [A]
                     // [A]!     -> [A!]     -> [A!]
                     // Least nullable wins
-                    && last_index_of_bang(field_state.r#type) > last_index_of_bang(&field.r#type));
+                    && last_index_of_bang(&field_state.r#type) > last_index_of_bang(&field.r#type));
 
             if should_change_type {
                 // Replace the non-null type with a nullable type
-                field_state.r#type = &field.r#type;
+                field_state.r#type = field.r#type.clone();
             }
 
             if field.is_leaf {
@@ -322,7 +319,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
 
             // first wins BUT a graph overriding a field of an entity type (that provided the description) is an exception (it's applied at the supergraph level REF_1)
             if field.description.is_some() && field_state.description.is_none() {
-                field_state.description = field.description.as_ref();
+                field_state.description = field.description.clone();
             }
 
             if truthy(&field.details().r#override) {
@@ -344,13 +341,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
 
             field_state.by_graph.insert(
                 graph.id.clone(),
-                FieldStateInGraph {
-                    field,
-                    provides: field.details().provides.as_deref().map(Cow::Borrowed),
-                    requires: field.details().requires.as_deref().map(Cow::Borrowed),
-                    used_as_key,
-                    version: graph.version,
-                },
+                FieldStateInGraph::new(field, used_as_key, graph.version),
             );
 
             for arg in field.args.values() {
@@ -361,7 +352,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                 }
 
                 if arg.r#type.ends_with('!') {
-                    arg_state.r#type = arg.r#type.clone();
+                    arg_state.r#type = arg.r#type.to_string();
                 }
 
                 if arg.inaccessible {
@@ -399,7 +390,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                 arg_state.by_graph.insert(
                     graph.id.clone(),
                     ArgStateInGraph {
-                        r#type: arg.r#type.clone(),
+                        r#type: arg.r#type.to_string(),
                         kind: arg.kind,
                         inaccessible: arg.inaccessible,
                         default_value: arg.default_value.clone(),
@@ -435,7 +426,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
             let mut join_types = Vec::new();
             for (graph_id, meta) in &object_type.by_graph {
                 if !meta.keys.is_empty() {
-                    for key in meta.keys {
+                    for key in &meta.keys {
                         join_types.push(JoinTypeAst {
                             graph: graph_id.to_string(),
                             key: Some(key.fields.clone()),
@@ -471,7 +462,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
             for (interface_field_name, interface_field) in &interface_state.fields {
                 if let Some(found) = interface_field_graphs_by_field_name.get_mut(interface_field_name.as_str()) {
                     for graph_id in interface_field.by_graph.keys() {
-                        found.insert(graph_id.clone().into());
+                        found.insert(Atom::from(graph_id));
                     }
                 } else {
                     interface_field_graphs_by_field_name.insert(
@@ -525,7 +516,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                     // if a field is shareable, ignore the description (I don't know why...don't ask me)
                     if truthy(&field_in_graph.r#override()) && !field_in_graph.shareable() {
                         // use description from that graph
-                        corrected_descriptions.insert(field.name, field_in_graph.description().cloned());
+                        corrected_descriptions.insert(&field.name, field_in_graph.description().cloned());
                     }
                 }
             }
@@ -556,7 +547,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
 
         for field in object_type.fields.values() {
             let field_in_graphs: Vec<(&str, &FieldStateInGraph)> = field.by_graph.iter().collect();
-            let field_coordinate = write_field_coordinate(&mut field_coordinate_buffer, &object_type.name, field.name);
+            let field_coordinate = write_field_coordinate(&mut field_coordinate_buffer, &object_type.name, &field.name);
             let is_effectively_required = |graph_id: &str, meta: &FieldStateInGraph| {
                 is_field_coordinate_effectively_required(
                     requires_usage_index,
@@ -905,9 +896,9 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
                 });
             }
 
-            let description = match corrected_descriptions.get(field.name) {
+            let description = match corrected_descriptions.get(field.name.as_str()) {
                 Some(corrected) => corrected.clone(),
-                None => field.description.cloned(),
+                None => field.description.clone(),
             };
 
             fields.push(FieldAst {
@@ -1027,7 +1018,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState<'a>> for ObjectTypeBuilder 
         let mut implements: Vec<JoinImplementsAst> = Vec::new();
         if !object_type.interfaces.is_empty() {
             for (graph, meta) in &object_type.by_graph {
-                for interface_name in meta.interfaces {
+                for interface_name in &meta.interfaces {
                     implements.push(JoinImplementsAst {
                         // NOTE(port): JS `toUpperCase`; graph ids are ASCII.
                         graph: graph.to_uppercase(),
@@ -1124,7 +1115,7 @@ struct OverrideJoinFieldInfo {
 /// The locals of `composeSupergraphNode` its inner functions (`buildContextArguments`,
 /// `shouldSetExternalOnJoinField`, ...) close over.
 struct ObjectComposeCx<'a> {
-    object_type: &'a ObjectTypeState<'a>,
+    object_type: &'a ObjectTypeState,
     graphs: &'a SubgraphStates,
     helpers: ComposeHelpers<'a>,
     interface_field_graphs_by_field_name: &'a IndexMap<Atom, IndexSet<Atom>>,
@@ -1134,7 +1125,7 @@ impl ObjectComposeCx<'_> {
     /// `objectType.byGraph.get(graphId)!`.
     /// NOTE(port): field graph ids are always graph ids of the type (both are set in the same
     /// `visitSubgraphState`); the TS would throw a `TypeError` otherwise.
-    fn object_type_in_graph(&self, graph_id: &str) -> &ObjectTypeStateInGraph<'_> {
+    fn object_type_in_graph(&self, graph_id: &str) -> &ObjectTypeStateInGraph {
         self.object_type
             .by_graph
             .get(graph_id)
@@ -1240,7 +1231,7 @@ impl ObjectComposeCx<'_> {
                     graph_id,
                     self.helpers,
                 );
-                let in_interface_graphs = self.interface_field_graphs_by_field_name.get(field.name);
+                let in_interface_graphs = self.interface_field_graphs_by_field_name.get(&field.name);
                 let is_interface_field_in_graph = in_interface_graphs.is_some_and(|g| g.contains(graph_id));
                 let external = self.should_set_external_on_join_field(
                     meta,
@@ -1384,7 +1375,7 @@ impl ObjectComposeCx<'_> {
 /// `ObjectTypeState | InterfaceTypeState` (`markRequiresUsageFromSelectionSet`'s `currentType`).
 #[derive(Clone, Copy, Debug)]
 pub enum ObjectOrInterfaceTypeState<'s> {
-    Object(&'s ObjectTypeState<'s>),
+    Object(&'s ObjectTypeState),
     Interface(&'s InterfaceTypeState),
 }
 
@@ -1399,13 +1390,13 @@ impl<'s> ObjectOrInterfaceTypeState<'s> {
     /// `currentType.fields.get(fieldName)?.type`.
     fn field_type(&self, field_name: &str) -> Option<&'s str> {
         match self {
-            ObjectOrInterfaceTypeState::Object(t) => t.fields.get(field_name).map(|f| f.r#type),
+            ObjectOrInterfaceTypeState::Object(t) => t.fields.get(field_name).map(|f| f.r#type.as_str()),
             ObjectOrInterfaceTypeState::Interface(t) => t.fields.get(field_name).map(|f| f.r#type.as_str()),
         }
     }
 
     /// `supergraphState.objectTypes.get(name) ?? supergraphState.interfaceTypes.get(name)`.
-    fn lookup(supergraph_state: &'s SupergraphState<'s>, name: &str) -> Option<Self> {
+    fn lookup(supergraph_state: &'s SupergraphState, name: &str) -> Option<Self> {
         supergraph_state
             .object_types
             .get(name)
@@ -1426,7 +1417,7 @@ fn is_used_overridden_in_graph(
     graph_id: &str,
     helpers: ComposeHelpers<'_>,
 ) -> bool {
-    let interface_graphs_for_field = interface_field_graphs_by_field_name.get(field.name);
+    let interface_graphs_for_field = interface_field_graphs_by_field_name.get(&field.name);
     let is_interface_field_in_graph = interface_graphs_for_field.is_some_and(|g| g.contains(graph_id));
     let is_used_as_non_external_key = field_state_in_graph.used_as_key && !field_state_in_graph.external();
     let is_overridden = field
@@ -1494,7 +1485,7 @@ fn has_only_overridden_requires_dependency(
 /// The argument object of `shouldKeepObjectTypeJoinTypeInGraph`.
 struct ShouldKeepObjectTypeJoinTypeInGraphInput<'i> {
     graph_id: &'i str,
-    object_type: &'i ObjectTypeState<'i>,
+    object_type: &'i ObjectTypeState,
     requires_usage_index: &'i RequiresFieldUsageIndex,
     interface_field_graphs_by_field_name: &'i IndexMap<Atom, IndexSet<Atom>>,
     helpers: ComposeHelpers<'i>,
@@ -1527,7 +1518,7 @@ fn should_keep_object_type_join_type_in_graph(input: ShouldKeepObjectTypeJoinTyp
             continue;
         };
 
-        let field_coordinate = write_field_coordinate(&mut field_coordinate_buffer, &object_type.name, field.name);
+        let field_coordinate = write_field_coordinate(&mut field_coordinate_buffer, &object_type.name, &field.name);
         let is_effectively_required = is_field_coordinate_effectively_required(
             requires_usage_index,
             field_coordinate,
@@ -1698,7 +1689,7 @@ fn mark_requires_usage_for_coordinate(
 #[derive(Clone, Debug, PartialEq)]
 /// `'a` is the lifetime of the subgraph states: names, types and descriptions that come
 /// unchanged from a subgraph are borrowed from it rather than copied.
-pub struct ObjectTypeState<'a> {
+pub struct ObjectTypeState {
     pub name: Atom,
     pub tags: IndexSet<Atom>,
     pub inaccessible: bool,
@@ -1708,9 +1699,9 @@ pub struct ObjectTypeState<'a> {
     pub contexts: IndexSet<Atom>,
     pub cost: Option<f64>,
     pub has_definition: bool,
-    pub by_graph: MapByGraph<ObjectTypeStateInGraph<'a>>,
+    pub by_graph: MapByGraph<ObjectTypeStateInGraph>,
     pub interfaces: IndexSet<Atom>,
-    pub fields: IndexMap<&'a str, ObjectTypeFieldState<'a>>,
+    pub fields: IndexMap<Atom, ObjectTypeFieldState>,
     pub is_entity: bool,
     pub description: Option<Description>,
     pub ast: Ast,
@@ -1718,16 +1709,16 @@ pub struct ObjectTypeState<'a> {
 
 /// `ObjectTypeFieldState`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ObjectTypeFieldState<'a> {
-    pub name: &'a str,
-    pub r#type: &'a str,
+pub struct ObjectTypeFieldState {
+    pub name: Atom,
+    pub r#type: Atom,
     pub inaccessible: bool,
     pub is_leaf: bool,
     pub authenticated: bool,
     pub used_as_key: bool,
-    pub by_graph: MapByGraph<FieldStateInGraph<'a>>,
+    pub by_graph: MapByGraph<FieldStateInGraph>,
     pub args: IndexMap<Atom, ObjectTypeFieldArgState>,
-    pub description: Option<&'a Description>,
+    pub description: Option<Description>,
     pub ast: Ast,
     /// `internal.seenNonExternal`.
     pub internal_seen_non_external: bool,
@@ -1766,7 +1757,7 @@ impl Default for ObjectTypeFieldDetails {
     }
 }
 
-impl ObjectTypeFieldState<'_> {
+impl ObjectTypeFieldState {
     /// The rarely set parts, empty when none is set.
     pub fn details(&self) -> &ObjectTypeFieldDetails {
         static EMPTY: ObjectTypeFieldDetails = ObjectTypeFieldDetails::EMPTY;
@@ -1797,64 +1788,112 @@ pub struct ObjectTypeFieldArgState {
 
 /// `ObjectTypeStateInGraph`.
 #[derive(Clone, Debug, PartialEq)]
-/// The subgraph's own lists are borrowed, as the TS keeps references to them.
-pub struct ObjectTypeStateInGraph<'a> {
+/// Copies of the subgraph's own lists (the TS keeps references to them; the subgraph states are
+/// read-only by then, so copies are equivalent).
+pub struct ObjectTypeStateInGraph {
     pub has_definition: bool,
     pub extension: bool,
     pub extension_type: Option<ExtensionType>,
     pub external: bool,
     pub authenticated: bool,
-    pub policies: &'a [Vec<String>],
-    pub scopes: &'a [Vec<String>],
-    pub keys: &'a [Key],
-    pub interfaces: &'a IndexSet<Atom>,
+    pub policies: Vec<Vec<String>>,
+    pub scopes: Vec<Vec<String>>,
+    pub keys: Vec<Key>,
+    pub interfaces: IndexSet<Atom>,
     pub inaccessible: bool,
     pub shareable: bool,
     pub version: FederationVersion,
 }
 
-/// `FieldStateInGraph` (object fields): the subgraph's field, with whether the field is used as
-/// a key, the subgraph's federation version, and `@provides`/`@requires`, which the supergraph
-/// state rewrites (borrowed from the field until then).
+/// `FieldStateInGraph` (object fields): what the supergraph reads of the subgraph's field, with
+/// whether the field is used as a key, the subgraph's federation version, and
+/// `@provides`/`@requires`, which the supergraph state rewrites. A copy, so the subgraph states'
+/// types can be dropped once the supergraph state is built.
 #[derive(Clone, Debug, PartialEq)]
-pub struct FieldStateInGraph<'a> {
-    pub field: &'a Field,
-    pub provides: Option<Cow<'a, str>>,
-    pub requires: Option<Cow<'a, str>>,
+pub struct FieldStateInGraph {
+    r#type: Atom,
+    /// [`EXTERNAL`] and the other flags.
+    flags: u8,
     pub used_as_key: bool,
     pub version: FederationVersion,
+    pub provides: Option<Atom>,
+    pub requires: Option<Atom>,
+    /// The rarely set parts.
+    rare: Option<Box<FieldInGraphRare>>,
 }
 
-impl<'a> FieldStateInGraph<'a> {
-    pub fn r#type(&self) -> &'a str {
-        &self.field.r#type
+/// The parts of a [`FieldStateInGraph`] most fields do not set.
+#[derive(Clone, Debug, PartialEq)]
+struct FieldInGraphRare {
+    description: Option<Description>,
+    r#override: Option<String>,
+    override_label: Option<String>,
+}
+
+const EXTERNAL: u8 = 1;
+const USED: u8 = 1 << 1;
+const PROVIDED: u8 = 1 << 2;
+const REQUIRED: u8 = 1 << 3;
+const SHAREABLE: u8 = 1 << 4;
+const EXTENSION: u8 = 1 << 5;
+
+impl FieldStateInGraph {
+    /// The subgraph's `field` as seen from the supergraph.
+    pub fn new(field: &Field, used_as_key: bool, version: FederationVersion) -> Self {
+        let details = field.details();
+        let flag = |set: bool, bit: u8| if set { bit } else { 0 };
+        let rare = (field.description.is_some() || details.r#override.is_some() || details.override_label.is_some())
+            .then(|| {
+                Box::new(FieldInGraphRare {
+                    description: field.description.clone(),
+                    r#override: details.r#override.clone(),
+                    override_label: details.override_label.clone(),
+                })
+            });
+        FieldStateInGraph {
+            r#type: field.r#type.clone(),
+            flags: flag(field.external, EXTERNAL)
+                | flag(field.used, USED)
+                | flag(field.provided, PROVIDED)
+                | flag(field.required, REQUIRED)
+                | flag(field.shareable, SHAREABLE)
+                | flag(field.extension, EXTENSION),
+            used_as_key,
+            version,
+            provides: details.provides.as_deref().map(Atom::from),
+            requires: details.requires.as_deref().map(Atom::from),
+            rare,
+        }
+    }
+    pub fn r#type(&self) -> &str {
+        &self.r#type
     }
     pub fn external(&self) -> bool {
-        self.field.external
+        self.flags & EXTERNAL != 0
     }
-    pub fn description(&self) -> Option<&'a Description> {
-        self.field.description.as_ref()
+    pub fn description(&self) -> Option<&Description> {
+        self.rare.as_ref().and_then(|r| r.description.as_ref())
     }
     pub fn used(&self) -> bool {
-        self.field.used
+        self.flags & USED != 0
     }
-    pub fn r#override(&self) -> Option<&'a str> {
-        self.field.details().r#override.as_deref()
+    pub fn r#override(&self) -> Option<&str> {
+        self.rare.as_ref().and_then(|r| r.r#override.as_deref())
     }
-    pub fn override_label(&self) -> Option<&'a str> {
-        self.field.details().override_label.as_deref()
+    pub fn override_label(&self) -> Option<&str> {
+        self.rare.as_ref().and_then(|r| r.override_label.as_deref())
     }
     pub fn provided(&self) -> bool {
-        self.field.provided
+        self.flags & PROVIDED != 0
     }
     pub fn required(&self) -> bool {
-        self.field.required
+        self.flags & REQUIRED != 0
     }
     pub fn shareable(&self) -> bool {
-        self.field.shareable
+        self.flags & SHAREABLE != 0
     }
     pub fn extension(&self) -> bool {
-        self.field.extension
+        self.flags & EXTENSION != 0
     }
 }
 
@@ -1870,9 +1909,9 @@ pub struct ArgStateInGraph {
 }
 
 fn get_or_create_object_type<'s, 'a>(
-    state: &'s mut IndexMap<Atom, ObjectTypeState<'a>>,
+    state: &'s mut IndexMap<Atom, ObjectTypeState>,
     type_name: &str,
-) -> &'s mut ObjectTypeState<'a> {
+) -> &'s mut ObjectTypeState {
     get_or_insert_with(state, type_name, || ObjectTypeState {
         name: type_name.to_string().into(),
         tags: IndexSet::default(),
@@ -1892,14 +1931,14 @@ fn get_or_create_object_type<'s, 'a>(
     })
 }
 
-fn get_or_create_field<'s, 'a>(
-    object_type_state: &'s mut ObjectTypeState<'a>,
-    field_name: &'a str,
-    field_type: &'a str,
-) -> &'s mut ObjectTypeFieldState<'a> {
-    get_or_insert_borrowed(&mut object_type_state.fields, field_name, || ObjectTypeFieldState {
-        name: field_name,
-        r#type: field_type,
+fn get_or_create_field<'s>(
+    object_type_state: &'s mut ObjectTypeState,
+    field_name: &Atom,
+    field_type: &Atom,
+) -> &'s mut ObjectTypeFieldState {
+    get_or_insert_with(&mut object_type_state.fields, field_name, || ObjectTypeFieldState {
+        name: field_name.clone(),
+        r#type: field_type.clone(),
         is_leaf: false,
         inaccessible: false,
         authenticated: false,
@@ -1943,17 +1982,17 @@ mod tests {
         extension: bool,
         extension_type: Option<ExtensionType>,
         has_definition: bool,
-    ) -> ObjectTypeStateInGraph<'static> {
+    ) -> ObjectTypeStateInGraph {
         ObjectTypeStateInGraph {
             has_definition,
             extension,
             extension_type,
             external: false,
             authenticated: false,
-            policies: &[],
-            scopes: &[],
-            keys: &[],
-            interfaces: Box::leak(Box::default()),
+            policies: Vec::new(),
+            scopes: Vec::new(),
+            keys: Vec::new(),
+            interfaces: IndexSet::default(),
             inaccessible: false,
             shareable: false,
             version: FederationVersion::V1_0,
@@ -2036,13 +2075,13 @@ mod tests {
     }
 
     fn add_field<'a>(
-        state: &mut IndexMap<Atom, ObjectTypeState<'a>>,
+        state: &mut IndexMap<Atom, ObjectTypeState>,
         type_name: &str,
         field_name: &'a str,
         field_type: &'a str,
     ) {
         let object_type = get_or_create_object_type(state, type_name);
-        get_or_create_field(object_type, field_name, field_type);
+        get_or_create_field(object_type, &field_name.into(), &field_type.into());
     }
 
     fn selection_set(source: &str) -> SelectionSet {

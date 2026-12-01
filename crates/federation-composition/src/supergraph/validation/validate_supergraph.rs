@@ -56,9 +56,9 @@ pub const PRE_SUPERGRAPH_RULES: [(&str, PreSupergraphRule); 3] = [
 /// The post-supergraph rules (`postSupergraphRules`, then `selectionDependentRules` if no
 /// error was reported) are `SupergraphRule` structs, built in list order with
 /// [`supergraph_rule`] and visited with `visit_supergraph_state`.
-pub fn validate_supergraph<'a>(
-    subgraph_states: &'a SubgraphStates,
-    state: &mut SupergraphStateBuilder<'a>,
+pub fn validate_supergraph(
+    subgraph_states: SubgraphStates,
+    state: &mut SupergraphStateBuilder,
     internal: Option<&InternalOptions>,
 ) -> JsResult<Vec<GraphQLError>> {
     let mut context = create_supergraph_validation_context(subgraph_states.clone());
@@ -84,6 +84,16 @@ pub fn validate_supergraph<'a>(
 
     state.compose_supergraph_state()?;
     state.shrink_to_fit();
+
+    // The supergraph state has what the rules and the supergraph read from the subgraphs' types,
+    // so the types are dropped here, before the satisfiability graphs are built.
+    let without_types: SubgraphStates = subgraph_states
+        .iter()
+        .map(|(id, s)| (id.clone(), std::rc::Rc::new(s.without_types())))
+        .collect();
+    state.replace_subgraph_states(&without_types);
+    context.subgraph_states = without_types;
+    drop(subgraph_states);
 
     // `runRules(postSupergraphRules)`.
     {

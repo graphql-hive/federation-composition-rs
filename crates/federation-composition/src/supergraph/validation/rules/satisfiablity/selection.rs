@@ -185,7 +185,7 @@ impl fmt::Display for Selection<'_> {
 /// so each call resolves.
 #[derive(Debug)]
 pub struct SelectionResolver<'s> {
-    supergraph_state: &'s SupergraphState<'s>,
+    supergraph_state: &'s SupergraphState,
     field_names: Rc<FieldNames<'s>>,
     selection_ids: SelectionIds<'s>,
 }
@@ -238,7 +238,7 @@ impl<'s> SelectionResolver<'s> {
                 object_state
                     .fields
                     .get_key_value(field_name)
-                    .map(|(name, f)| (object_state.name.as_str(), *name, f.r#type)),
+                    .map(|(name, f)| (object_state.name.as_str(), name.as_str(), f.r#type.as_str())),
             );
         }
         if let Some(interface_state) = state.interface_types.get(type_name) {

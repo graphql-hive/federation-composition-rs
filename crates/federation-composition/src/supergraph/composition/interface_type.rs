@@ -150,7 +150,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
 
             if !field.r#type.ends_with('!') && field_state.r#type.ends_with('!') {
                 // Replace the non-null type with a nullable type
-                field_state.r#type = field.r#type.clone();
+                field_state.r#type = field.r#type.to_string();
             }
 
             if field.is_leaf {
@@ -201,7 +201,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
             field_state.by_graph.insert(
                 graph.id.clone(),
                 FieldStateInGraph {
-                    r#type: field.r#type.clone(),
+                    r#type: field.r#type.to_string(),
                     r#override: field.details().r#override.clone(),
                     override_label: field.details().override_label.clone(),
                     provides: field.details().provides.clone(),
@@ -224,7 +224,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                 }
 
                 if arg.r#type.ends_with('!') {
-                    arg_state.r#type = arg.r#type.clone();
+                    arg_state.r#type = arg.r#type.to_string();
                 }
 
                 if arg.details().deprecated.is_some() && arg_state.deprecated.is_none() {
@@ -258,7 +258,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                 arg_state.by_graph.insert(
                     graph.id.clone(),
                     ArgStateInGraph {
-                        r#type: arg.r#type.clone(),
+                        r#type: arg.r#type.to_string(),
                         kind: arg.kind,
                         default_value: arg.default_value.clone(),
                         from_context: arg.details().from_context.clone(),

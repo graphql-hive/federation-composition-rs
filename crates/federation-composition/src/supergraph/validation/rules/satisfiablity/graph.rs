@@ -51,7 +51,7 @@ pub struct ProvidedFieldsQueueItem<'s> {
 /// A field state passed to `requiredContextsOfField`.
 #[derive(Clone, Copy, Debug)]
 pub enum FieldStateRef<'s> {
-    Object(&'s ObjectTypeFieldState<'s>),
+    Object(&'s ObjectTypeFieldState),
     Interface(&'s InterfaceTypeFieldState),
 }
 
@@ -66,7 +66,7 @@ pub struct TypesBySubgraph<'s> {
 /// The types of one subgraph, see [`TypesBySubgraph`].
 #[derive(Debug, Default)]
 pub struct SubgraphTypes<'s> {
-    object_types: Vec<(&'s str, &'s ObjectTypeState<'s>)>,
+    object_types: Vec<(&'s str, &'s ObjectTypeState)>,
     scalar_types: Vec<&'s str>,
     enum_types: Vec<&'s EnumTypeState>,
     union_types: Vec<&'s UnionTypeState>,
@@ -244,7 +244,7 @@ pub struct Graph<'s> {
     /// The interned field names of the `Supergraph` this graph belongs to.
     field_names: Rc<FieldNames<'s>>,
     name_id: GraphNameId,
-    supergraph_state: &'s SupergraphState<'s>,
+    supergraph_state: &'s SupergraphState,
     selection_resolver: Rc<SelectionResolver<'s>>,
     ignore_inaccessible: bool,
     contexts: Option<Rc<Contexts>>,
@@ -642,7 +642,11 @@ impl<'s> Graph<'s> {
 
         // `"isEntity" in tailNode.typeState`: objects and interfaces.
         let (is_entity, keys, is_object) = match tail.type_state {
-            Some(NodeTypeState::Object(ts)) => (ts.is_entity, ts.by_graph.get(tail.graph_id).map(|g| g.keys), true),
+            Some(NodeTypeState::Object(ts)) => (
+                ts.is_entity,
+                ts.by_graph.get(tail.graph_id).map(|g| g.keys.as_slice()),
+                true,
+            ),
             Some(NodeTypeState::Interface(ts)) => (
                 ts.is_entity,
                 ts.by_graph.get(tail.graph_id).map(|g| g.keys.as_slice()),
@@ -1910,7 +1914,7 @@ impl<'s> Graph<'s> {
             .by_graph
             .get(self.id_str)
             .map(|f| f.r#type())
-            .unwrap_or(field.r#type);
+            .unwrap_or(&field.r#type);
         Some(self.output_type_name(field_type))
     }
 
@@ -1931,7 +1935,7 @@ impl<'s> Graph<'s> {
             // - one for the case when the gateway should override the field
             // - one for the case when it should not
             // This is because we want to allow progressive overrides
-            let field_name = self.field_names.intern(field.name);
+            let field_name = self.field_names.intern(&field.name);
             let r#move = self.moves.field(FieldMove::new(
                 head_type_name,
                 field_name,
@@ -1981,7 +1985,7 @@ impl<'s> Graph<'s> {
         };
         let required_contexts = self.required_contexts_of_field(head, FieldStateRef::Object(field));
 
-        let field_name = self.field_names.intern(field.name);
+        let field_name = self.field_names.intern(&field.name);
         let r#move = self.moves.field(FieldMove::new(
             head_type_name,
             field_name,
@@ -2156,7 +2160,7 @@ impl<'s> CreateFrame<'s> {
 enum CreateFrameKind<'s> {
     /// `createNodesAndEdgesForObjectType`: the loop over the fields.
     Object {
-        type_state: &'s ObjectTypeState<'s>,
+        type_state: &'s ObjectTypeState,
         next_field: usize,
     },
     /// `createNodeForUnionType`: the loop over the members.
@@ -2179,7 +2183,7 @@ enum PendingEdge<'s> {
     /// A union member or interface implementation.
     Abstract,
     /// `createEdgeForObjectTypeField`, with the field's output type name.
-    ObjectField(&'s ObjectTypeFieldState<'s>, &'s str),
+    ObjectField(&'s ObjectTypeFieldState, &'s str),
     /// `createEdgeForInterfaceTypeField`, with the field's output type name.
     InterfaceField(&'s InterfaceTypeFieldState, &'s str),
 }

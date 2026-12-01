@@ -12,7 +12,7 @@ use graphql_core::GraphQLError;
 /// `InterfaceFieldNoImplementationRule(context, supergraph)`.
 /// Visitor callbacks: `ObjectType`.
 pub struct InterfaceFieldNoImplementationRule<'s> {
-    supergraph: &'s SupergraphState<'s>,
+    supergraph: &'s SupergraphState,
 }
 
 impl<'s> SupergraphRule<'s> for InterfaceFieldNoImplementationRule<'s> {

@@ -7,7 +7,6 @@
 //! supergraph state and the builder, so they are `Rc<SubgraphState>`.
 
 use graphql_core::Atom;
-use std::borrow::Cow;
 use std::rc::Rc;
 
 use crate::utils::collections::{IndexMap, IndexSet};
@@ -62,10 +61,10 @@ pub struct SupergraphSpecs {
 
 /// `SupergraphState`. `'a` is the lifetime of the subgraph states it borrows from.
 #[derive(Clone, Debug, Default)]
-pub struct SupergraphState<'a> {
+pub struct SupergraphState {
     pub subgraphs: SubgraphStates,
     pub scalar_types: IndexMap<Atom, ScalarTypeState>,
-    pub object_types: IndexMap<Atom, ObjectTypeState<'a>>,
+    pub object_types: IndexMap<Atom, ObjectTypeState>,
     pub interface_types: IndexMap<Atom, InterfaceTypeState>,
     pub union_types: IndexMap<Atom, UnionTypeState>,
     pub enum_types: IndexMap<Atom, EnumTypeState>,
@@ -77,8 +76,8 @@ pub struct SupergraphState<'a> {
 
 /// `SupergraphStateBuilder = ReturnType<typeof createSupergraphStateBuilder>`.
 #[derive(Debug)]
-pub struct SupergraphStateBuilder<'a> {
-    state: SupergraphState<'a>,
+pub struct SupergraphStateBuilder {
+    state: SupergraphState,
     directive: DirectiveBuilder,
     scalar_type: ScalarTypeBuilder,
     enum_type: EnumTypeBuilder,
@@ -92,7 +91,7 @@ pub struct SupergraphStateBuilder<'a> {
 }
 
 /// `createSupergraphStateBuilder()`.
-pub fn create_supergraph_state_builder<'a>() -> SupergraphStateBuilder<'a> {
+pub fn create_supergraph_state_builder<'a>() -> SupergraphStateBuilder {
     SupergraphStateBuilder {
         state: SupergraphState {
             subgraphs: IndexMap::default(),
@@ -132,7 +131,7 @@ pub fn create_supergraph_state_builder<'a>() -> SupergraphStateBuilder<'a> {
     }
 }
 
-impl<'a> SupergraphStateBuilder<'a> {
+impl SupergraphStateBuilder {
     /// `addSubgraph(subgraph)`. Throws `Graph with ID "X" already exists`.
     pub fn add_subgraph(&mut self, subgraph: Rc<SubgraphState>) -> JsResult<()> {
         if self.state.subgraphs.contains_key(&*subgraph.graph.id) {
@@ -158,6 +157,19 @@ impl<'a> SupergraphStateBuilder<'a> {
 
     /// `composeSupergraphState()`: runs the builders' `composeSupergraphState` over every
     /// type state (objects, then interfaces; the other builders have none).
+    /// Replaces the subgraph states with `subgraphs`, the same subgraphs without their types
+    /// ([`SubgraphState::without_types`]), so the full states can be dropped.
+    pub fn replace_subgraph_states(&mut self, subgraphs: &SubgraphStates) {
+        for (id, subgraph) in subgraphs {
+            if let Some(s) = self.subgraph_states.get_mut(id.as_str()) {
+                *s = subgraph.clone();
+            }
+            if let Some(s) = self.state.subgraphs.get_mut(id.as_str()) {
+                *s = subgraph.clone();
+            }
+        }
+    }
+
     /// Drops the spare capacity of the state's maps and lists. The state is only read once
     /// every subgraph is visited.
     pub fn shrink_to_fit(&mut self) {
@@ -237,7 +249,7 @@ impl<'a> SupergraphStateBuilder<'a> {
         Ok(())
     }
 
-    pub fn visit_subgraph_state(&mut self, subgraph_state: &'a Rc<SubgraphState>) {
+    pub fn visit_subgraph_state(&mut self, subgraph_state: &Rc<SubgraphState>) {
         self.subgraph_states
             .insert(subgraph_state.graph.id.to_string().into(), subgraph_state.clone());
         for link in &subgraph_state.links {
@@ -359,14 +371,14 @@ impl<'a> SupergraphStateBuilder<'a> {
         }
     }
 
-    pub fn get_supergraph_state(&self) -> &SupergraphState<'a> {
+    pub fn get_supergraph_state(&self) -> &SupergraphState {
         &self.state
     }
 
     /// NOTE(port): not in the TS, where `getSupergraphState()` hands out the mutable object.
     /// `validate_supergraph` uses it to apply the writes the validation rules make to the
     /// state while visiting it (see `SupergraphValidationContext::pending_state_updates`).
-    pub fn get_supergraph_state_mut(&mut self) -> &mut SupergraphState<'a> {
+    pub fn get_supergraph_state_mut(&mut self) -> &mut SupergraphState {
         &mut self.state
     }
 
@@ -671,7 +683,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                 field_state_in_graph.requires = if new_requires.trim().is_empty() {
                     None
                 } else {
-                    Some(Cow::Owned(new_requires))
+                    Some(new_requires.into())
                 };
             }
 
@@ -730,7 +742,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
 
                 let new_provides = transform_fields(&key_fields, &provides)?;
                 state.object_types[type_index].fields[field_index].by_graph[graph_index].provides =
-                    Some(Cow::Owned(new_provides));
+                    Some(new_provides.into());
             }
         }
     }

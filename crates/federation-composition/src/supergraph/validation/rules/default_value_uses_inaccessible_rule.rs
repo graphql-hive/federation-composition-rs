@@ -15,7 +15,7 @@ use graphql_core::GraphQLError;
 /// `DefaultValueUsesInaccessibleRule(context, supergraph)`.
 /// Visitor callbacks: `InputObjectTypeField`, `ObjectTypeFieldArg`.
 pub struct DefaultValueUsesInaccessibleRule<'s> {
-    supergraph: &'s SupergraphState<'s>,
+    supergraph: &'s SupergraphState,
 }
 
 impl<'s> SupergraphRule<'s> for DefaultValueUsesInaccessibleRule<'s> {

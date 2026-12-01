@@ -198,7 +198,7 @@ pub type Graph = crate::subgraph::state::SubgraphGraph;
 /// `{ graphNameToId(graphName), supergraphState }`.
 #[derive(Clone, Copy)]
 pub struct ComposeHelpers<'s> {
-    pub supergraph_state: &'s SupergraphState<'s>,
+    pub supergraph_state: &'s SupergraphState,
     /// `graphNameToIdMap` of the supergraph state builder.
     pub graph_name_to_id_map: &'s IndexMap<Atom, String>,
 }
@@ -241,19 +241,6 @@ where
     let index = match map.get_index_of(key) {
         Some(index) => index,
         None => map.insert_full(K::from(key), create()).0,
-    };
-    &mut map[index]
-}
-
-/// [`get_or_insert_with`] for a map keyed by names borrowed from the subgraph states.
-pub fn get_or_insert_borrowed<'m, 'a, V>(
-    map: &'m mut IndexMap<&'a str, V>,
-    key: &'a str,
-    create: impl FnOnce() -> V,
-) -> &'m mut V {
-    let index = match map.get_index_of(key) {
-        Some(index) => index,
-        None => map.insert_full(key, create()).0,
     };
     &mut map[index]
 }

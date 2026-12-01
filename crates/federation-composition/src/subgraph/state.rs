@@ -252,7 +252,7 @@ pub struct EnumType {
 pub struct Field {
     pub name: Atom,
     /// The printed output type (`printOutputType`), `"MISSING"` until set.
-    pub r#type: String,
+    pub r#type: Atom,
     pub is_leaf: bool,
     pub args: IndexMap<Atom, Argument>,
     pub external: bool,
@@ -321,7 +321,7 @@ impl Field {
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputField {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub inaccessible: bool,
     /// The printed default value (`print(node.defaultValue)`).
@@ -403,7 +403,7 @@ pub struct FromContext {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
     pub name: Atom,
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub inaccessible: bool,
     pub default_value: Option<String>,
@@ -632,6 +632,32 @@ pub struct SubgraphState {
 }
 
 impl SubgraphState {
+    /// The state without its types, for once the supergraph state is built: what is still read
+    /// then is the subgraph's metadata (graph, schema, links, specs, federation, directives) and
+    /// the types that set a context (`@context`), whose names `@fromContext` checks look up.
+    pub fn without_types(&self) -> SubgraphState {
+        let has_contexts = |ty: &SubgraphType| match ty {
+            SubgraphType::Object(t) => !t.contexts.is_empty(),
+            SubgraphType::Interface(t) => !t.contexts.is_empty(),
+            SubgraphType::Union(t) => !t.contexts.is_empty(),
+            _ => false,
+        };
+        SubgraphState {
+            graph: self.graph.clone(),
+            types: self
+                .types
+                .iter()
+                .filter(|(_, ty)| has_contexts(ty))
+                .map(|(name, ty)| (name.clone(), ty.clone()))
+                .collect(),
+            directives: self.directives.clone(),
+            schema: self.schema.clone(),
+            links: self.links.clone(),
+            specs: self.specs.clone(),
+            federation: self.federation.clone(),
+        }
+    }
+
     /// Drops the spare capacity of every map and list. A built state is only read.
     fn shrink_to_fit(&mut self) {
         fn args(args: &mut IndexMap<Atom, Argument>) {
@@ -643,7 +669,6 @@ impl SubgraphState {
         fn fields(fields: &mut IndexMap<Atom, Field>) {
             fields.shrink_to_fit();
             for field in fields.values_mut() {
-                field.r#type.shrink_to_fit();
                 field.ast.directives.shrink_to_fit();
                 args(&mut field.args);
             }
@@ -678,7 +703,6 @@ impl SubgraphState {
                 SubgraphType::InputObject(t) => {
                     t.fields.shrink_to_fit();
                     for field in t.fields.values_mut() {
-                        field.r#type.shrink_to_fit();
                         field.ast.directives.shrink_to_fit();
                     }
                     t.tags.shrink_to_fit();
@@ -1752,7 +1776,7 @@ impl DirectiveArgBuilder<'_> {
         Ok(())
     }
     pub fn set_type(self, directive_name: &str, arg_name: &str, arg_type: &str) -> JsResult<()> {
-        get_or_create_directive_arg(self.state, directive_name, arg_name)?.r#type = arg_type.to_string();
+        get_or_create_directive_arg(self.state, directive_name, arg_name)?.r#type = arg_type.to_string().into();
         Ok(())
     }
     pub fn set_kind(self, directive_name: &str, arg_name: &str, arg_kind: ArgumentKind) -> JsResult<()> {
@@ -2054,7 +2078,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
             return self.interface_field().set_type(type_name, field_name, field_type);
         }
 
-        self.field(type_name, field_name)?.r#type = field_type.to_string();
+        self.field(type_name, field_name)?.r#type = field_type.to_string().into();
         Ok(())
     }
     pub fn set_leaf(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -2272,7 +2296,7 @@ impl<'s> ObjectTypeFieldArgBuilder<'s> {
             return self.interface_arg().set_type(type_name, field_name, arg_name, arg_type);
         }
 
-        self.arg(type_name, field_name, arg_name)?.r#type = arg_type.to_string();
+        self.arg(type_name, field_name, arg_name)?.r#type = arg_type.to_string().into();
         Ok(())
     }
     pub fn set_kind(self, type_name: &str, field_name: &str, arg_name: &str, arg_kind: ArgumentKind) -> JsResult<()> {
@@ -2486,7 +2510,7 @@ impl<'s> InterfaceTypeFieldBuilder<'s> {
     }
 
     pub fn set_type(self, type_name: &str, field_name: &str, field_type: &str) -> JsResult<()> {
-        self.field(type_name, field_name)?.r#type = field_type.to_string();
+        self.field(type_name, field_name)?.r#type = field_type.to_string().into();
         Ok(())
     }
     pub fn set_leaf(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -2589,7 +2613,7 @@ impl<'s> InterfaceTypeFieldArgBuilder<'s> {
     }
 
     pub fn set_type(self, type_name: &str, field_name: &str, arg_name: &str, arg_type: &str) -> JsResult<()> {
-        self.arg(type_name, field_name, arg_name)?.r#type = arg_type.to_string();
+        self.arg(type_name, field_name, arg_name)?.r#type = arg_type.to_string().into();
         Ok(())
     }
     pub fn set_kind(self, type_name: &str, field_name: &str, arg_name: &str, arg_kind: ArgumentKind) -> JsResult<()> {
@@ -2756,7 +2780,7 @@ impl<'s> InputObjectTypeFieldBuilder<'s> {
     }
 
     pub fn set_type(self, type_name: &str, field_name: &str, field_type: &str) -> JsResult<()> {
-        self.field(type_name, field_name)?.r#type = field_type.to_string();
+        self.field(type_name, field_name)?.r#type = field_type.to_string().into();
         Ok(())
     }
     pub fn set_kind(self, type_name: &str, field_name: &str, field_kind: ArgumentKind) -> JsResult<()> {
@@ -3009,7 +3033,7 @@ fn get_or_create_directive<'s>(state: &'s mut SubgraphState, directive_name: &st
 fn new_argument(arg_name: &str) -> Argument {
     Argument {
         name: arg_name.into(),
-        r#type: MISSING.to_string(),
+        r#type: MISSING.to_string().into(),
         kind: ArgumentKind::Scalar,
         inaccessible: false,
         default_value: None,
@@ -3023,7 +3047,7 @@ fn new_argument(arg_name: &str) -> Argument {
 fn new_field(field_name: &str) -> Field {
     Field {
         name: field_name.into(),
-        r#type: MISSING.to_string(),
+        r#type: MISSING.to_string().into(),
         used_as_key: false,
         is_leaf: false,
         external: false,
@@ -3270,7 +3294,7 @@ fn get_or_create_input_object_field<'s>(
     Ok(get_or_insert_with(&mut input_object_type.fields, field_name, || {
         InputField {
             name: field_name.into(),
-            r#type: MISSING.to_string(),
+            r#type: MISSING.to_string().into(),
             kind: ArgumentKind::Scalar,
             inaccessible: false,
             default_value: None,

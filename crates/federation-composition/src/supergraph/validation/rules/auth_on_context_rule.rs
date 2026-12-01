@@ -13,7 +13,7 @@ use graphql_core::GraphQLError;
 /// `AuthOnContextRule(context, supergraph)`.
 /// Visitor callbacks: `ObjectTypeField`.
 pub struct AuthOnContextRule<'s> {
-    supergraph: &'s SupergraphState<'s>,
+    supergraph: &'s SupergraphState,
 }
 
 impl<'s> SupergraphRule<'s> for AuthOnContextRule<'s> {

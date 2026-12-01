@@ -25,7 +25,7 @@ use crate::utils::state::{is_list, is_non_null, strip_non_null, strip_type_modif
 /// Visitor callbacks: `InterfaceType`, `ObjectType`, `InterfaceTypeField`, `ObjectTypeField`.
 /// Fields: the locals of the TS factory (and `supergraph` if the callbacks read it).
 pub struct SatisfiabilityRule<'s> {
-    supergraph: &'s SupergraphState<'s>,
+    supergraph: &'s SupergraphState,
     /// The satisfiability supergraph graph: resolves the edges of each tracker's `superPath`.
     supergraph_graph: Rc<Graph<'s>>,
     /// The merged graph: resolves each tracker's errors.
@@ -223,7 +223,7 @@ impl<'s> SupergraphVisitor<'s> for SatisfiabilityRule<'s> {
         object_state: &'s ObjectTypeState,
         field_state: &'s ObjectTypeFieldState,
     ) -> JsResult<()> {
-        self.check(cx, &object_state.name, Some(field_state.name))
+        self.check(cx, &object_state.name, Some(&field_state.name))
     }
 }
 
@@ -242,7 +242,7 @@ struct PrintedField<'a> {
 impl<'a> PrintedField<'a> {
     fn of_object(f: &'a ObjectTypeFieldState) -> Self {
         PrintedField {
-            r#type: f.r#type,
+            r#type: &f.r#type,
             graph_count: f.by_graph.len(),
             args: f
                 .args
@@ -504,10 +504,10 @@ mod tests {
         };
         use crate::supergraph::state::SupergraphState;
 
-        fn field_in_graph(name: &str, ty: &str) -> FieldStateInGraph<'static> {
+        fn field_in_graph(name: &str, ty: &str) -> FieldStateInGraph {
             let field: &'static Field = Box::leak(Box::new(Field {
                 name: name.to_string().into(),
-                r#type: ty.to_string(),
+                r#type: ty.to_string().into(),
                 is_leaf: false,
                 args: IndexMap::default(),
                 external: false,
@@ -523,19 +523,13 @@ mod tests {
                 ast: Default::default(),
                 details: None,
             }));
-            FieldStateInGraph {
-                field,
-                provides: None,
-                requires: None,
-                used_as_key: false,
-                version: FederationVersion::V2_3,
-            }
+            FieldStateInGraph::new(field, false, FederationVersion::V2_3)
         }
 
-        fn field(name: &'static str, ty: &'static str, graphs: &[&str]) -> ObjectTypeFieldState<'static> {
+        fn field(name: &'static str, ty: &'static str, graphs: &[&str]) -> ObjectTypeFieldState {
             ObjectTypeFieldState {
-                name,
-                r#type: ty,
+                name: name.into(),
+                r#type: ty.into(),
                 inaccessible: false,
                 is_leaf: false,
                 authenticated: false,
@@ -552,24 +546,24 @@ mod tests {
             }
         }
 
-        fn type_in_graph() -> ObjectTypeStateInGraph<'static> {
+        fn type_in_graph() -> ObjectTypeStateInGraph {
             ObjectTypeStateInGraph {
                 has_definition: true,
                 extension: false,
                 extension_type: None,
                 external: false,
                 authenticated: false,
-                policies: &[],
-                scopes: &[],
-                keys: &[],
-                interfaces: Box::leak(Box::default()),
+                policies: Vec::new(),
+                scopes: Vec::new(),
+                keys: Vec::new(),
+                interfaces: IndexSet::default(),
                 inaccessible: false,
                 shareable: false,
                 version: FederationVersion::V2_3,
             }
         }
 
-        fn object(name: &str, graphs: &[&str], fields: Vec<ObjectTypeFieldState<'static>>) -> ObjectTypeState<'static> {
+        fn object(name: &str, graphs: &[&str], fields: Vec<ObjectTypeFieldState>) -> ObjectTypeState {
             ObjectTypeState {
                 name: name.to_string().into(),
                 tags: IndexSet::default(),
@@ -582,7 +576,7 @@ mod tests {
                 has_definition: true,
                 by_graph: graphs.iter().map(|g| (g.to_string(), type_in_graph())).collect(),
                 interfaces: IndexSet::default(),
-                fields: fields.into_iter().map(|f| (f.name, f)).collect(),
+                fields: fields.into_iter().map(|f| (f.name.clone(), f)).collect(),
                 is_entity: false,
                 description: None,
                 ast: Default::default(),
@@ -611,7 +605,7 @@ mod tests {
 
         /// Subgraph a: `type Query { user: User } type User { id: ID }`.
         /// Subgraph b: `type User { name: String }` (no `@key`).
-        pub fn unreachable_field() -> SupergraphState<'static> {
+        pub fn unreachable_field() -> SupergraphState {
             let mut state = SupergraphState::default();
             state.subgraphs.insert("a".into(), subgraph("a"));
             state.subgraphs.insert("b".into(), subgraph("b"));
@@ -631,7 +625,7 @@ mod tests {
         }
 
         /// Both fields of `User` are in subgraph a.
-        pub fn satisfiable() -> SupergraphState<'static> {
+        pub fn satisfiable() -> SupergraphState {
             let mut state = SupergraphState::default();
             state.subgraphs.insert("a".into(), subgraph("a"));
             state.object_types.insert(

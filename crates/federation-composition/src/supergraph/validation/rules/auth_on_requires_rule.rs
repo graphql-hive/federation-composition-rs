@@ -20,7 +20,7 @@ use graphql_core::{Field, InlineFragment, SelectionSet};
 /// transitive fields accessed via the `@requires` selection set are properly protected.
 /// Visitor callbacks: `ObjectTypeField`.
 pub struct AuthOnRequiresRule<'s> {
-    supergraph: &'s SupergraphState<'s>,
+    supergraph: &'s SupergraphState,
 }
 
 impl<'s> SupergraphRule<'s> for AuthOnRequiresRule<'s> {
@@ -80,7 +80,7 @@ pub type Coordinate = String;
 /// `ObjectTypeState | InterfaceTypeState | UnionTypeState`.
 #[derive(Clone, Copy, Debug)]
 pub enum RequiresCurrentType<'s> {
-    Object(&'s ObjectTypeState<'s>),
+    Object(&'s ObjectTypeState),
     Interface(&'s InterfaceTypeState),
     Union(&'s UnionTypeState),
 }
@@ -180,7 +180,7 @@ struct FieldDetails {
 /// unionTypes`.
 #[derive(Clone, Copy)]
 enum OutputType<'s> {
-    Object(&'s ObjectTypeState<'s>),
+    Object(&'s ObjectTypeState),
     Interface(&'s InterfaceTypeState),
     Enum(&'s EnumTypeState),
     Scalar(&'s ScalarTypeState),

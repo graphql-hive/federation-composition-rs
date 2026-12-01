@@ -200,7 +200,7 @@ pub struct GraphCombo {
 // TS: the type state each node holds; nothing reads it beyond its kind.
 #[allow(dead_code)]
 pub enum NodeTypeState<'s> {
-    Object(&'s ObjectTypeState<'s>),
+    Object(&'s ObjectTypeState),
     Interface(&'s InterfaceTypeState),
     Enum(&'s EnumTypeState),
     Scalar(&'s ScalarTypeState),

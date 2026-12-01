@@ -80,7 +80,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
 
             if field.r#type.ends_with('!') && !field_state.r#type.ends_with('!') {
                 // Replace the nullable type with a non-nullable type
-                field_state.r#type = field.r#type.clone();
+                field_state.r#type = field.r#type.to_string();
             }
 
             if field.inaccessible {
@@ -113,7 +113,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
             field_state.by_graph.insert(
                 graph.id.clone(),
                 InputObjectFieldStateInGraph {
-                    r#type: field.r#type.clone(),
+                    r#type: field.r#type.to_string(),
                     inaccessible: field.inaccessible,
                     default_value: field.default_value.clone(),
                     version: graph.version,

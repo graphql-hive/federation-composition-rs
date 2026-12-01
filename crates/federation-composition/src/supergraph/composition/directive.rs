@@ -63,7 +63,7 @@ impl<'a> TypeBuilder<'a, Directive, DirectiveState> for DirectiveBuilder {
             }
 
             if arg.r#type.ends_with('!') {
-                arg_state.r#type = arg.r#type.clone();
+                arg_state.r#type = arg.r#type.to_string();
             }
 
             for directive in &arg.ast.directives {
@@ -83,7 +83,7 @@ impl<'a> TypeBuilder<'a, Directive, DirectiveState> for DirectiveBuilder {
             arg_state.by_graph.insert(
                 graph.id.clone(),
                 ArgStateInGraph {
-                    r#type: arg.r#type.clone(),
+                    r#type: arg.r#type.to_string(),
                     kind: arg.kind,
                     default_value: arg.default_value.clone(),
                     version: graph.version,
