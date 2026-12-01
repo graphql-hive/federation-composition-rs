@@ -55,7 +55,7 @@ impl<'a> TypeBuilder<'a, ScalarType, ScalarTypeState> for ScalarTypeBuilder {
         }
 
         if ty.description.is_some() && scalar_type_state.description.is_none() {
-            scalar_type_state.description = ty.description.clone();
+            scalar_type_state.description = ty.description.clone().map(Box::new);
         }
 
         // `type.specifiedBy && !scalarTypeState.specifiedBy`: strings, so `""` is falsy.
@@ -105,7 +105,7 @@ impl<'a> TypeBuilder<'a, ScalarType, ScalarTypeState> for ScalarTypeBuilder {
                 policies: scalar_type.policies.clone(),
                 scopes: scalar_type.scopes.clone(),
                 cost,
-                description: scalar_type.description.clone(),
+                description: scalar_type.description.clone().map(|b| *b),
                 specified_by: scalar_type.specified_by.clone(),
                 join: JoinAst {
                     r#type: scalar_type
@@ -135,7 +135,7 @@ pub struct ScalarTypeState {
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
     pub by_graph: MapByGraph<ScalarTypeStateInGraph>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub specified_by: Option<String>,
     pub ast: Ast,
 }
@@ -162,6 +162,6 @@ fn get_or_create_scalar_type<'s>(
         by_graph: MapByGraph::default(),
         description: None,
         specified_by: None,
-        ast: Ast { directives: vec![] },
+        ast: Ast::default(),
     })
 }

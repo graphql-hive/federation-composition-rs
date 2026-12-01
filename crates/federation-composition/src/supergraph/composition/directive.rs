@@ -205,7 +205,7 @@ fn get_or_create_arg<'s>(
         tags: AtomSet::default(),
         default_value: None,
         by_graph: MapByGraph::default(),
-        ast: Ast { directives: vec![] },
+        ast: Ast::default(),
     })
 }
 

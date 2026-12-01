@@ -101,7 +101,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
 
         // First description wins
         if ty.description.is_some() && interface_type_state.description.is_none() {
-            interface_type_state.description = ty.description.clone();
+            interface_type_state.description = ty.description.clone().map(Box::new);
         }
 
         for directive in &ty.ast.directives {
@@ -186,7 +186,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
 
             // First description wins
             if field.description.is_some() && field_state.description.is_none() {
-                field_state.description = field.description.clone();
+                field_state.description = field.description.clone().map(Box::new);
             }
 
             for directive in &field.ast.directives {
@@ -234,7 +234,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
 
                 // First description wins
                 if arg.description.is_some() && arg_state.description.is_none() {
-                    arg_state.description = arg.description.clone();
+                    arg_state.description = arg.description.clone().map(Box::new);
                 }
 
                 // `typeof arg.defaultValue !== "undefined"`
@@ -358,7 +358,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                     },
                     default_value: arg.default_value.clone(),
                     deprecated: arg.deprecated.clone(),
-                    description: arg.description.clone(),
+                    description: arg.description.clone().map(|b| *b),
                     ast: convert_to_const(&arg.ast.directives),
                     // not passed in the TS (`undefined`)
                     inaccessible: false,
@@ -376,7 +376,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                 list_size,
                 tags: field.tags.iter().map(|s| s.to_string()).collect(),
                 deprecated: field.deprecated.clone(),
-                description: field.description.clone(),
+                description: field.description.clone().map(|b| *b),
                 ast: convert_to_const(&field.ast.directives),
                 arguments,
                 join: JoinAst {
@@ -428,7 +428,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
             policies: interface_type.policies.clone(),
             scopes: interface_type.scopes.clone(),
             contexts: interface_type.contexts.iter().map(|s| s.to_string()).collect(),
-            description: interface_type.description.clone(),
+            description: interface_type.description.clone().map(|b| *b),
             interfaces: interface_type.interfaces.iter().map(|s| s.to_string()).collect(),
             ast: convert_to_const(&interface_type.ast.directives),
             join: JoinAst {
@@ -500,7 +500,7 @@ pub struct InterfaceTypeState {
     pub scopes: Vec<Vec<String>>,
     pub contexts: AtomSet,
     pub has_definition: bool,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub by_graph: MapByGraph<InterfaceTypeInGraph>,
     pub interfaces: AtomSet,
     pub implemented_by: AtomSet,
@@ -524,7 +524,7 @@ pub struct InterfaceTypeFieldState {
     pub cost: Option<f64>,
     pub list_size: Option<ListSize>,
     pub deprecated: Option<Deprecated>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub used_as_key: bool,
     pub by_graph: MapByGraph<FieldStateInGraph>,
     pub args: IndexMap<Atom, InterfaceTypeFieldArgState>,
@@ -541,7 +541,7 @@ pub struct InterfaceTypeFieldArgState {
     pub default_value: Option<String>,
     pub from_context: Option<FromContext>,
     pub cost: Option<f64>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub deprecated: Option<Deprecated>,
     pub by_graph: MapByGraph<ArgStateInGraph>,
     pub ast: Ast,

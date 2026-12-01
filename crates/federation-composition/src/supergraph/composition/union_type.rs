@@ -50,7 +50,7 @@ impl<'a> TypeBuilder<'a, UnionType, UnionTypeState> for UnionTypeBuilder {
 
         // First description wins
         if ty.description.is_some() && union_type_state.description.is_none() {
-            union_type_state.description = ty.description.clone();
+            union_type_state.description = ty.description.clone().map(Box::new);
         }
 
         for directive in &ty.ast.directives {
@@ -82,7 +82,7 @@ impl<'a> TypeBuilder<'a, UnionType, UnionTypeState> for UnionTypeBuilder {
             members: union_type.members.iter().map(|s| s.to_string()).collect(),
             tags: union_type.tags.iter().map(|s| s.to_string()).collect(),
             inaccessible: union_type.inaccessible,
-            description: union_type.description.clone(),
+            description: union_type.description.clone().map(|b| *b),
             join: JoinAst {
                 r#type: union_type
                     .by_graph
@@ -120,7 +120,7 @@ pub struct UnionTypeState {
     pub name: Atom,
     pub tags: AtomSet,
     pub has_definition: bool,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub inaccessible: bool,
     pub contexts: AtomSet,
     pub by_graph: MapByGraph<UnionTypeInGraph>,
@@ -148,7 +148,7 @@ fn get_or_create_union_type<'s>(
         has_definition: false,
         description: None,
         by_graph: MapByGraph::default(),
-        ast: Ast { directives: vec![] },
+        ast: Ast::default(),
     })
 }
 

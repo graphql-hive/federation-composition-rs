@@ -60,7 +60,7 @@ impl<'a> TypeBuilder<'a, EnumType, EnumTypeState> for EnumTypeBuilder {
 
         // First description wins
         if ty.description.is_some() && enum_type_state.description.is_none() {
-            enum_type_state.description = ty.description.clone();
+            enum_type_state.description = ty.description.clone().map(Box::new);
         }
 
         if ty.referenced_by_input_type {
@@ -110,7 +110,7 @@ impl<'a> TypeBuilder<'a, EnumType, EnumTypeState> for EnumTypeBuilder {
 
                 // First description wins
                 if details.description.is_some() && value_state.description.is_none() {
-                    value_state.description = details.description.clone();
+                    value_state.description = details.description.clone().map(Box::new);
                 }
 
                 for directive in &details.ast.directives {
@@ -182,7 +182,7 @@ impl<'a> TypeBuilder<'a, EnumType, EnumTypeState> for EnumTypeBuilder {
                     },
                     tags: value.tags.iter().map(|s| s.to_string()).collect(),
                     inaccessible: value.inaccessible,
-                    description: value.description.clone(),
+                    description: value.description.clone().map(|b| *b),
                     deprecated: value.deprecated.clone(),
                     ast: convert_to_const(&value.ast.directives),
                 })
@@ -192,7 +192,7 @@ impl<'a> TypeBuilder<'a, EnumType, EnumTypeState> for EnumTypeBuilder {
             authenticated: enum_type.authenticated,
             policies: enum_type.policies.clone(),
             scopes: enum_type.scopes.clone(),
-            description: enum_type.description.clone(),
+            description: enum_type.description.clone().map(|b| *b),
             join: JoinAst {
                 r#type: enum_type
                     .by_graph
@@ -254,7 +254,7 @@ pub struct EnumTypeState {
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
     pub has_definition: bool,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub by_graph: MapByGraph<EnumTypeStateInGraph>,
     /// Used only by input types: intersection of values from subgraphs.
     pub referenced_by_input_type: bool,
@@ -273,7 +273,7 @@ pub struct EnumValueState {
     pub tags: AtomSet,
     pub inaccessible: bool,
     pub deprecated: Option<Deprecated>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub ast: Ast,
     pub by_graph: MapByGraph<EnumValueStateInGraph>,
 }
@@ -309,7 +309,7 @@ fn get_or_create_enum_type<'s>(state: &'s mut IndexMap<Atom, EnumTypeState>, typ
         input_type_references: IndexSet::default().into(),
         output_type_references: IndexSet::default().into(),
         by_graph: MapByGraph::default(),
-        ast: Ast { directives: vec![] },
+        ast: Ast::default(),
     })
 }
 
@@ -324,7 +324,7 @@ fn get_or_create_enum_value<'s>(
         deprecated: None,
         description: None,
         by_graph: MapByGraph::default(),
-        ast: Ast { directives: vec![] },
+        ast: Ast::default(),
     })
 }
 

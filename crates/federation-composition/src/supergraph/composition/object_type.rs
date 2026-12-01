@@ -182,7 +182,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
             });
 
         if ty.description.is_some() && object_type_state.description.is_none() {
-            object_type_state.description = ty.description.clone();
+            object_type_state.description = ty.description.clone().map(Box::new);
         }
 
         if is_definition {
@@ -320,7 +320,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
 
             // first wins BUT a graph overriding a field of an entity type (that provided the description) is an exception (it's applied at the supergraph level REF_1)
             if field.description.is_some() && field_state.description.is_none() {
-                field_state.description = field.description.clone();
+                field_state.description = field.description.clone().map(Box::new);
             }
 
             if truthy(&field.details().r#override) {
@@ -362,7 +362,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
 
                 // First description wins
                 if arg.description.is_some() && arg_state.description.is_none() {
-                    arg_state.description = arg.description.clone();
+                    arg_state.description = arg.description.clone().map(Box::new);
                 }
 
                 if arg.details().deprecated.is_some() && arg_state.deprecated.is_none() {
@@ -891,7 +891,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                     },
                     tags: arg.tags.iter().map(|s| s.to_string()).collect(),
                     default_value: arg.default_value.clone(),
-                    description: arg.description.clone(),
+                    description: arg.description.clone().map(|b| *b),
                     deprecated: arg.deprecated.clone(),
                     ast: convert_to_const(&arg.ast.directives),
                 });
@@ -899,7 +899,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
 
             let description = match corrected_descriptions.get(field.name.as_str()) {
                 Some(corrected) => corrected.clone(),
-                None => field.description.clone(),
+                None => field.description.clone().map(|b| *b),
             };
 
             fields.push(FieldAst {
@@ -988,7 +988,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                     },
                     tags: arg.tags.iter().map(|s| s.to_string()).collect(),
                     default_value: arg.default_value.clone(),
-                    description: arg.description.clone(),
+                    description: arg.description.clone().map(|b| *b),
                     deprecated: arg.deprecated.clone(),
                     ast: convert_to_const(&arg.ast.directives),
                 });
@@ -1004,7 +1004,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 cost: field_cost,
                 list_size: field_list_size,
                 tags: field.tags.iter().map(|s| s.to_string()).collect(),
-                description: field.description.clone(),
+                description: field.description.clone().map(|b| *b),
                 deprecated: field.deprecated.clone(),
                 ast: convert_to_const(&field.ast.directives),
                 join: JoinAst {
@@ -1034,7 +1034,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
             // DirectiveNode and ConstDirectiveNode are identical (except the readonly shit...)
             ast: convert_to_const(&object_type.ast.directives),
             cost,
-            description: object_type.description.clone(),
+            description: object_type.description.clone().map(|b| *b),
             fields,
             interfaces: object_type.interfaces.iter().map(|s| s.to_string()).collect(),
             tags: object_type.tags.iter().map(|s| s.to_string()).collect(),
@@ -1704,7 +1704,7 @@ pub struct ObjectTypeState {
     pub interfaces: AtomSet,
     pub fields: IndexMap<Atom, ObjectTypeFieldState>,
     pub is_entity: bool,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub ast: Ast,
 }
 
@@ -1719,7 +1719,7 @@ pub struct ObjectTypeFieldState {
     pub used_as_key: bool,
     pub by_graph: MapByGraph<FieldStateInGraph>,
     pub args: IndexMap<Atom, ObjectTypeFieldArgState>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub ast: Ast,
     /// `internal.seenNonExternal`.
     pub internal_seen_non_external: bool,
@@ -1782,7 +1782,7 @@ pub struct ObjectTypeFieldArgState {
     pub default_value: Option<String>,
     pub from_context: Option<FromContext>,
     pub by_graph: MapByGraph<ArgStateInGraph>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub deprecated: Option<Deprecated>,
     pub ast: Ast,
 }

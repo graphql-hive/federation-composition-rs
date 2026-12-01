@@ -69,8 +69,8 @@ impl OperationPath {
         let e = graph.edge(edge);
         if is_field_edge(e) {
             let head = graph.node(e.head);
-            if !head.contexts.is_zero() {
-                self.contexts_in_scope.or_assign(&head.contexts);
+            if let Some(contexts) = head.contexts() {
+                self.contexts_in_scope.or_assign(contexts);
             }
         }
         self

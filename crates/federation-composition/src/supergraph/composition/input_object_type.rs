@@ -43,7 +43,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
         }
 
         if ty.description.is_some() && input_object_type_state.description.is_none() {
-            input_object_type_state.description = ty.description.clone();
+            input_object_type_state.description = ty.description.clone().map(Box::new);
         }
 
         if ty.is_definition {
@@ -93,7 +93,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
             }
 
             if field.description.is_some() && field_state.description.is_none() {
-                field_state.description = field.description.clone();
+                field_state.description = field.description.clone().map(Box::new);
             }
 
             // First deprecation wins
@@ -159,7 +159,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
                 } else {
                     None
                 },
-                description: field.description.clone(),
+                description: field.description.clone().map(|b| *b),
                 deprecated: field.deprecated.clone(),
                 ast: convert_to_const(&field.ast.directives),
                 join: JoinAst {
@@ -185,7 +185,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
             name: input_object_type.name.clone(),
             tags: input_object_type.tags.iter().map(|s| s.to_string()).collect(),
             inaccessible: input_object_type.inaccessible,
-            description: input_object_type.description.clone(),
+            description: input_object_type.description.clone().map(|b| *b),
             is_one_of: input_object_type.is_one_of == Some(true),
             ast: convert_to_const(&input_object_type.ast.directives),
             fields,
@@ -212,7 +212,7 @@ pub struct InputObjectTypeState {
     pub tags: AtomSet,
     pub inaccessible: bool,
     pub has_definition: bool,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub is_one_of: Option<bool>,
     pub by_graph: MapByGraph<InputObjectTypeStateInGraph>,
     pub fields: IndexMap<Atom, InputObjectTypeFieldState>,
@@ -229,7 +229,7 @@ pub struct InputObjectTypeFieldState {
     pub inaccessible: bool,
     pub cost: Option<f64>,
     pub default_value: Option<String>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub deprecated: Option<Deprecated>,
     pub by_graph: MapByGraph<InputObjectFieldStateInGraph>,
     pub ast: Ast,
@@ -264,7 +264,7 @@ fn get_or_create_input_object_type<'s>(
         is_one_of: None,
         by_graph: MapByGraph::default(),
         fields: IndexMap::default(),
-        ast: Ast { directives: vec![] },
+        ast: Ast::default(),
     })
 }
 
@@ -286,7 +286,7 @@ fn get_or_create_field<'s>(
             description: None,
             deprecated: None,
             by_graph: MapByGraph::default(),
-            ast: Ast { directives: vec![] },
+            ast: Ast::default(),
         }
     })
 }

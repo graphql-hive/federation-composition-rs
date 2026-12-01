@@ -913,7 +913,7 @@ fn build_selectable_type(context: &SubgraphValidationContext<'_>, type_name: &st
             name: type_name.to_string(),
             members: union_members.iter().map(|s| s.to_string()).collect(),
             directives: match union_state {
-                Some(SubgraphType::Union(union_state)) => union_state.ast.directives.clone(),
+                Some(SubgraphType::Union(union_state)) => union_state.ast.directives.to_vec(),
                 _ => Vec::new(),
             },
         });

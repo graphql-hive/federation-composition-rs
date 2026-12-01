@@ -237,8 +237,9 @@ pub struct Node<'s> {
     /// `graph_name` interned, for the comparisons made while walking.
     pub graph_name_id: GraphNameId,
     /// Contexts (`@context(name:)`) set by this type, including the ones inherited from
-    /// implemented interfaces and from unions this type is a member of.
-    pub contexts: ContextMask,
+    /// implemented interfaces and from unions this type is a member of; `None` for none (most
+    /// types).
+    contexts: Option<Box<ContextMask>>,
     pub is_leaf: bool,
     /// `childrenIndex` of `abstract__X` and `cross-graph__X`: positions in the head's edge list.
     /// NOTE(port): the TS keys them by type name, but always the node's own one, so each is a
@@ -286,7 +287,7 @@ impl<'s> Node<'s> {
             graph_id,
             graph_name,
             graph_name_id,
-            contexts,
+            contexts: (!contexts.is_zero()).then(|| Box::new(contexts)),
             is_leaf,
             abstract_edge_indexes: EdgeIndexes::new(),
             field_edge_indexes: Vec::new(),
@@ -311,6 +312,11 @@ impl<'s> Node<'s> {
     }
 
     /// Takes the field edge positions out of the node, by field id (see `Graph::freeze`).
+    /// The contexts this type sets, see `contexts`.
+    pub fn contexts(&self) -> Option<&ContextMask> {
+        self.contexts.as_deref()
+    }
+
     pub fn take_field_edge_indexes(&mut self) -> Vec<(u32, EdgeIndexes)> {
         std::mem::take(&mut self.field_edge_indexes)
     }

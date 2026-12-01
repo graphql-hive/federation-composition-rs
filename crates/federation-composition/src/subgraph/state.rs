@@ -108,7 +108,43 @@ impl ArgumentKind {
 /// `{ directives: DirectiveNode[] }`, the `ast` property of every state object.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ast {
-    pub directives: Vec<DirectiveNode>,
+    pub directives: DirectiveList,
+}
+
+/// A list of directive nodes that is usually empty: one pointer, allocated on the first push.
+/// It reads as a `Vec<DirectiveNode>`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DirectiveList(Option<Box<Vec<DirectiveNode>>>);
+
+static NO_DIRECTIVES: Vec<DirectiveNode> = Vec::new();
+
+impl std::ops::Deref for DirectiveList {
+    type Target = Vec<DirectiveNode>;
+
+    fn deref(&self) -> &Vec<DirectiveNode> {
+        self.0.as_deref().unwrap_or(&NO_DIRECTIVES)
+    }
+}
+
+impl std::ops::DerefMut for DirectiveList {
+    fn deref_mut(&mut self) -> &mut Vec<DirectiveNode> {
+        self.0.get_or_insert_default()
+    }
+}
+
+impl From<Vec<DirectiveNode>> for DirectiveList {
+    fn from(directives: Vec<DirectiveNode>) -> Self {
+        DirectiveList((!directives.is_empty()).then(|| Box::new(directives)))
+    }
+}
+
+impl<'a> IntoIterator for &'a DirectiveList {
+    type Item = &'a DirectiveNode;
+    type IntoIter = std::slice::Iter<'a, DirectiveNode>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        (**self).iter()
+    }
 }
 
 /// `Directive` (`kind: TypeKind.DIRECTIVE`).
