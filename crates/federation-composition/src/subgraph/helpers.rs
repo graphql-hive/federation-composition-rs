@@ -651,7 +651,7 @@ mod tests {
             .iter()
             .map(|s| match s {
                 Selection::Field(f) => f.name.value.to_string(),
-                _ => String::new().into(),
+                _ => String::new(),
             })
             .collect()
     }

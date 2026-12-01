@@ -125,7 +125,7 @@ impl<'s> SupergraphVisitor<'s> for FieldArgumentsOfTheSameTypeRule {
         for (graph_name, arg) in &arg_state.by_graph {
             // `collectSubgraphType(arg.type, graphName)`
             types_per_subgraph
-                .entry(arg.r#type.clone().into())
+                .entry(arg.r#type.clone())
                 .or_default()
                 .insert(graph_name.to_string().into());
         }

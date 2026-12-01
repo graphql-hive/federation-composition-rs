@@ -16,8 +16,15 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// An immutable string whose clones share one allocation: one pointer, to the reference count,
 /// the length and the bytes.
-#[derive(Clone, Default, Hash, PartialOrd, Ord)]
+#[derive(Clone, Default, PartialOrd, Ord)]
 pub struct Atom(ArcStr);
+
+impl std::hash::Hash for Atom {
+    /// The string's hash, as `Borrow<str>` requires.
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
+    }
+}
 
 impl PartialEq for Atom {
     /// Interned atoms of equal strings are one allocation, so most equal pairs are found

@@ -287,7 +287,7 @@ fn parse_link_import_bindings(import_string: &str) -> JsResult<Vec<LinkImport>> 
             let Json5Value::String(name) = name else {
                 return Err(JsError::type_error("binding.name.startsWith is not a function"));
             };
-            let name_kind = kind_of(&&name);
+            let name_kind = kind_of(name);
 
             let as_ = match &binding {
                 Json5Value::Object(object) => object.get("as").filter(|v| v.is_truthy()),
@@ -305,7 +305,7 @@ fn parse_link_import_bindings(import_string: &str) -> JsResult<Vec<LinkImport>> 
             let Json5Value::String(as_) = as_ else {
                 return Err(JsError::type_error("binding.as.startsWith is not a function"));
             };
-            let alias_kind = kind_of(&&as_);
+            let alias_kind = kind_of(as_);
 
             if name_kind != alias_kind {
                 return Err(JsError::error(format!("{name} and {as_} must be of the same kind")));

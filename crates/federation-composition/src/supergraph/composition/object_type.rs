@@ -903,7 +903,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
             };
 
             fields.push(FieldAst {
-                name: field.name.clone().into(),
+                name: field.name.clone(),
                 r#type: field.r#type.to_string().into(),
                 inaccessible: field.inaccessible,
                 authenticated: field.authenticated,
@@ -1909,7 +1909,7 @@ pub struct ArgStateInGraph {
     pub version: FederationVersion,
 }
 
-fn get_or_create_object_type<'s, 'a>(
+fn get_or_create_object_type<'s>(
     state: &'s mut IndexMap<Atom, ObjectTypeState>,
     type_name: &str,
 ) -> &'s mut ObjectTypeState {

@@ -803,7 +803,7 @@ pub fn apply_tag_filter_on_subgraph_type_defs(
                             || sub.types_with_all_fields_inaccessible.get(r#type.as_str()) == Some(&true)
                     })
             {
-                intersection_of_types_where_all_fields_are_inaccessible.insert(r#type.clone().into());
+                intersection_of_types_where_all_fields_are_inaccessible.insert(r#type.clone());
             }
             // let's not visit this type a second time...
             for (other, (_, sub)) in filtered_subgraphs.iter_mut().enumerate() {

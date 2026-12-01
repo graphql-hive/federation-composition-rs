@@ -114,6 +114,8 @@ pub struct Ast {
 /// A list of directive nodes that is usually empty: one pointer, allocated on the first push.
 /// It reads as a `Vec<DirectiveNode>`.
 #[derive(Clone, Debug, Default, PartialEq)]
+// The box makes an empty list one pointer instead of a `Vec`'s three words.
+#[allow(clippy::box_collection)]
 pub struct DirectiveList(Option<Box<Vec<DirectiveNode>>>);
 
 static NO_DIRECTIVES: Vec<DirectiveNode> = Vec::new();
@@ -914,7 +916,7 @@ pub fn create_subgraph_state_builder(
         .filter(|def| is_enum_type(def))
         .filter_map(|def| match def {
             Definition::EnumTypeDefinition(def) => Some(def.name.value.to_string().into()),
-            Definition::EnumTypeExtension(def) => Some(def.name.value.clone().clone().into()),
+            Definition::EnumTypeExtension(def) => Some(def.name.value.clone().clone()),
             _ => None,
         })
         .collect();
@@ -2000,7 +2002,7 @@ impl<'s> ObjectTypeBuilder<'s> {
         });
 
         for field in fields_used_in_key {
-            object_type.fields_used_as_keys.insert(field.clone().into());
+            object_type.fields_used_as_keys.insert(field.clone());
         }
         Ok(())
     }
@@ -2496,7 +2498,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
         });
 
         for field in fields_used_in_key {
-            interface_type.fields_used_as_keys.insert(field.clone().into());
+            interface_type.fields_used_as_keys.insert(field.clone());
         }
         Ok(())
     }

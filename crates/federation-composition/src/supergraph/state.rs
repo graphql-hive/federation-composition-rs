@@ -91,7 +91,7 @@ pub struct SupergraphStateBuilder {
 }
 
 /// `createSupergraphStateBuilder()`.
-pub fn create_supergraph_state_builder<'a>() -> SupergraphStateBuilder {
+pub fn create_supergraph_state_builder() -> SupergraphStateBuilder {
     SupergraphStateBuilder {
         state: SupergraphState {
             subgraphs: IndexMap::default(),
