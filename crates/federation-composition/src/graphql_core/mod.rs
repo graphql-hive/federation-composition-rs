@@ -17,6 +17,7 @@ mod lexer;
 mod nesting;
 mod parser;
 mod predicates;
+pub(crate) mod print_buffer;
 mod printer;
 mod specified;
 mod r#type;
@@ -34,7 +35,7 @@ pub use parser::{
     MAX_NESTING_DEPTH,
 };
 pub use predicates::*;
-pub use printer::print;
+pub use printer::{print, print_to, print_to_writer};
 pub use r#type::definition::{
     GraphQLArgument, GraphQLEnumType, GraphQLEnumValue, GraphQLField, GraphQLInputField, GraphQLInputObjectType,
     GraphQLInterfaceType, GraphQLNamedType, GraphQLObjectType, GraphQLScalarType, GraphQLType, GraphQLUnionType,

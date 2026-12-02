@@ -3,15 +3,11 @@
 //! ported here and never replaced by `crate::graphql_core::print`.
 //!
 //! PERF: the TS builds a string per node and combines them with `join`, `wrap`, `block` and
-//! `indent` (`str.replace("\n", "\n  ")` on the whole printed block, once per nesting level).
-//! The port appends everything to one buffer instead (see [`Printer`]), with the same output:
-//! - `indent` is applied as the text is written: every `"\n"` written inside `level` blocks is
-//!   followed by `level` times two spaces, which is what the nested `replace` calls produce;
-//! - `join` drops empty parts and `wrap` drops its `start`/`end` around an empty string: the
-//!   separator or `start` is written, then removed again if the part wrote nothing;
-//! - `printArgs` measures the single-line form without the indentation the buffer added.
+//! `indent`; the port appends to one buffer instead, with the same output (see
+//! [`crate::graphql_core::print_buffer`], shared with `crate::graphql_core::print`).
 
-use crate::graphql_core::{Argument, InputValueDefinition, NodeRef, OperationType};
+use crate::graphql_core::print_buffer::{Print, PrintBuffer};
+use crate::graphql_core::{Argument, AsNodeRef, InputValueDefinition, NodeRef, OperationType};
 
 /// `printString(string)`: `JSON.stringify(string)`.
 /// NOTE(port): `JSON.stringify` escapes `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, the other C0
@@ -22,7 +18,7 @@ use crate::graphql_core::{Argument, InputValueDefinition, NodeRef, OperationType
 fn print_string(string: &str) -> String {
     let mut printer = Printer::default();
     printer.print_string(string);
-    printer.out
+    printer.buf.out
 }
 
 /// `printBlockString(string)`. The printer uses [`Printer::print_block_string`].
@@ -30,160 +26,38 @@ fn print_string(string: &str) -> String {
 fn print_block_string(string: &str) -> String {
     let mut printer = Printer::default();
     printer.print_block_string(string);
-    printer.out
+    printer.buf.out
 }
 
 /// `print(node?)`: `""` for a missing node or a kind without a printer in the `nodes` table.
 pub fn print<'a>(node: impl Into<NodeRef<'a>>) -> String {
     let mut printer = Printer::default();
     printer.print(node.into());
-    printer.out
+    printer.buf.out
 }
 
-/// The output buffer and the number of `indent` calls the text being written is inside.
 #[derive(Default)]
 struct Printer {
-    out: String,
-    level: usize,
+    buf: PrintBuffer,
 }
 
 impl Printer {
-    /// Appends `s`, indenting every line break by the current level.
-    fn push(&mut self, s: &str) {
-        if self.level == 0 || !s.contains('\n') {
-            self.out.push_str(s);
-            return;
-        }
-        for (index, line) in s.split('\n').enumerate() {
-            if index > 0 {
-                self.push_line_break();
-            }
-            self.out.push_str(line);
-        }
-    }
-
-    fn push_line_break(&mut self) {
-        self.out.push('\n');
-        for _ in 0..self.level {
-            self.out.push_str("  ");
-        }
-    }
-
-    /// One part of `join(parts, separator)`: written after `separator` unless it is the first
-    /// non-empty part, and removed with its separator when it writes nothing.
-    fn part(&mut self, any: &mut bool, separator: &str, write: impl FnOnce(&mut Self)) {
-        let mark = self.out.len();
-        if *any {
-            self.push(separator);
-        }
-        let start = self.out.len();
-        write(self);
-        if self.out.len() == start {
-            self.out.truncate(mark);
-        } else {
-            *any = true;
-        }
-    }
-
-    /// `join(nodes.map(print), separator)`: the non-empty printed nodes.
-    fn join<'a, T: 'a>(&mut self, nodes: &'a [T], separator: &str)
-    where
-        &'a T: Into<NodeRef<'a>>,
-    {
-        let mut any = false;
-        for node in nodes {
-            self.part(&mut any, separator, |p| p.print(node.into()));
-        }
-    }
-
-    /// `nodes.map(print).join(separator)`: a plain array join, empty strings included.
-    fn join_all<'a, T: 'a>(&mut self, nodes: &'a [T], separator: &str)
-    where
-        &'a T: Into<NodeRef<'a>>,
-    {
-        for (index, node) in nodes.iter().enumerate() {
-            if index > 0 {
-                self.push(separator);
-            }
-            self.print(node.into());
-        }
-    }
-
-    /// `wrap(start, maybeString, end = "")`: `""` when `maybeString` is empty.
-    fn wrap(&mut self, start: &str, write: impl FnOnce(&mut Self), end: &str) {
-        let mark = self.out.len();
-        self.push(start);
-        let content = self.out.len();
-        write(self);
-        if self.out.len() == content {
-            self.out.truncate(mark);
-        } else {
-            self.push(end);
-        }
-    }
-
-    /// `wrap("", print(node), "\n")` for a description.
-    fn description<'a, N: 'a>(&mut self, node: Option<&'a N>)
-    where
-        &'a N: Into<NodeRef<'a>>,
-    {
-        if let Some(node) = node {
-            self.wrap("", |p| p.print(node.into()), "\n");
-        }
-    }
-
-    /// `block(nodes.map(print))`: `wrap("{\n", indent(join(array, "\n")), "\n}")`, where
-    /// `indent(str)` is `wrap("  ", str.replace("\n", "\n  "))`.
-    fn block<'a, T: 'a>(&mut self, nodes: &'a [T])
-    where
-        &'a T: Into<NodeRef<'a>>,
-    {
-        let mark = self.out.len();
-        self.push("{\n");
-        self.out.push_str("  ");
-        let content = self.out.len();
-        self.level += 1;
-        self.join(nodes, "\n");
-        self.level -= 1;
-        if self.out.len() == content {
-            self.out.truncate(mark);
-        } else {
-            self.push("\n}");
-        }
-    }
-
     /// The body of `printArgs` once the nodes are printed:
     /// `argsLine = "(" + args.join(", ") + ")"`, or when it is longer than 80,
     /// `"(\n" + indent(args.join("\n")) + "\n)"`.
     /// NOTE(port): `argsLine.length` counts UTF-16 code units (descriptions can be non-ASCII).
-    fn print_printed_args<'a, T: 'a>(&mut self, nodes: &'a [T])
-    where
-        &'a T: Into<NodeRef<'a>>,
-    {
+    fn print_printed_args<T: AsNodeRef>(&mut self, nodes: &[T]) {
         if nodes.is_empty() {
             return;
         }
-        let mark = self.out.len();
+        let mark = self.len();
         self.push("(");
-        self.join_all(nodes, ", ");
+        let (first, _) = self.items(nodes, ", ", true);
         self.push(")");
-
-        let args_line = &self.out[mark..];
-        let length = if args_line.is_ascii() {
-            args_line.len()
+        if self.buf.line_length(mark) > 80 {
+            self.buf.relayout(first, mark, "(\n", "\n)", true);
         } else {
-            args_line.encode_utf16().count()
-        };
-        // The indentation this buffer added after each line break is not part of `argsLine`.
-        let added_indentation = args_line.bytes().filter(|b| *b == b'\n').count() * 2 * self.level;
-        if length - added_indentation > 80 {
-            self.out.truncate(mark);
-            self.push("(\n");
-            self.out.push_str("  ");
-            self.level += 1;
-            self.join_all(nodes, "\n");
-            self.level -= 1;
-            self.push("\n)");
+            self.buf.end_items(first);
         }
     }
 
@@ -199,29 +73,29 @@ impl Printer {
 
     /// `printString(string)`: `JSON.stringify(string)`.
     fn print_string(&mut self, string: &str) {
-        self.out.push('"');
+        self.buf.out.push('"');
         let mut rest = string;
         while let Some(index) = rest.bytes().position(|b| b < 0x20 || b == b'"' || b == b'\\') {
-            self.out.push_str(&rest[..index]);
+            self.buf.out.push_str(&rest[..index]);
             match rest.as_bytes()[index] {
-                b'"' => self.out.push_str("\\\""),
-                b'\\' => self.out.push_str("\\\\"),
-                b'\x08' => self.out.push_str("\\b"),
-                b'\x0c' => self.out.push_str("\\f"),
-                b'\n' => self.out.push_str("\\n"),
-                b'\r' => self.out.push_str("\\r"),
-                b'\t' => self.out.push_str("\\t"),
+                b'"' => self.buf.out.push_str("\\\""),
+                b'\\' => self.buf.out.push_str("\\\\"),
+                b'\x08' => self.buf.out.push_str("\\b"),
+                b'\x0c' => self.buf.out.push_str("\\f"),
+                b'\n' => self.buf.out.push_str("\\n"),
+                b'\r' => self.buf.out.push_str("\\r"),
+                b'\t' => self.buf.out.push_str("\\t"),
                 control => {
                     const HEX: &[u8; 16] = b"0123456789abcdef";
-                    self.out.push_str("\\u00");
-                    self.out.push(HEX[(control >> 4) as usize] as char);
-                    self.out.push(HEX[(control & 0xf) as usize] as char);
+                    self.buf.out.push_str("\\u00");
+                    self.buf.out.push(HEX[(control >> 4) as usize] as char);
+                    self.buf.out.push(HEX[(control & 0xf) as usize] as char);
                 }
             }
             rest = &rest[index + 1..];
         }
-        self.out.push_str(rest);
-        self.out.push('"');
+        self.buf.out.push_str(rest);
+        self.buf.out.push('"');
     }
 
     /// `printBlockString(string)`: `'"""\n' + string.replace(/"""/g, '\\"""') + '\n"""'`.
@@ -230,11 +104,17 @@ impl Printer {
         let mut rest = string;
         while let Some(index) = rest.find("\"\"\"") {
             self.push(&rest[..index]);
-            self.out.push_str("\\\"\"\"");
+            self.buf.out.push_str("\\\"\"\"");
             rest = &rest[index + 3..];
         }
         self.push(rest);
         self.push("\n\"\"\"");
+    }
+}
+
+impl Print for Printer {
+    fn buffer(&mut self) -> &mut PrintBuffer {
+        &mut self.buf
     }
 
     /// The `nodes` table: `nodes[node.kind]?.(node) ?? ""`.
@@ -388,14 +268,14 @@ impl Printer {
                 self.print((&node.ty).into());
             }
             NodeRef::ScalarTypeDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 let mut any = false;
                 self.part(&mut any, " ", |p| p.push("scalar"));
                 self.part(&mut any, " ", |p| p.print((&node.name).into()));
                 self.part(&mut any, " ", |p| p.join(&node.directives, " "));
             }
             NodeRef::ObjectTypeDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 let mut any = false;
                 self.part(&mut any, " ", |p| p.push("type"));
                 self.part(&mut any, " ", |p| p.print((&node.name).into()));
@@ -406,7 +286,7 @@ impl Printer {
                 self.part(&mut any, " ", |p| p.block(&node.fields));
             }
             NodeRef::InterfaceTypeDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 let mut any = false;
                 self.part(&mut any, " ", |p| p.push("interface"));
                 self.part(&mut any, " ", |p| p.print((&node.name).into()));
@@ -417,7 +297,7 @@ impl Printer {
                 self.part(&mut any, " ", |p| p.block(&node.fields));
             }
             NodeRef::InputObjectTypeDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 let mut any = false;
                 self.part(&mut any, " ", |p| p.push("input"));
                 self.part(&mut any, " ", |p| p.print((&node.name).into()));
@@ -425,7 +305,7 @@ impl Printer {
                 self.part(&mut any, " ", |p| p.block(&node.fields));
             }
             NodeRef::UnionTypeDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 let mut any = false;
                 self.part(&mut any, " ", |p| p.push("union"));
                 self.part(&mut any, " ", |p| p.print((&node.name).into()));
@@ -433,7 +313,7 @@ impl Printer {
                 self.part(&mut any, " ", |p| p.wrap("= ", |p| p.join(&node.types, " | "), ""));
             }
             NodeRef::EnumTypeDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 let mut any = false;
                 self.part(&mut any, " ", |p| p.push("enum"));
                 self.part(&mut any, " ", |p| p.print((&node.name).into()));
@@ -441,13 +321,13 @@ impl Printer {
                 self.part(&mut any, " ", |p| p.block(&node.values));
             }
             NodeRef::EnumValueDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 let mut any = false;
                 self.part(&mut any, " ", |p| p.print((&node.name).into()));
                 self.part(&mut any, " ", |p| p.join(&node.directives, " "));
             }
             NodeRef::FieldDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 self.print((&node.name).into());
                 self.print_input_value_args(&node.arguments);
                 self.push(": ");
@@ -455,7 +335,7 @@ impl Printer {
                 self.wrap(" ", |p| p.join(&node.directives, " "), "");
             }
             NodeRef::InputValueDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 let mut any = false;
                 self.part(&mut any, " ", |p| {
                     p.print((&node.name).into());
@@ -470,7 +350,7 @@ impl Printer {
                 self.part(&mut any, " ", |p| p.join(&node.directives, " "));
             }
             NodeRef::DirectiveDefinition(node) => {
-                self.description(node.description.as_ref());
+                self.description(&node.description);
                 self.push("directive @");
                 self.print((&node.name).into());
                 self.print_input_value_args(&node.arguments);

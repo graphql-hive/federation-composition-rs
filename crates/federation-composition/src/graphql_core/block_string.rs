@@ -85,13 +85,41 @@ pub fn is_printable_as_block_string(value: &str) -> bool {
 
 /// graphql-js `printBlockString(value, { minimize })`.
 pub fn print_block_string(value: &str, minimize: bool) -> String {
-    let escaped_value = value.replace("\"\"\"", "\\\"\"\"");
-    let lines = split_lines(&escaped_value);
-    let is_single_line = lines.len() == 1;
-    let force_leading_new_line = lines.len() > 1
-        && lines[1..]
-            .iter()
-            .all(|line| line.is_empty() || is_white_space(line.as_bytes()[0] as u32));
+    let mut out = String::new();
+    write_block_string(&mut out, value, minimize);
+    out
+}
+
+/// [`print_block_string`], appended to `out`.
+pub(crate) fn write_block_string(out: &mut String, value: &str, minimize: bool) {
+    let escaped_value = if value.contains("\"\"\"") {
+        std::borrow::Cow::Owned(value.replace("\"\"\"", "\\\"\"\""))
+    } else {
+        std::borrow::Cow::Borrowed(value)
+    };
+    // `lines = escapedValue.split(/\r\n|[\n\r]/g)`: what is read of them, without collecting them.
+    let bytes = escaped_value.as_bytes();
+    let mut line_count = 1;
+    let mut later_lines_indented = true;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\r' => i += if bytes.get(i + 1) == Some(&b'\n') { 2 } else { 1 },
+            b'\n' => i += 1,
+            _ => {
+                i += 1;
+                continue;
+            }
+        }
+        line_count += 1;
+        // The line starting at `i` is empty, or starts with white space.
+        later_lines_indented &= match bytes.get(i) {
+            None | Some(b'\r' | b'\n') => true,
+            Some(&b) => is_white_space(b as u32),
+        };
+    }
+    let is_single_line = line_count == 1;
+    let force_leading_new_line = line_count > 1 && later_lines_indented;
     let has_trailing_triple_quotes = escaped_value.ends_with("\\\"\"\"");
     let has_trailing_quote = value.ends_with('"') && !has_trailing_triple_quotes;
     let has_trailing_slash = value.ends_with('\\');
@@ -102,39 +130,15 @@ pub fn print_block_string(value: &str, minimize: bool) -> String {
             || force_trailing_newline
             || force_leading_new_line
             || has_trailing_triple_quotes);
-    let mut result = String::with_capacity(escaped_value.len() + 8);
     let skip_leading_new_line = is_single_line && value.as_bytes().first().is_some_and(|&b| is_white_space(b as u32));
+    out.reserve(escaped_value.len() + 8);
+    out.push_str("\"\"\"");
     if (print_as_multiple_lines && !skip_leading_new_line) || force_leading_new_line {
-        result.push('\n');
+        out.push('\n');
     }
-    result.push_str(&escaped_value);
+    out.push_str(&escaped_value);
     if print_as_multiple_lines || force_trailing_newline {
-        result.push('\n');
+        out.push('\n');
     }
-    format!("\"\"\"{result}\"\"\"")
-}
-
-/// `str.split(/\r\n|[\n\r]/g)`.
-fn split_lines(s: &str) -> Vec<&str> {
-    let bytes = s.as_bytes();
-    let mut lines = Vec::new();
-    let mut start = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\r' => {
-                lines.push(&s[start..i]);
-                i += if bytes.get(i + 1) == Some(&b'\n') { 2 } else { 1 };
-                start = i;
-            }
-            b'\n' => {
-                lines.push(&s[start..i]);
-                i += 1;
-                start = i;
-            }
-            _ => i += 1,
-        }
-    }
-    lines.push(&s[start..]);
-    lines
+    out.push_str("\"\"\"");
 }
