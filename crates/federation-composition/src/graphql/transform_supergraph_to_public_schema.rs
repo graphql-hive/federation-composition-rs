@@ -1,5 +1,6 @@
 //! Port of `src/graphql/transform-supergraph-to-public-schema.ts`.
 
+use graphql_core::Atom;
 use std::sync::LazyLock;
 
 use crate::utils::collections::IndexSet;
@@ -15,10 +16,10 @@ use crate::utils::js::JsResult;
 use crate::utils::link::extract_link_implementations;
 
 /// `specifiedDirectives` names without `oneOf` (older graphql versions do not support it).
-static SPECIFIED_DIRECTIVES: LazyLock<IndexSet<String>> = LazyLock::new(|| {
+static SPECIFIED_DIRECTIVES: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
     graphql_core::specified_directives()
         .iter()
-        .map(|d| d.name.value.clone())
+        .map(|d| d.name.value.to_string().into())
         .filter(|d| d != "oneOf")
         .collect()
 });
@@ -33,7 +34,7 @@ fn schema_definition_directives(document_node: &Document) -> Option<&[Directive]
 
 /// `getAdditionalDirectivesToStrip(documentNode)`: the `as:` names of `@link`s on the schema
 /// definition; `None` when the schema definition has no directives.
-fn get_additional_directives_to_strip(document_node: &Document) -> Option<IndexSet<String>> {
+fn get_additional_directives_to_strip(document_node: &Document) -> Option<IndexSet<Atom>> {
     let directives = schema_definition_directives(document_node).filter(|d| !d.is_empty())?;
 
     let mut additional_directives_to_strip = IndexSet::default();
@@ -44,7 +45,7 @@ fn get_additional_directives_to_strip(document_node: &Document) -> Option<IndexS
         let as_arg = directive.arguments.iter().find(|arg| arg.name.value == "as");
 
         if let Some(Value::String(value)) = as_arg.map(|a| &a.value) {
-            additional_directives_to_strip.insert(value.value.clone());
+            additional_directives_to_strip.insert(value.value.clone().into());
         }
     }
 
@@ -79,16 +80,16 @@ fn get_inaccessible_directive_name(document_node: &Document) -> String {
 
 /// The visitor of the first `visit`: the TS closures and the sets they share.
 struct PublicSchemaVisitor {
-    additional_federation_directives: Option<IndexSet<String>>,
+    additional_federation_directives: Option<IndexSet<Atom>>,
     inaccessible_directive_name: String,
     spec_prefixes: Vec<String>,
-    supergraph_directives: IndexSet<String>,
-    supergraph_enums: IndexSet<String>,
-    supergraph_input_objects: IndexSet<String>,
-    supergraph_scalars: IndexSet<String>,
-    definitions_to_remove: IndexSet<String>,
-    directives_to_remove: IndexSet<String>,
-    inaccessible_interface_types: IndexSet<String>,
+    supergraph_directives: IndexSet<Atom>,
+    supergraph_enums: IndexSet<Atom>,
+    supergraph_input_objects: IndexSet<Atom>,
+    supergraph_scalars: IndexSet<Atom>,
+    definitions_to_remove: IndexSet<Atom>,
+    directives_to_remove: IndexSet<Atom>,
+    inaccessible_interface_types: IndexSet<Atom>,
 }
 
 impl PublicSchemaVisitor {
@@ -123,7 +124,7 @@ impl PublicSchemaVisitor {
     fn remove_inaccessible_node(&mut self, kind: Kind, name: &str, directives: &[Directive]) -> bool {
         if self.has_inaccessible_directive(directives) || self.belongs_to_linked_spec(name) {
             if kind == Kind::InterfaceTypeDefinition {
-                self.inaccessible_interface_types.insert(name.to_string());
+                self.inaccessible_interface_types.insert(name.to_string().into());
             }
             return true;
         }
@@ -200,7 +201,7 @@ impl EditVisitor for PublicSchemaVisitor {
 
 /// The visitor of the second `visit` (`removeInaccessibleInterfaces`).
 struct InaccessibleInterfacesVisitor<'s> {
-    inaccessible_interface_types: &'s IndexSet<String>,
+    inaccessible_interface_types: &'s IndexSet<Atom>,
 }
 
 impl InaccessibleInterfacesVisitor<'_> {
@@ -208,7 +209,7 @@ impl InaccessibleInterfacesVisitor<'_> {
     fn new_interfaces(&self, interfaces: &[NamedType]) -> Option<Vec<NamedType>> {
         let new_interfaces: Vec<NamedType> = interfaces
             .iter()
-            .filter(|value| !self.inaccessible_interface_types.contains(&value.name.value))
+            .filter(|value| !self.inaccessible_interface_types.contains(value.name.value.as_str()))
             .cloned()
             .collect();
 
@@ -278,16 +279,16 @@ pub fn transform_supergraph_to_public_schema(document_node: &Document) -> JsResu
     for node in get_supergraph_spec_nodes() {
         match node.kind {
             Kind::EnumTypeDefinition => {
-                supergraph_enums.insert(node.name.clone());
+                supergraph_enums.insert(node.name.clone().into());
             }
             Kind::InputObjectTypeDefinition => {
-                supergraph_input_objects.insert(node.name.clone());
+                supergraph_input_objects.insert(node.name.clone().into());
             }
             Kind::ScalarTypeDefinition => {
-                supergraph_scalars.insert(node.name.clone());
+                supergraph_scalars.insert(node.name.clone().into());
             }
             Kind::DirectiveDefinition => {
-                supergraph_directives.insert(node.name.clone());
+                supergraph_directives.insert(node.name.clone().into());
             }
             _ => {}
         }
@@ -302,11 +303,13 @@ pub fn transform_supergraph_to_public_schema(document_node: &Document) -> JsResu
         })
         .collect();
     // `name.replace("@", "")`: the first `@` anywhere.
-    let definitions_to_remove: IndexSet<String> =
-        imported_pieces.iter().map(|name| name.replacen('@', "", 1)).collect();
-    let directives_to_remove: IndexSet<String> = imported_pieces
+    let definitions_to_remove: IndexSet<Atom> = imported_pieces
         .iter()
-        .filter_map(|name| name.strip_prefix('@').map(str::to_string))
+        .map(|name| Atom::from(name.replacen('@', "", 1)))
+        .collect();
+    let directives_to_remove: IndexSet<Atom> = imported_pieces
+        .iter()
+        .filter_map(|name| name.strip_prefix('@').map(Atom::from))
         .collect();
 
     let mut visitor = PublicSchemaVisitor {

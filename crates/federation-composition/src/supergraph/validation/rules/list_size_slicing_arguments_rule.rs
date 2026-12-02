@@ -49,7 +49,7 @@ impl<'s> SupergraphVisitor<'s> for ListSizeSlicingArgumentsRule<'s> {
         let result = ensure_slicing_arguments_exist(
             &object_state.name,
             &field_state.name,
-            field_state.list_size.as_ref(),
+            field_state.details().list_size.as_ref(),
             |arg_name| field_state.args.get(arg_name).map(|a| a.by_graph.len()),
             field_state.by_graph.len(),
         )?;
@@ -58,8 +58,8 @@ impl<'s> SupergraphVisitor<'s> for ListSizeSlicingArgumentsRule<'s> {
             SlicingArgumentsCheck::Error(error) => cx.report_error(error),
             SlicingArgumentsCheck::Replace(slicing_arguments) => {
                 cx.defer_state_update(SupergraphStateUpdate::ObjectFieldSlicingArguments {
-                    type_name: object_state.name.clone(),
-                    field_name: field_state.name.clone(),
+                    type_name: object_state.name.to_string(),
+                    field_name: field_state.name.to_string(),
                     slicing_arguments,
                 })
             }
@@ -90,8 +90,8 @@ impl<'s> SupergraphVisitor<'s> for ListSizeSlicingArgumentsRule<'s> {
             }
             SlicingArgumentsCheck::Replace(slicing_arguments) => {
                 cx.defer_state_update(SupergraphStateUpdate::InterfaceFieldSlicingArguments {
-                    type_name: interface_state.name.clone(),
-                    field_name: field_state.name.clone(),
+                    type_name: interface_state.name.to_string(),
+                    field_name: field_state.name.to_string(),
                     slicing_arguments,
                 })
             }
@@ -107,11 +107,11 @@ impl<'s> SupergraphVisitor<'s> for ListSizeSlicingArgumentsRule<'s> {
                 continue;
             };
 
-            let Some(implementor_field) = implementor_type.fields.get(&field_state.name) else {
+            let Some(implementor_field) = implementor_type.fields.get(field_state.name.as_str()) else {
                 continue;
             };
 
-            let Some(implementor_list_size) = implementor_field.list_size.as_ref() else {
+            let Some(implementor_list_size) = implementor_field.details().list_size.as_ref() else {
                 continue;
             };
 
@@ -124,8 +124,8 @@ impl<'s> SupergraphVisitor<'s> for ListSizeSlicingArgumentsRule<'s> {
             // No idea why though, I would print it only when they are different or something.
             // It's `true` by default anyway, so it doesn't really matter.
             cx.defer_state_update(SupergraphStateUpdate::InterfaceFieldPrintRequireOneSlicingArgument {
-                type_name: interface_state.name.clone(),
-                field_name: field_state.name.clone(),
+                type_name: interface_state.name.to_string(),
+                field_name: field_state.name.to_string(),
             });
         }
 

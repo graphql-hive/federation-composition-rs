@@ -5,6 +5,7 @@ use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::JsResult;
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 /// `EnumValuesRule(context, supergraph)`.
@@ -22,7 +23,7 @@ impl<'s> SupergraphRule<'s> for EnumValuesRule {
 impl<'s> SupergraphVisitor<'s> for EnumValuesRule {
     fn enum_type(&mut self, cx: &mut SupergraphValidationContext, enum_type_state: &'s EnumTypeState) -> JsResult<()> {
         if enum_type_state.referenced_by_input_type && enum_type_state.referenced_by_output_type {
-            let mut missing_values: Vec<&String> = Vec::new();
+            let mut missing_values: Vec<&str> = Vec::new();
             let total = enum_type_state.by_graph.len();
 
             for (value_name, value_state) in &enum_type_state.values {
@@ -46,14 +47,14 @@ impl<'s> SupergraphVisitor<'s> for EnumValuesRule {
                 enum_type_state
                     .input_type_references
                     .first()
-                    .map_or("undefined", String::as_str)
+                    .map_or("undefined", Atom::as_str)
             );
             let example_output_type = format!(
                 "(for example, as type of \"{}\")",
                 enum_type_state
                     .output_type_references
                     .first()
-                    .map_or("undefined", String::as_str)
+                    .map_or("undefined", Atom::as_str)
             );
 
             for missing_value in missing_values {
@@ -64,7 +65,7 @@ impl<'s> SupergraphVisitor<'s> for EnumValuesRule {
                     enum_type_state
                         .by_graph
                         .keys()
-                        .filter(|key| !value_state.by_graph.contains_key(*key)),
+                        .filter(|key| !value_state.by_graph.contains_key(key)),
                 )?;
 
                 let msg = [
@@ -92,7 +93,7 @@ impl<'s> SupergraphVisitor<'s> for EnumValuesRule {
                 cx.report_error(GraphQLError::with_code(msg, "ENUM_VALUE_MISMATCH"));
             }
         } else if enum_type_state.referenced_by_input_type {
-            let mut values_in_common: Vec<&String> = Vec::new();
+            let mut values_in_common: Vec<&str> = Vec::new();
             let total = enum_type_state.by_graph.len();
 
             for (value_name, value_state) in &enum_type_state.values {

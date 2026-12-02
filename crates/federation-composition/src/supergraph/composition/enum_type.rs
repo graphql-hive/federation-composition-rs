@@ -1,6 +1,8 @@
 //! Port of `src/supergraph/composition/enum-type.ts`.
 
+use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::{IndexMap, IndexSet};
+use graphql_core::Atom;
 use graphql_core::Definition;
 
 use super::ast::{create_enum_type_node, CostAst, EnumTypeAst, EnumValueAst, JoinAst, JoinEnumValueAst, JoinTypeAst};
@@ -21,18 +23,18 @@ pub fn enum_type_builder() -> EnumTypeBuilder {
     EnumTypeBuilder
 }
 
-impl TypeBuilder<EnumType, EnumTypeState> for EnumTypeBuilder {
+impl<'a> TypeBuilder<'a, EnumType, EnumTypeState> for EnumTypeBuilder {
     fn visit_subgraph_state(
         &mut self,
-        graph: &Graph,
-        state: &mut IndexMap<String, EnumTypeState>,
-        type_name: &str,
-        ty: &EnumType,
+        graph: &'a Graph,
+        state: &mut IndexMap<Atom, EnumTypeState>,
+        type_name: &'a str,
+        ty: &'a EnumType,
     ) {
         let enum_type_state = get_or_create_enum_type(state, type_name);
 
         for tag in &ty.tags {
-            enum_type_state.tags.insert(tag.clone());
+            enum_type_state.tags.insert(tag.to_string().into());
         }
 
         if ty.inaccessible {
@@ -58,14 +60,14 @@ impl TypeBuilder<EnumType, EnumTypeState> for EnumTypeBuilder {
 
         // First description wins
         if ty.description.is_some() && enum_type_state.description.is_none() {
-            enum_type_state.description = ty.description.clone();
+            enum_type_state.description = ty.description.clone().map(Box::new);
         }
 
         if ty.referenced_by_input_type {
             enum_type_state.referenced_by_input_type = true;
 
             for r in &ty.input_type_references {
-                enum_type_state.input_type_references.insert(r.clone());
+                enum_type_state.input_type_references.insert(r.to_string().into());
             }
         }
 
@@ -73,7 +75,7 @@ impl TypeBuilder<EnumType, EnumTypeState> for EnumTypeBuilder {
             enum_type_state.referenced_by_output_type = true;
 
             for r in &ty.output_type_references {
-                enum_type_state.output_type_references.insert(r.clone());
+                enum_type_state.output_type_references.insert(r.to_string().into());
             }
         }
 
@@ -89,29 +91,31 @@ impl TypeBuilder<EnumType, EnumTypeState> for EnumTypeBuilder {
             },
         );
 
-        for value in ty.values.values() {
-            let value_state = get_or_create_enum_value(enum_type_state, &value.name);
-
-            for tag in &value.tags {
-                value_state.tags.insert(tag.clone());
-            }
+        for (value_name, value) in &ty.values {
+            let value_state = get_or_create_enum_value(enum_type_state, value_name);
 
             if value.inaccessible {
                 value_state.inaccessible = true;
             }
 
-            // First deprecation wins
-            if value.deprecated.is_some() && value_state.deprecated.is_none() {
-                value_state.deprecated = value.deprecated.clone();
-            }
+            if let Some(details) = value.details() {
+                for tag in &details.tags {
+                    value_state.tags.insert(tag.to_string().into());
+                }
 
-            // First description wins
-            if value.description.is_some() && value_state.description.is_none() {
-                value_state.description = value.description.clone();
-            }
+                // First deprecation wins
+                if details.deprecated.is_some() && value_state.deprecated.is_none() {
+                    value_state.deprecated = details.deprecated.clone();
+                }
 
-            for directive in &value.ast.directives {
-                value_state.ast.directives.push(directive.clone());
+                // First description wins
+                if details.description.is_some() && value_state.description.is_none() {
+                    value_state.description = details.description.clone().map(Box::new);
+                }
+
+                for directive in &details.ast.directives {
+                    value_state.ast.directives.push(directive.clone());
+                }
             }
 
             value_state.by_graph.insert(
@@ -134,7 +138,7 @@ impl TypeBuilder<EnumType, EnumTypeState> for EnumTypeBuilder {
         let merge_method =
             decide_on_enum_merge_strategy(enum_type.referenced_by_input_type, enum_type.referenced_by_output_type);
 
-        let values: Vec<(&String, &EnumValueState)> = if merge_method == EnumMergeStrategy::Intersection {
+        let values: Vec<(&Atom, &EnumValueState)> = if merge_method == EnumMergeStrategy::Intersection {
             intersection_of_enum_values(enum_type)
         } else {
             enum_type.values.iter().collect()
@@ -176,19 +180,19 @@ impl TypeBuilder<EnumType, EnumTypeState> for EnumTypeBuilder {
                             .collect(),
                         ..Default::default()
                     },
-                    tags: value.tags.iter().cloned().collect(),
+                    tags: value.tags.iter().map(|s| s.to_string()).collect(),
                     inaccessible: value.inaccessible,
-                    description: value.description.clone(),
+                    description: value.description.clone().map(|b| *b),
                     deprecated: value.deprecated.clone(),
                     ast: convert_to_const(&value.ast.directives),
                 })
                 .collect(),
-            tags: enum_type.tags.iter().cloned().collect(),
+            tags: enum_type.tags.iter().map(|s| s.to_string()).collect(),
             inaccessible: enum_type.inaccessible,
             authenticated: enum_type.authenticated,
             policies: enum_type.policies.clone(),
             scopes: enum_type.scopes.clone(),
-            description: enum_type.description.clone(),
+            description: enum_type.description.clone().map(|b| *b),
             join: JoinAst {
                 r#type: enum_type
                     .by_graph
@@ -230,7 +234,7 @@ fn decide_on_enum_merge_strategy(referenced_by_input_type: bool, referenced_by_o
 }
 
 /// `intersectionOfEnumValues(enumType)`: the values defined in every graph of the enum.
-fn intersection_of_enum_values(enum_type: &EnumTypeState) -> Vec<(&String, &EnumValueState)> {
+fn intersection_of_enum_values(enum_type: &EnumTypeState) -> Vec<(&Atom, &EnumValueState)> {
     let number_of_graphs = enum_type.by_graph.len();
     enum_type
         .values
@@ -242,34 +246,34 @@ fn intersection_of_enum_values(enum_type: &EnumTypeState) -> Vec<(&String, &Enum
 /// `EnumTypeState` (`kind: "enum"`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnumTypeState {
-    pub name: String,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
     pub has_definition: bool,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub by_graph: MapByGraph<EnumTypeStateInGraph>,
     /// Used only by input types: intersection of values from subgraphs.
     pub referenced_by_input_type: bool,
     /// Used only by output types: union of values from subgraphs.
     pub referenced_by_output_type: bool,
-    pub input_type_references: IndexSet<String>,
-    pub output_type_references: IndexSet<String>,
-    pub values: IndexMap<String, EnumValueState>,
+    pub input_type_references: AtomSet,
+    pub output_type_references: AtomSet,
+    pub values: IndexMap<Atom, EnumValueState>,
     pub ast: Ast,
 }
 
 /// `EnumValueState`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnumValueState {
-    pub name: String,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub deprecated: Option<Deprecated>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub ast: Ast,
     pub by_graph: MapByGraph<EnumValueStateInGraph>,
 }
@@ -288,14 +292,11 @@ pub struct EnumValueStateInGraph {
     pub version: FederationVersion,
 }
 
-fn get_or_create_enum_type<'s>(
-    state: &'s mut IndexMap<String, EnumTypeState>,
-    type_name: &str,
-) -> &'s mut EnumTypeState {
+fn get_or_create_enum_type<'s>(state: &'s mut IndexMap<Atom, EnumTypeState>, type_name: &str) -> &'s mut EnumTypeState {
     get_or_insert_with(state, type_name, || EnumTypeState {
-        name: type_name.to_string(),
+        name: type_name.to_string().into(),
         values: IndexMap::default(),
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         has_definition: false,
         inaccessible: false,
         authenticated: false,
@@ -305,10 +306,10 @@ fn get_or_create_enum_type<'s>(
         description: None,
         referenced_by_input_type: false,
         referenced_by_output_type: false,
-        input_type_references: IndexSet::default(),
-        output_type_references: IndexSet::default(),
-        by_graph: IndexMap::default(),
-        ast: Ast { directives: vec![] },
+        input_type_references: IndexSet::default().into(),
+        output_type_references: IndexSet::default().into(),
+        by_graph: MapByGraph::default(),
+        ast: Ast::default(),
     })
 }
 
@@ -317,13 +318,13 @@ fn get_or_create_enum_value<'s>(
     enum_value_name: &str,
 ) -> &'s mut EnumValueState {
     get_or_insert_with(&mut enum_type_state.values, enum_value_name, || EnumValueState {
-        name: enum_value_name.to_string(),
-        tags: IndexSet::default(),
+        name: enum_value_name.to_string().into(),
+        tags: AtomSet::default(),
         inaccessible: false,
         deprecated: None,
         description: None,
-        by_graph: IndexMap::default(),
-        ast: Ast { directives: vec![] },
+        by_graph: MapByGraph::default(),
+        ast: Ast::default(),
     })
 }
 
@@ -335,7 +336,7 @@ mod tests {
     fn value(name: &str, graphs: &[&str]) -> EnumValueState {
         EnumValueState {
             name: name.into(),
-            tags: IndexSet::default(),
+            tags: IndexSet::default().into(),
             inaccessible: false,
             deprecated: None,
             description: None,

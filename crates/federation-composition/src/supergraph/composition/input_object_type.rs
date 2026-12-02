@@ -1,6 +1,8 @@
 //! Port of `src/supergraph/composition/input-object-type.ts`.
 
-use crate::utils::collections::{IndexMap, IndexSet};
+use crate::supergraph::composition::common::AtomSet;
+use crate::utils::collections::IndexMap;
+use graphql_core::Atom;
 use graphql_core::Definition;
 
 use super::ast::{
@@ -22,18 +24,18 @@ pub fn input_object_type_builder() -> InputObjectTypeBuilder {
     InputObjectTypeBuilder
 }
 
-impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuilder {
+impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectTypeBuilder {
     fn visit_subgraph_state(
         &mut self,
-        graph: &Graph,
-        state: &mut IndexMap<String, InputObjectTypeState>,
-        type_name: &str,
-        ty: &InputObjectType,
+        graph: &'a Graph,
+        state: &mut IndexMap<Atom, InputObjectTypeState>,
+        type_name: &'a str,
+        ty: &'a InputObjectType,
     ) {
         let input_object_type_state = get_or_create_input_object_type(state, type_name);
 
         for tag in &ty.tags {
-            input_object_type_state.tags.insert(tag.clone());
+            input_object_type_state.tags.insert(tag.to_string().into());
         }
 
         if ty.inaccessible {
@@ -41,7 +43,7 @@ impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuild
         }
 
         if ty.description.is_some() && input_object_type_state.description.is_none() {
-            input_object_type_state.description = ty.description.clone();
+            input_object_type_state.description = ty.description.clone().map(Box::new);
         }
 
         if ty.is_definition {
@@ -73,30 +75,30 @@ impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuild
         for field in ty.fields.values() {
             let field_state = get_or_create_field(input_object_type_state, &field.name, &field.r#type, field.kind);
 
-            for tag in &field.tags {
-                field_state.tags.insert(tag.clone());
+            for tag in &field.details().tags {
+                field_state.tags.insert(tag.to_string().into());
             }
 
             if field.r#type.ends_with('!') && !field_state.r#type.ends_with('!') {
                 // Replace the nullable type with a non-nullable type
-                field_state.r#type = field.r#type.clone();
+                field_state.r#type = field.r#type.to_string().into();
             }
 
             if field.inaccessible {
                 field_state.inaccessible = true;
             }
 
-            if let Some(cost) = field.cost {
+            if let Some(cost) = field.details().cost {
                 field_state.cost = Some(math_max(cost, field_state.cost));
             }
 
             if field.description.is_some() && field_state.description.is_none() {
-                field_state.description = field.description.clone();
+                field_state.description = field.description.clone().map(Box::new);
             }
 
             // First deprecation wins
-            if field.deprecated.is_some() && field_state.deprecated.is_none() {
-                field_state.deprecated = field.deprecated.clone();
+            if field.details().deprecated.is_some() && field_state.deprecated.is_none() {
+                field_state.deprecated = field.details().deprecated.clone();
             }
 
             if field.default_value.is_some() {
@@ -112,7 +114,7 @@ impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuild
             field_state.by_graph.insert(
                 graph.id.clone(),
                 InputObjectFieldStateInGraph {
-                    r#type: field.r#type.clone(),
+                    r#type: field.r#type.to_string().into(),
                     inaccessible: field.inaccessible,
                     default_value: field.default_value.clone(),
                     version: graph.version,
@@ -140,7 +142,7 @@ impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuild
             fields.push(InputFieldAst {
                 name: field.name.clone(),
                 r#type: field.r#type.clone(),
-                tags: field.tags.iter().cloned().collect(),
+                tags: field.tags.iter().map(|s| s.to_string()).collect(),
                 inaccessible: field.inaccessible,
                 cost: match field.cost {
                     Some(cost) => Some(CostAst {
@@ -157,7 +159,7 @@ impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuild
                 } else {
                     None
                 },
-                description: field.description.clone(),
+                description: field.description.clone().map(|b| *b),
                 deprecated: field.deprecated.clone(),
                 ast: convert_to_const(&field.ast.directives),
                 join: JoinAst {
@@ -166,8 +168,8 @@ impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuild
                             .by_graph
                             .iter()
                             .map(|(graph, field_by_graph)| JoinFieldAst {
-                                graph: Some(graph.clone()),
-                                r#type: Some(field_by_graph.r#type.clone()),
+                                graph: Some(graph.to_string()),
+                                r#type: Some(field_by_graph.r#type.to_string()),
                                 ..Default::default()
                             })
                             .collect()
@@ -181,9 +183,9 @@ impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuild
 
         create_input_object_type_node(InputObjectTypeAst {
             name: input_object_type.name.clone(),
-            tags: input_object_type.tags.iter().cloned().collect(),
+            tags: input_object_type.tags.iter().map(|s| s.to_string()).collect(),
             inaccessible: input_object_type.inaccessible,
-            description: input_object_type.description.clone(),
+            description: input_object_type.description.clone().map(|b| *b),
             is_one_of: input_object_type.is_one_of == Some(true),
             ast: convert_to_const(&input_object_type.ast.directives),
             fields,
@@ -192,7 +194,7 @@ impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuild
                     .by_graph
                     .keys()
                     .map(|graph| JoinTypeAst {
-                        graph: graph.clone(),
+                        graph: graph.to_string(),
                         ..Default::default()
                     })
                     .collect(),
@@ -206,28 +208,28 @@ impl TypeBuilder<InputObjectType, InputObjectTypeState> for InputObjectTypeBuild
 /// `InputObjectTypeState` (`kind: "input"`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectTypeState {
-    pub name: String,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub has_definition: bool,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub is_one_of: Option<bool>,
     pub by_graph: MapByGraph<InputObjectTypeStateInGraph>,
-    pub fields: IndexMap<String, InputObjectTypeFieldState>,
+    pub fields: IndexMap<Atom, InputObjectTypeFieldState>,
     pub ast: Ast,
 }
 
 /// `InputObjectTypeFieldState`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectTypeFieldState {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
-    pub tags: IndexSet<String>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub cost: Option<f64>,
     pub default_value: Option<String>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub deprecated: Option<Deprecated>,
     pub by_graph: MapByGraph<InputObjectFieldStateInGraph>,
     pub ast: Ast,
@@ -243,26 +245,26 @@ pub struct InputObjectTypeStateInGraph {
 /// `InputObjectFieldStateInGraph`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectFieldStateInGraph {
-    pub r#type: String,
+    pub r#type: Atom,
     pub inaccessible: bool,
     pub default_value: Option<String>,
     pub version: FederationVersion,
 }
 
 fn get_or_create_input_object_type<'s>(
-    state: &'s mut IndexMap<String, InputObjectTypeState>,
+    state: &'s mut IndexMap<Atom, InputObjectTypeState>,
     type_name: &str,
 ) -> &'s mut InputObjectTypeState {
     get_or_insert_with(state, type_name, || InputObjectTypeState {
-        name: type_name.to_string(),
-        tags: IndexSet::default(),
+        name: type_name.to_string().into(),
+        tags: AtomSet::default(),
         has_definition: false,
         inaccessible: false,
         description: None,
         is_one_of: None,
-        by_graph: IndexMap::default(),
+        by_graph: MapByGraph::default(),
         fields: IndexMap::default(),
-        ast: Ast { directives: vec![] },
+        ast: Ast::default(),
     })
 }
 
@@ -274,17 +276,17 @@ fn get_or_create_field<'s>(
 ) -> &'s mut InputObjectTypeFieldState {
     get_or_insert_with(&mut object_type_state.fields, field_name, || {
         InputObjectTypeFieldState {
-            name: field_name.to_string(),
-            r#type: field_type.to_string(),
+            name: field_name.to_string().into(),
+            r#type: field_type.to_string().into(),
             kind: field_kind,
-            tags: IndexSet::default(),
+            tags: AtomSet::default(),
             inaccessible: false,
             cost: None,
             default_value: None,
             description: None,
             deprecated: None,
-            by_graph: IndexMap::default(),
-            ast: Ast { directives: vec![] },
+            by_graph: MapByGraph::default(),
+            ast: Ast::default(),
         }
     })
 }
@@ -298,7 +300,7 @@ mod tests {
     fn graph(id: &str) -> Graph {
         Graph {
             id: id.into(),
-            name: id.to_lowercase(),
+            name: id.to_lowercase().into(),
             version: FederationVersion::V2_3,
             url: None,
         }
@@ -310,12 +312,10 @@ mod tests {
             r#type: ty.into(),
             kind: ArgumentKind::Scalar,
             inaccessible: false,
-            tags: IndexSet::default(),
-            cost: None,
             default_value: default_value.map(String::from),
             description: None,
-            deprecated: None,
             ast: Ast::default(),
+            details: None,
         }
     }
 
@@ -325,7 +325,7 @@ mod tests {
             fields: fields.into_iter().map(|f| (f.name.clone(), f)).collect(),
             extension: false,
             inaccessible: false,
-            tags: IndexSet::default(),
+            tags: crate::utils::collections::IndexSet::default(),
             is_definition: true,
             description: None,
             ast: Ast::default(),
@@ -351,7 +351,7 @@ mod tests {
             ),
         );
         let mut deprecated = field("b", "String!", None);
-        deprecated.deprecated = Some(Deprecated { reason: None });
+        deprecated.details_mut().deprecated = Some(Deprecated { reason: None });
         builder.visit_subgraph_state(
             &graph("B"),
             &mut state,
@@ -388,7 +388,7 @@ mod tests {
         let mut builder = input_object_type_builder();
         let mut state = IndexMap::default();
         let mut f = field("a", "Int", None);
-        f.cost = Some(2.0);
+        f.details_mut().cost = Some(2.0);
         builder.visit_subgraph_state(&graph("A"), &mut state, "I", &input(vec![f], None));
         assert_eq!(state["I"].fields["a"].cost, Some(2.0));
 

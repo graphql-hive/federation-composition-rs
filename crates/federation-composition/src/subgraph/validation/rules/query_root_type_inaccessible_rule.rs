@@ -29,7 +29,7 @@ impl QueryRootTypeInaccessibleRule {
         });
 
         if let Some(non_query_type) = non_query_type {
-            self.root_type_name = non_query_type.ty.name.value.clone();
+            self.root_type_name = non_query_type.ty.name.value.to_string();
         }
     }
 }

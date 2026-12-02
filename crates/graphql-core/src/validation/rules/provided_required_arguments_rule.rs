@@ -39,11 +39,11 @@ impl ProvidedRequiredArgumentsOnDirectivesRule {
         for def in &context.get_document().definitions {
             if let Definition::DirectiveDefinition(def) = def {
                 required_args_map.insert(
-                    def.name.value.clone(),
+                    def.name.value.to_string(),
                     def.arguments
                         .iter()
                         .filter(|arg| is_required_argument_node(arg))
-                        .map(|arg| (arg.name.value.clone(), print(&arg.ty)))
+                        .map(|arg| (arg.name.value.to_string(), print(&arg.ty)))
                         .collect(),
                 );
             }
@@ -72,7 +72,7 @@ impl<'a> Visitor<'a, SDLValidationContext<'a>> for ProvidedRequiredArgumentsOnDi
             return VisitAction::Continue;
         };
         let directive_name = &directive_node.name.value;
-        if let Some(required_args) = self.required_args_map.get(directive_name) {
+        if let Some(required_args) = self.required_args_map.get(directive_name.as_str()) {
             let arg_node_map: IndexSet<&str> = directive_node
                 .arguments
                 .iter()

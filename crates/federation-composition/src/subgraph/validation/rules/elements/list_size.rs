@@ -188,7 +188,7 @@ fn directive<'a>(
             let output_type = named_type_from_type_node(&field_def.ty);
             let target_type = context
                 .get_subgraph_object_or_interface_types()
-                .get(&output_type.name.value)
+                .get(output_type.name.value.as_str())
                 .cloned();
 
             let Some(target_type) = target_type else {

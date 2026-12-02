@@ -1,6 +1,8 @@
 //! Port of `src/supergraph/composition/interface-type.ts`.
 
+use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::{IndexMap, IndexSet};
+use graphql_core::Atom;
 use graphql_core::Definition;
 
 use super::ast::{
@@ -33,13 +35,13 @@ impl InterfaceTypeBuilder {
         &mut self,
         interface_type: &mut InterfaceTypeState,
         _graphs: &SubgraphStates,
-        object_types: &IndexMap<String, ObjectTypeState>,
+        object_types: &IndexMap<Atom, ObjectTypeState>,
     ) -> JsResult<()> {
         // Collect @requiresScopes and @policy from object types implementing this interface
         let implementors: Vec<&ObjectTypeState> = interface_type
             .implemented_by
             .iter()
-            .filter_map(|type_name| object_types.get(type_name))
+            .filter_map(|type_name| object_types.get(type_name.as_str()))
             .collect();
         for implementor in &implementors {
             interface_type.scopes = merge_scope_policies(&interface_type.scopes, &implementor.scopes);
@@ -50,12 +52,12 @@ impl InterfaceTypeBuilder {
         }
         for field in interface_type.fields.values_mut() {
             for implementor in &implementors {
-                let Some(implementor_field) = implementor.fields.get(&field.name) else {
+                let Some(implementor_field) = implementor.fields.get(field.name.as_str()) else {
                     continue;
                 };
                 // When a field comes from an interface object, we need to look for the implementation
-                field.scopes = merge_scope_policies(&field.scopes, &implementor_field.scopes);
-                field.policies = merge_scope_policies(&field.policies, &implementor_field.policies);
+                field.scopes = merge_scope_policies(&field.scopes, &implementor_field.details().scopes);
+                field.policies = merge_scope_policies(&field.policies, &implementor_field.details().policies);
                 if implementor_field.authenticated {
                     field.authenticated = true;
                 }
@@ -66,23 +68,23 @@ impl InterfaceTypeBuilder {
     }
 }
 
-impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
+impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
     fn visit_subgraph_state(
         &mut self,
-        graph: &Graph,
-        state: &mut IndexMap<String, InterfaceTypeState>,
-        type_name: &str,
-        ty: &InterfaceType,
+        graph: &'a Graph,
+        state: &mut IndexMap<Atom, InterfaceTypeState>,
+        type_name: &'a str,
+        ty: &'a InterfaceType,
     ) {
         let interface_type_state = get_or_create_interface_type(state, type_name);
 
         for tag in &ty.tags {
-            interface_type_state.tags.insert(tag.clone());
+            interface_type_state.tags.insert(tag.to_string().into());
         }
         for context_name in &ty.contexts {
             interface_type_state
                 .contexts
-                .insert(format!("{}__{}", graph.name, context_name));
+                .insert(format!("{}__{}", graph.name, context_name).into());
         }
 
         if ty.inaccessible {
@@ -99,7 +101,7 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
 
         // First description wins
         if ty.description.is_some() && interface_type_state.description.is_none() {
-            interface_type_state.description = ty.description.clone();
+            interface_type_state.description = ty.description.clone().map(Box::new);
         }
 
         for directive in &ty.ast.directives {
@@ -107,10 +109,14 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
         }
 
         for interface_name in &ty.interfaces {
-            interface_type_state.interfaces.insert(interface_name.clone());
+            interface_type_state
+                .interfaces
+                .insert(interface_name.to_string().into());
         }
         for object_type_name in &ty.implemented_by {
-            interface_type_state.implemented_by.insert(object_type_name.clone());
+            interface_type_state
+                .implemented_by
+                .insert(object_type_name.to_string().into());
         }
 
         if !ty.keys.is_empty() {
@@ -124,8 +130,8 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
             InterfaceTypeInGraph {
                 extension: ty.extension,
                 keys: ty.keys.clone(),
-                interfaces: ty.interfaces.clone(),
-                implemented_by: ty.implemented_by.clone(),
+                interfaces: ty.interfaces.clone().into(),
+                implemented_by: ty.implemented_by.clone().into(),
                 is_interface_object: ty.is_interface_object,
                 version: graph.version,
             },
@@ -139,13 +145,13 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
         for field in ty.fields.values() {
             let field_state = get_or_create_interface_field(interface_type_state, &field.name, &field.r#type);
 
-            for tag in &field.tags {
-                field_state.tags.insert(tag.clone());
+            for tag in &field.details().tags {
+                field_state.tags.insert(tag.to_string().into());
             }
 
             if !field.r#type.ends_with('!') && field_state.r#type.ends_with('!') {
                 // Replace the non-null type with a nullable type
-                field_state.r#type = field.r#type.clone();
+                field_state.r#type = field.r#type.to_string().into();
             }
 
             if field.is_leaf {
@@ -161,26 +167,26 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
             }
 
             // NOTE(port): `if (field.policies)` / `if (field.scopes)` test arrays: always truthy.
-            field_state.policies = merge_scope_policies(&field_state.policies, &field.policies);
+            field_state.policies = merge_scope_policies(&field_state.policies, &field.details().policies);
 
-            field_state.scopes = merge_scope_policies(&field_state.scopes, &field.scopes);
+            field_state.scopes = merge_scope_policies(&field_state.scopes, &field.details().scopes);
 
-            if let Some(cost) = field.cost {
+            if let Some(cost) = field.details().cost {
                 field_state.cost = Some(math_max(cost, field_state.cost));
             }
 
-            if let Some(list_size) = &field.list_size {
+            if let Some(list_size) = &field.details().list_size {
                 field_state.list_size = Some(merge_list_size(field_state.list_size.as_ref(), list_size));
             }
 
             // First deprecation wins
-            if field.deprecated.is_some() && field_state.deprecated.is_none() {
-                field_state.deprecated = field.deprecated.clone();
+            if field.details().deprecated.is_some() && field_state.deprecated.is_none() {
+                field_state.deprecated = field.details().deprecated.clone();
             }
 
             // First description wins
             if field.description.is_some() && field_state.description.is_none() {
-                field_state.description = field.description.clone();
+                field_state.description = field.description.clone().map(Box::new);
             }
 
             for directive in &field.ast.directives {
@@ -196,17 +202,17 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
             field_state.by_graph.insert(
                 graph.id.clone(),
                 FieldStateInGraph {
-                    r#type: field.r#type.clone(),
-                    r#override: field.r#override.clone(),
-                    override_label: field.override_label.clone(),
-                    provides: field.provides.clone(),
-                    requires: field.requires.clone(),
+                    r#type: field.r#type.to_string().into(),
+                    r#override: field.details().r#override.clone(),
+                    override_label: field.details().override_label.clone(),
+                    provides: field.details().provides.clone(),
+                    requires: field.details().requires.clone(),
                     version: graph.version,
                     external: field.external,
                     shareable: field.shareable,
                     authenticated: field.authenticated,
-                    policies: field.policies.clone(),
-                    scopes: field.scopes.clone(),
+                    policies: field.details().policies.clone(),
+                    scopes: field.details().scopes.clone(),
                     used_as_key,
                 },
             );
@@ -214,21 +220,21 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
             for arg in field.args.values() {
                 let arg_state = get_or_create_arg(field_state, &arg.name, &arg.r#type, arg.kind);
 
-                for tag in &arg.tags {
-                    arg_state.tags.insert(tag.clone());
+                for tag in &arg.details().tags {
+                    arg_state.tags.insert(tag.to_string().into());
                 }
 
                 if arg.r#type.ends_with('!') {
-                    arg_state.r#type = arg.r#type.clone();
+                    arg_state.r#type = arg.r#type.to_string().into();
                 }
 
-                if arg.deprecated.is_some() && arg_state.deprecated.is_none() {
-                    arg_state.deprecated = arg.deprecated.clone();
+                if arg.details().deprecated.is_some() && arg_state.deprecated.is_none() {
+                    arg_state.deprecated = arg.details().deprecated.clone();
                 }
 
                 // First description wins
                 if arg.description.is_some() && arg_state.description.is_none() {
-                    arg_state.description = arg.description.clone();
+                    arg_state.description = arg.description.clone().map(Box::new);
                 }
 
                 // `typeof arg.defaultValue !== "undefined"`
@@ -236,11 +242,11 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
                     arg_state.default_value = arg.default_value.clone();
                 }
 
-                if arg.from_context.is_some() {
-                    arg_state.from_context = arg.from_context.clone();
+                if arg.details().from_context.is_some() {
+                    arg_state.from_context = arg.details().from_context.clone();
                 }
 
-                if let Some(cost) = arg.cost {
+                if let Some(cost) = arg.details().cost {
                     arg_state.cost = Some(math_max(cost, arg_state.cost));
                 }
 
@@ -253,10 +259,10 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
                 arg_state.by_graph.insert(
                     graph.id.clone(),
                     ArgStateInGraph {
-                        r#type: arg.r#type.clone(),
+                        r#type: arg.r#type.to_string().into(),
                         kind: arg.kind,
                         default_value: arg.default_value.clone(),
-                        from_context: arg.from_context.clone(),
+                        from_context: arg.details().from_context.clone(),
                         version: graph.version,
                     },
                 );
@@ -274,26 +280,23 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
 
         let mut fields: Vec<FieldAst> = Vec::with_capacity(interface_type.fields.len());
         for field in interface_type.fields.values() {
-            let mut non_empty_join_field = false;
             let mut join_fields: Vec<JoinFieldAst> = Vec::new();
+            let has_join_field_metadata = field.by_graph.values().any(|meta| {
+                meta.r#type != field.r#type
+                    || truthy(&meta.r#override)
+                    || truthy(&meta.provides)
+                    || truthy(&meta.requires)
+                    || meta.external
+            });
 
-            if field.by_graph.len() != interface_type.by_graph.len() {
+            if field.by_graph.len() != interface_type.by_graph.len() || has_join_field_metadata {
                 for (graph_id, meta) in &field.by_graph {
-                    if meta.r#type != field.r#type
-                        || truthy(&meta.r#override)
-                        || truthy(&meta.provides)
-                        || truthy(&meta.requires)
-                        || meta.external
-                    {
-                        non_empty_join_field = true;
-                    }
-
                     join_fields.push(JoinFieldAst {
-                        graph: Some(graph_id.clone()),
+                        graph: Some(graph_id.to_string()),
                         r#type: if meta.r#type == field.r#type {
                             None
                         } else {
-                            Some(meta.r#type.clone())
+                            Some(meta.r#type.to_string())
                         },
                         r#override: meta.r#override.clone(),
                         provides: meta.provides.clone(),
@@ -303,8 +306,6 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
                     });
                 }
             }
-            // NOTE(port): `nonEmptyJoinField` is computed but never read in the TS.
-            let _ = non_empty_join_field;
 
             // The object literal's properties are evaluated in order: `cost`, `listSize`, then
             // `arguments` (each `ensureValue` can throw).
@@ -344,7 +345,7 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
                     name: arg.name.clone(),
                     r#type: arg.r#type.clone(),
                     kind: arg.kind,
-                    tags: arg.tags.iter().cloned().collect(),
+                    tags: arg.tags.iter().map(|s| s.to_string()).collect(),
                     cost: match arg.cost {
                         Some(cost) => Some(CostAst {
                             cost,
@@ -357,7 +358,7 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
                     },
                     default_value: arg.default_value.clone(),
                     deprecated: arg.deprecated.clone(),
-                    description: arg.description.clone(),
+                    description: arg.description.clone().map(|b| *b),
                     ast: convert_to_const(&arg.ast.directives),
                     // not passed in the TS (`undefined`)
                     inaccessible: false,
@@ -373,9 +374,9 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
                 scopes: field.scopes.clone(),
                 cost,
                 list_size,
-                tags: field.tags.iter().cloned().collect(),
+                tags: field.tags.iter().map(|s| s.to_string()).collect(),
                 deprecated: field.deprecated.clone(),
-                description: field.description.clone(),
+                description: field.description.clone().map(|b| *b),
                 ast: convert_to_const(&field.ast.directives),
                 arguments,
                 join: JoinAst {
@@ -390,7 +391,7 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
             if !meta.keys.is_empty() && graph_federation_version(graphs, graph_id) != FederationVersion::V1_0 {
                 for key in &meta.keys {
                     join_types.push(JoinTypeAst {
-                        graph: graph_id.clone(),
+                        graph: graph_id.to_string(),
                         key: Some(key.fields.clone()),
                         extension: Some(meta.extension),
                         is_interface_object: Some(meta.is_interface_object),
@@ -401,7 +402,7 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
             }
 
             join_types.push(JoinTypeAst {
-                graph: graph_id.clone(),
+                graph: graph_id.to_string(),
                 ..Default::default()
             });
         }
@@ -411,8 +412,8 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
             for (graph_id, meta) in &interface_type.by_graph {
                 for iface in &meta.interfaces {
                     implements.push(JoinImplementsAst {
-                        graph: graph_id.clone(),
-                        interface: iface.clone(),
+                        graph: graph_id.to_string(),
+                        interface: iface.to_string(),
                     });
                 }
             }
@@ -421,14 +422,14 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
         create_interface_type_node(InterfaceTypeAst {
             name: interface_type.name.clone(),
             fields,
-            tags: interface_type.tags.iter().cloned().collect(),
+            tags: interface_type.tags.iter().map(|s| s.to_string()).collect(),
             inaccessible: interface_type.inaccessible,
             authenticated: interface_type.authenticated,
             policies: interface_type.policies.clone(),
             scopes: interface_type.scopes.clone(),
-            contexts: interface_type.contexts.iter().cloned().collect(),
-            description: interface_type.description.clone(),
-            interfaces: interface_type.interfaces.iter().cloned().collect(),
+            contexts: interface_type.contexts.iter().map(|s| s.to_string()).collect(),
+            description: interface_type.description.clone().map(|b| *b),
+            interfaces: interface_type.interfaces.iter().map(|s| s.to_string()).collect(),
             ast: convert_to_const(&interface_type.ast.directives),
             join: JoinAst {
                 r#type: join_types,
@@ -441,8 +442,8 @@ impl TypeBuilder<InterfaceType, InterfaceTypeState> for InterfaceTypeBuilder {
 }
 
 /// JS truthiness of a `string | null` value.
-pub(crate) fn truthy(value: &Option<String>) -> bool {
-    value.as_deref().is_some_and(|v| !v.is_empty())
+pub(crate) fn truthy<S: AsRef<str>>(value: &Option<S>) -> bool {
+    value.as_ref().is_some_and(|v| !v.as_ref().is_empty())
 }
 
 /// `graphs.get(graphId)!.federation.version`.
@@ -491,19 +492,19 @@ pub(crate) fn list_size_ast(list_size: &ListSize, directive_name: String) -> Lis
 /// `InterfaceTypeState` (`kind: "interface"`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterfaceTypeState {
-    pub name: String,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
-    pub contexts: IndexSet<String>,
+    pub contexts: AtomSet,
     pub has_definition: bool,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub by_graph: MapByGraph<InterfaceTypeInGraph>,
-    pub interfaces: IndexSet<String>,
-    pub implemented_by: IndexSet<String>,
-    pub fields: IndexMap<String, InterfaceTypeFieldState>,
+    pub interfaces: AtomSet,
+    pub implemented_by: AtomSet,
+    pub fields: IndexMap<Atom, InterfaceTypeFieldState>,
     pub has_interface_object: bool,
     pub is_entity: bool,
     pub ast: Ast,
@@ -512,10 +513,10 @@ pub struct InterfaceTypeState {
 /// `InterfaceTypeFieldState`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterfaceTypeFieldState {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub is_leaf: bool,
-    pub tags: IndexSet<String>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
@@ -523,24 +524,24 @@ pub struct InterfaceTypeFieldState {
     pub cost: Option<f64>,
     pub list_size: Option<ListSize>,
     pub deprecated: Option<Deprecated>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub used_as_key: bool,
     pub by_graph: MapByGraph<FieldStateInGraph>,
-    pub args: IndexMap<String, InterfaceTypeFieldArgState>,
+    pub args: IndexMap<Atom, InterfaceTypeFieldArgState>,
     pub ast: Ast,
 }
 
 /// `InterfaceTypeFieldArgState`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterfaceTypeFieldArgState {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
-    pub tags: IndexSet<String>,
+    pub tags: AtomSet,
     pub default_value: Option<String>,
     pub from_context: Option<FromContext>,
     pub cost: Option<f64>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub deprecated: Option<Deprecated>,
     pub by_graph: MapByGraph<ArgStateInGraph>,
     pub ast: Ast,
@@ -551,8 +552,8 @@ pub struct InterfaceTypeFieldArgState {
 pub struct InterfaceTypeInGraph {
     pub extension: bool,
     pub keys: Vec<Key>,
-    pub interfaces: IndexSet<String>,
-    pub implemented_by: IndexSet<String>,
+    pub interfaces: AtomSet,
+    pub implemented_by: AtomSet,
     pub is_interface_object: bool,
     pub version: FederationVersion,
 }
@@ -560,7 +561,7 @@ pub struct InterfaceTypeInGraph {
 /// `FieldStateInGraph` (interface fields).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldStateInGraph {
-    pub r#type: String,
+    pub r#type: Atom,
     pub r#override: Option<String>,
     pub override_label: Option<String>,
     pub provides: Option<String>,
@@ -577,7 +578,7 @@ pub struct FieldStateInGraph {
 /// `ArgStateInGraph` (interface field arguments).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArgStateInGraph {
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub default_value: Option<String>,
     pub from_context: Option<FromContext>,
@@ -585,24 +586,24 @@ pub struct ArgStateInGraph {
 }
 
 fn get_or_create_interface_type<'s>(
-    state: &'s mut IndexMap<String, InterfaceTypeState>,
+    state: &'s mut IndexMap<Atom, InterfaceTypeState>,
     type_name: &str,
 ) -> &'s mut InterfaceTypeState {
     get_or_insert_with(state, type_name, || InterfaceTypeState {
-        name: type_name.to_string(),
-        tags: IndexSet::default(),
+        name: type_name.to_string().into(),
+        tags: AtomSet::default(),
         inaccessible: false,
         authenticated: false,
         policies: Vec::new(),
         scopes: Vec::new(),
-        contexts: IndexSet::default(),
+        contexts: IndexSet::default().into(),
         has_definition: false,
         has_interface_object: false,
         is_entity: false,
-        by_graph: IndexMap::default(),
+        by_graph: MapByGraph::default(),
         fields: IndexMap::default(),
-        interfaces: IndexSet::default(),
-        implemented_by: IndexSet::default(),
+        interfaces: IndexSet::default().into(),
+        implemented_by: IndexSet::default().into(),
         description: None,
         ast: Ast::default(),
     })
@@ -615,11 +616,11 @@ fn get_or_create_interface_field<'s>(
 ) -> &'s mut InterfaceTypeFieldState {
     get_or_insert_with(&mut interface_type_state.fields, field_name, || {
         InterfaceTypeFieldState {
-            name: field_name.to_string(),
-            r#type: field_type.to_string(),
+            name: field_name.to_string().into(),
+            r#type: field_type.to_string().into(),
             is_leaf: false,
             used_as_key: false,
-            tags: IndexSet::default(),
+            tags: AtomSet::default(),
             inaccessible: false,
             authenticated: false,
             policies: Vec::new(),
@@ -628,7 +629,7 @@ fn get_or_create_interface_field<'s>(
             list_size: None,
             deprecated: None,
             description: None,
-            by_graph: IndexMap::default(),
+            by_graph: MapByGraph::default(),
             args: IndexMap::default(),
             ast: Ast::default(),
         }
@@ -642,16 +643,16 @@ fn get_or_create_arg<'s>(
     arg_kind: ArgumentKind,
 ) -> &'s mut InterfaceTypeFieldArgState {
     get_or_insert_with(&mut field_state.args, arg_name, || InterfaceTypeFieldArgState {
-        name: arg_name.to_string(),
-        r#type: arg_type.to_string(),
+        name: arg_name.to_string().into(),
+        r#type: arg_type.to_string().into(),
         kind: arg_kind,
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         default_value: None,
         from_context: None,
         cost: None,
         description: None,
         deprecated: None,
-        by_graph: IndexMap::default(),
+        by_graph: MapByGraph::default(),
         ast: Ast::default(),
     })
 }
@@ -712,7 +713,7 @@ mod tests {
 
     #[test]
     fn truthy_matches_js_strings() {
-        assert!(!truthy(&None));
+        assert!(!truthy::<&str>(&None));
         assert!(!truthy(&Some(String::new())));
         assert!(truthy(&Some("a".to_string())));
     }

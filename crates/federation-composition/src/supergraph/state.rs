@@ -6,6 +6,7 @@
 //! Subgraph states are immutable once validated and are shared by the validation context, the
 //! supergraph state and the builder, so they are `Rc<SubgraphState>`.
 
+use graphql_core::Atom;
 use std::rc::Rc;
 
 use crate::utils::collections::{IndexMap, IndexSet};
@@ -23,13 +24,13 @@ use super::composition::object_type::{object_type_builder, ObjectTypeBuilder, Ob
 use super::composition::scalar_type::{scalar_type_builder, ScalarTypeBuilder, ScalarTypeState};
 use super::composition::union_type::{union_type_builder, UnionTypeBuilder, UnionTypeState};
 use crate::graphql::printer::print;
-use crate::specifications::link::Link;
+use crate::specifications::link::{Link, LinkImportKind};
 use crate::subgraph::helpers::parse_fields;
 use crate::subgraph::state::{is_executable_directive_location, CostSpec, CostSpecNames, SubgraphState, SubgraphType};
 use crate::utils::js::{JsError, JsResult};
 
 /// Subgraph states by graph id (`Map<string, SubgraphState>`).
-pub type SubgraphStates = IndexMap<String, Rc<SubgraphState>>;
+pub type SubgraphStates = IndexMap<Atom, Rc<SubgraphState>>;
 
 /// `Link & { graph: string }`. `linkWithGraph` mutates the subgraph's link object in TS; the
 /// port copies it (nothing reads `graph` through the subgraph state).
@@ -58,17 +59,17 @@ pub struct SupergraphSpecs {
     pub policy: bool,
 }
 
-/// `SupergraphState`.
+/// `SupergraphState`. `'a` is the lifetime of the subgraph states it borrows from.
 #[derive(Clone, Debug, Default)]
 pub struct SupergraphState {
     pub subgraphs: SubgraphStates,
-    pub scalar_types: IndexMap<String, ScalarTypeState>,
-    pub object_types: IndexMap<String, ObjectTypeState>,
-    pub interface_types: IndexMap<String, InterfaceTypeState>,
-    pub union_types: IndexMap<String, UnionTypeState>,
-    pub enum_types: IndexMap<String, EnumTypeState>,
-    pub input_object_types: IndexMap<String, InputObjectTypeState>,
-    pub directives: IndexMap<String, DirectiveState>,
+    pub scalar_types: IndexMap<Atom, ScalarTypeState>,
+    pub object_types: IndexMap<Atom, ObjectTypeState>,
+    pub interface_types: IndexMap<Atom, InterfaceTypeState>,
+    pub union_types: IndexMap<Atom, UnionTypeState>,
+    pub enum_types: IndexMap<Atom, EnumTypeState>,
+    pub input_object_types: IndexMap<Atom, InputObjectTypeState>,
+    pub directives: IndexMap<Atom, DirectiveState>,
     pub links: Vec<LinkWithGraph>,
     pub specs: SupergraphSpecs,
 }
@@ -86,7 +87,7 @@ pub struct SupergraphStateBuilder {
     union_type: UnionTypeBuilder,
     subgraph_states: SubgraphStates,
     /// `graphNameToIdMap` (a plain object in TS; only looked up).
-    graph_name_to_id_map: IndexMap<String, String>,
+    graph_name_to_id_map: IndexMap<Atom, String>,
 }
 
 /// `createSupergraphStateBuilder()`.
@@ -133,7 +134,7 @@ pub fn create_supergraph_state_builder() -> SupergraphStateBuilder {
 impl SupergraphStateBuilder {
     /// `addSubgraph(subgraph)`. Throws `Graph with ID "X" already exists`.
     pub fn add_subgraph(&mut self, subgraph: Rc<SubgraphState>) -> JsResult<()> {
-        if self.state.subgraphs.contains_key(&subgraph.graph.id) {
+        if self.state.subgraphs.contains_key(&*subgraph.graph.id) {
             return Err(JsError::error(format!(
                 "Graph with ID \"{}\" already exists",
                 subgraph.graph.id
@@ -141,8 +142,10 @@ impl SupergraphStateBuilder {
         }
 
         self.graph_name_to_id_map
-            .insert(subgraph.graph.name.clone(), subgraph.graph.id.clone());
-        self.state.subgraphs.insert(subgraph.graph.id.clone(), subgraph);
+            .insert(subgraph.graph.name.clone(), subgraph.graph.id.to_string());
+        self.state
+            .subgraphs
+            .insert(subgraph.graph.id.to_string().into(), subgraph);
         Ok(())
     }
 
@@ -154,6 +157,95 @@ impl SupergraphStateBuilder {
 
     /// `composeSupergraphState()`: runs the builders' `composeSupergraphState` over every
     /// type state (objects, then interfaces; the other builders have none).
+    /// `addSubgraph(subgraph)` then `visitSubgraphState(subgraph)`, then the subgraph's state is
+    /// replaced by the same state without its types ([`SubgraphState::without_types`]), which is
+    /// returned: the supergraph state holds what is read from the types afterwards, so the full
+    /// state is freed here. A subgraph's visit reads no other subgraph, so each is merged as soon
+    /// as it is built.
+    pub fn merge_subgraph(&mut self, full: Rc<SubgraphState>) -> JsResult<Rc<SubgraphState>> {
+        self.add_subgraph(full.clone())?;
+        self.visit_subgraph_state(&full);
+        let without_types = Rc::new(full.without_types());
+        let id = without_types.graph.id.clone();
+        drop(full);
+        self.replace_subgraph_state(&id, &without_types);
+        Ok(without_types)
+    }
+
+    /// Replaces the state of subgraph `id` with `subgraph`, the same subgraph without its types
+    /// ([`SubgraphState::without_types`]), so the full state can be dropped.
+    pub fn replace_subgraph_state(&mut self, id: &str, subgraph: &Rc<SubgraphState>) {
+        if let Some(s) = self.subgraph_states.get_mut(id) {
+            *s = subgraph.clone();
+        }
+        if let Some(s) = self.state.subgraphs.get_mut(id) {
+            *s = subgraph.clone();
+        }
+    }
+
+    /// Drops the spare capacity of the state's maps and lists. The state is only read once
+    /// every subgraph is visited.
+    pub fn shrink_to_fit(&mut self) {
+        let s = &mut self.state;
+        s.object_types.shrink_to_fit();
+        for t in s.object_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.fields.shrink_to_fit();
+            for f in t.fields.values_mut() {
+                f.by_graph.shrink_to_fit();
+                f.args.shrink_to_fit();
+                for a in f.args.values_mut() {
+                    a.by_graph.shrink_to_fit();
+                }
+            }
+        }
+        s.interface_types.shrink_to_fit();
+        for t in s.interface_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.fields.shrink_to_fit();
+            for f in t.fields.values_mut() {
+                f.by_graph.shrink_to_fit();
+                f.args.shrink_to_fit();
+                for a in f.args.values_mut() {
+                    a.by_graph.shrink_to_fit();
+                }
+            }
+        }
+        s.input_object_types.shrink_to_fit();
+        for t in s.input_object_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.fields.shrink_to_fit();
+            for f in t.fields.values_mut() {
+                f.by_graph.shrink_to_fit();
+            }
+        }
+        s.enum_types.shrink_to_fit();
+        for t in s.enum_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.values.shrink_to_fit();
+            for v in t.values.values_mut() {
+                v.by_graph.shrink_to_fit();
+            }
+        }
+        s.union_types.shrink_to_fit();
+        for t in s.union_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+            t.members.shrink_to_fit();
+        }
+        s.scalar_types.shrink_to_fit();
+        for t in s.scalar_types.values_mut() {
+            t.by_graph.shrink_to_fit();
+        }
+        s.directives.shrink_to_fit();
+        for d in s.directives.values_mut() {
+            d.by_graph.shrink_to_fit();
+            d.args.shrink_to_fit();
+            for a in d.args.values_mut() {
+                a.by_graph.shrink_to_fit();
+            }
+        }
+    }
+
     pub fn compose_supergraph_state(&mut self) -> JsResult<()> {
         // Directive, Scalar, Enum, InputObject: those builders have no `composeSupergraphState`.
         // Object
@@ -170,9 +262,9 @@ impl SupergraphStateBuilder {
         Ok(())
     }
 
-    pub fn visit_subgraph_state(&mut self, subgraph_state: Rc<SubgraphState>) {
+    pub fn visit_subgraph_state(&mut self, subgraph_state: &Rc<SubgraphState>) {
         self.subgraph_states
-            .insert(subgraph_state.graph.id.clone(), subgraph_state.clone());
+            .insert(subgraph_state.graph.id.to_string().into(), subgraph_state.clone());
         for link in &subgraph_state.links {
             self.state.links.push(link_with_graph(link, &subgraph_state.graph.id));
         }
@@ -223,18 +315,31 @@ impl SupergraphStateBuilder {
             }
         }
 
-        let all_federation_imports: IndexSet<&str> = subgraph_state
-            .federation
-            .imports
-            .iter()
-            .map(|i| i.alias.as_deref().unwrap_or(&i.name))
-            .collect();
+        // Directives and types have separate namespaces,
+        // so an imported directive must not shadow a type of the same name (or the other way around).
+        let mut federation_imports_directive: IndexSet<&str> = IndexSet::default();
+        let mut federation_imports_type: IndexSet<&str> = IndexSet::default();
+
+        for imported in &subgraph_state.federation.imports {
+            let imported_name = imported.alias.as_deref().unwrap_or(&imported.name);
+
+            match imported.kind {
+                LinkImportKind::Directive => {
+                    federation_imports_directive.insert(imported_name.strip_prefix('@').unwrap_or(imported_name));
+                }
+                LinkImportKind::Type => {
+                    federation_imports_type.insert(imported_name);
+                }
+            }
+        }
 
         let graph = &subgraph_state.graph;
+        // TS: `for (const [typeName, type] of [...subgraphState.types, ...subgraphState.directives])`.
+        // The directives are visited after every type, by the second loop below.
         for (type_name, ty) in &subgraph_state.types {
             // Federation Types that are imported, but also declared within th subgraph (most-likely for IDE support)
             // should not be added to the supergraph.
-            if all_federation_imports.contains(type_name.as_str()) {
+            if federation_imports_type.contains(type_name.as_str()) {
                 continue;
             }
 
@@ -263,15 +368,19 @@ impl SupergraphStateBuilder {
                         ty,
                     );
                 }
-                SubgraphType::Directive(ty) => {
-                    self.directive
-                        .visit_subgraph_state(graph, &mut self.state.directives, type_name, ty);
-                }
                 SubgraphType::Scalar(ty) => {
                     self.scalar_type
                         .visit_subgraph_state(graph, &mut self.state.scalar_types, type_name, ty);
                 }
             }
+        }
+        for (directive_name, directive) in &subgraph_state.directives {
+            if federation_imports_directive.contains(directive_name.as_str()) {
+                continue;
+            }
+
+            self.directive
+                .visit_subgraph_state(graph, &mut self.state.directives, directive_name, directive);
         }
     }
 
@@ -305,14 +414,50 @@ impl SupergraphStateBuilder {
     /// (removes from `state.directives` while iterating it; use `shift_remove` after the loop
     /// or iterate over a snapshot of names, preserving the TS outcome).
     pub fn build(&mut self) -> JsResult<Vec<Definition>> {
+        self.prepare_build();
+        let mut nodes: Vec<Definition> = Vec::with_capacity(self.number_of_nodes());
+        self.emit_nodes(&mut |node| {
+            nodes.push(node);
+            Ok(())
+        })?;
+        Ok(nodes)
+    }
+
+    /// Whether the supergraph has a definition named `name`, once [`Self::prepare_build`] ran.
+    pub fn has_definition_named(&self, name: &str) -> bool {
+        let s = &self.state;
+        name == "join__Graph"
+            || s.directives.contains_key(name)
+            || s.scalar_types.contains_key(name)
+            || s.object_types.contains_key(name)
+            || s.interface_types.contains_key(name)
+            || s.union_types.contains_key(name)
+            || s.enum_types.contains_key(name)
+            || s.input_object_types.contains_key(name)
+    }
+
+    fn number_of_nodes(&self) -> usize {
+        self.state.directives.len()
+            + self.state.scalar_types.len()
+            + self.state.object_types.len()
+            + self.state.interface_types.len()
+            + self.state.union_types.len()
+            + self.state.enum_types.len()
+            + self.state.input_object_types.len()
+            + 1
+    }
+
+    /// The first part of `build()`: strips the executable directives that cannot be in the
+    /// supergraph.
+    pub fn prepare_build(&mut self) {
         // Strip out all executable directives that are not defined or identical every supergraph
         // NOTE(port): the TS deletes the current entry while iterating `state.directives`
         // (JS map iteration continues with the next entry), so iterating a snapshot of the
         // names and removing with `shift_remove` gives the same result.
-        let directive_names: Vec<String> = self.state.directives.keys().cloned().collect();
+        let directive_names: Vec<String> = self.state.directives.keys().map(|s| s.to_string()).collect();
         let total_subgraph_size = self.state.subgraphs.len();
         for directive_name in directive_names {
-            let directive_state = &self.state.directives[&directive_name];
+            let directive_state = &self.state.directives[directive_name.as_str()];
             if !directive_state.is_executable || directive_state.by_graph.is_empty() {
                 continue;
             }
@@ -322,20 +467,20 @@ impl SupergraphStateBuilder {
             });
 
             if !is_all_directives_identical {
-                self.state.directives.shift_remove(&directive_name);
+                self.state.directives.shift_remove(directive_name.as_str());
                 continue;
             }
 
             let directive_state = self
                 .state
                 .directives
-                .get_mut(&directive_name)
+                .get_mut(directive_name.as_str())
                 .expect("directive state exists");
 
             // Remove all executable locations not shared by all subgraphs
             // NOTE(port): `locations.forEach` deletes the current element while iterating, which
             // JS sets allow; a snapshot of the locations gives the same result.
-            let locations: Vec<String> = directive_state.locations.iter().cloned().collect();
+            let locations: Vec<String> = directive_state.locations.iter().map(|s| s.to_string()).collect();
             for location in locations {
                 // if it is not an executable location -> remove
                 if !is_executable_directive_location(&location) {
@@ -344,70 +489,63 @@ impl SupergraphStateBuilder {
                         continue;
                     }
 
-                    directive_state.locations.shift_remove(&location);
+                    directive_state.locations.shift_remove(location.as_str());
                     continue;
                 }
 
                 let missing_in_some_graph = directive_state
                     .by_graph
                     .values()
-                    .any(|directive_state_in_graph| !directive_state_in_graph.locations.contains(&location));
+                    .any(|directive_state_in_graph| !directive_state_in_graph.locations.contains(location.as_str()));
                 if missing_in_some_graph {
-                    directive_state.locations.shift_remove(&location);
+                    directive_state.locations.shift_remove(location.as_str());
                 }
             }
 
             // If there is no location left, we need to remove this executable directive
             if directive_state.locations.is_empty() {
-                self.state.directives.shift_remove(&directive_name);
+                self.state.directives.shift_remove(directive_name.as_str());
             }
         }
+    }
 
-        // It's important to keep that number correct.
-        let number_of_expected_nodes = self.state.directives.len()
-            + self.state.scalar_types.len()
-            + self.state.object_types.len()
-            + self.state.interface_types.len()
-            + self.state.union_types.len()
-            + self.state.enum_types.len()
-            + self.state.input_object_types.len()
-            + 1;
-        // Allocate the elements in the array for performance
-        let mut nodes: Vec<Definition> = Vec::with_capacity(number_of_expected_nodes);
-
-        nodes.push(Definition::EnumTypeDefinition(create_join_graph_enum_type_node(
+    /// The rest of `build()`: the supergraph's definitions, each given to `emit` as soon as it
+    /// is made, in `build()` order.
+    pub fn emit_nodes(&mut self, emit: &mut dyn FnMut(Definition) -> JsResult<()>) -> JsResult<()> {
+        let nodes = emit;
+        nodes(Definition::EnumTypeDefinition(create_join_graph_enum_type_node(
             &self
                 .state
                 .subgraphs
                 .values()
                 .map(|subgraph| JoinGraphAst {
                     name: subgraph.graph.name.clone(),
-                    enum_value: subgraph.graph.id.clone(),
+                    enum_value: subgraph.graph.id.to_string(),
                     url: Some(subgraph.graph.url.clone().unwrap_or_default()),
                 })
                 .collect::<Vec<_>>(),
-        )));
+        )))?;
 
         for directive_state in self.state.directives.values() {
-            nodes.push(self.directive.compose_supergraph_node(
+            nodes(self.directive.compose_supergraph_node(
                 directive_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for scalar_type_state in self.state.scalar_types.values() {
-            nodes.push(self.scalar_type.compose_supergraph_node(
+            nodes(self.scalar_type.compose_supergraph_node(
                 scalar_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         // `transformFields(objectTypeState)` runs right before each object type is composed.
@@ -420,61 +558,61 @@ impl SupergraphStateBuilder {
                 .expect("object type exists");
             visit_type_state(&mut self.state, &object_type_name)?;
             let object_type_state = &self.state.object_types[index];
-            nodes.push(self.object_type.compose_supergraph_node(
+            nodes(self.object_type.compose_supergraph_node(
                 object_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for interface_type_state in self.state.interface_types.values() {
-            nodes.push(self.interface_type.compose_supergraph_node(
+            nodes(self.interface_type.compose_supergraph_node(
                 interface_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for union_type_state in self.state.union_types.values() {
-            nodes.push(self.union_type.compose_supergraph_node(
+            nodes(self.union_type.compose_supergraph_node(
                 union_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for enum_type_state in self.state.enum_types.values() {
-            nodes.push(self.enum_type.compose_supergraph_node(
+            nodes(self.enum_type.compose_supergraph_node(
                 enum_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
         for input_object_type_state in self.state.input_object_types.values() {
-            nodes.push(self.input_object_type.compose_supergraph_node(
+            nodes(self.input_object_type.compose_supergraph_node(
                 input_object_type_state,
                 &self.state.subgraphs,
                 ComposeHelpers {
                     supergraph_state: &self.state,
                     graph_name_to_id_map: &self.graph_name_to_id_map,
                 },
-            )?);
+            )?)?;
         }
 
-        Ok(nodes)
+        Ok(())
     }
 }
 
@@ -486,21 +624,21 @@ fn link_with_graph(link: &Link, graph: &str) -> LinkWithGraph {
     }
 }
 
-fn visit_selection_set_node(selection_set: &SelectionSet, locations: &mut IndexSet<String>, current_path: &[String]) {
+fn visit_selection_set_node(selection_set: &SelectionSet, locations: &mut IndexSet<Atom>, current_path: &[String]) {
     for selection in &selection_set.selections {
         if let Selection::Field(selection) = selection {
             let mut path = current_path.to_vec();
-            path.push(selection.name.value.clone());
+            path.push(selection.name.value.to_string());
             if let Some(child) = &selection.selection_set {
                 visit_selection_set_node(child, locations, &path);
             } else {
-                locations.insert(path.join("."));
+                locations.insert(path.join(".").into());
             }
         }
     }
 }
 
-fn create_fields_set(selection_set: &SelectionSet) -> IndexSet<String> {
+fn create_fields_set(selection_set: &SelectionSet) -> IndexSet<Atom> {
     let mut locations = IndexSet::default();
     visit_selection_set_node(selection_set, &mut locations, &[]);
     locations
@@ -508,11 +646,7 @@ fn create_fields_set(selection_set: &SelectionSet) -> IndexSet<String> {
 
 /// `filterSelectionSetNode(selectionSet, removableFields, currentPath)`: removes removable
 /// leaf fields in place.
-fn filter_selection_set_node(
-    selection_set: &mut SelectionSet,
-    removable_fields: &IndexSet<String>,
-    current_path: &str,
-) {
+fn filter_selection_set_node(selection_set: &mut SelectionSet, removable_fields: &IndexSet<Atom>, current_path: &str) {
     let mut fields_to_delete: Vec<String> = Vec::new();
     for index in 0..selection_set.selections.len() {
         let Selection::Field(selection) = &mut selection_set.selections[index] else {
@@ -528,16 +662,16 @@ fn filter_selection_set_node(
             // NOTE(port): the TS checks the parent's selections here, not the child's (so this
             // is never true while iterating them); kept.
             if selection_set.selections.is_empty() {
-                fields_to_delete.push(name);
+                fields_to_delete.push(name.to_string());
             }
         } else {
             let looking_for = if current_path.is_empty() {
-                name.clone()
+                name.to_string()
             } else {
                 format!("{current_path}.{name}")
             };
-            if removable_fields.contains(&looking_for) {
-                fields_to_delete.push(name);
+            if removable_fields.contains(looking_for.as_str()) {
+                fields_to_delete.push(name.to_string());
             }
         }
     }
@@ -570,7 +704,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                 .by_graph
                 .get_index(graph_index)
                 .expect("graph index in range");
-            let graph_id = graph_id.clone();
+            let graph_id = graph_id.to_string();
 
             if let Some(requires) = field_state_in_graph.requires.clone().filter(|r| !r.is_empty()) {
                 let keys: Vec<String> = type_state
@@ -591,7 +725,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                 field_state_in_graph.requires = if new_requires.trim().is_empty() {
                     None
                 } else {
-                    Some(new_requires)
+                    Some(new_requires.into())
                 };
             }
 
@@ -607,7 +741,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                     .collect();
 
                 // `objectTypes.get(name) ?? interfaceTypes.get(name) ?? unionTypes.get(name)`
-                let key_fields = if let Some(referenced_type) = state.object_types.get(&referenced_type_name) {
+                let key_fields = if let Some(referenced_type) = state.object_types.get(referenced_type_name.as_str()) {
                     let referenced_type_in_graph = referenced_type.by_graph.get(&graph_id).ok_or_else(|| {
                         JsError::type_error("Cannot read properties of undefined (reading 'extension')")
                     })?;
@@ -623,7 +757,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                         // preserve all fields if the referenced type is a definition
                         IndexSet::default()
                     }
-                } else if let Some(referenced_type) = state.interface_types.get(&referenced_type_name) {
+                } else if let Some(referenced_type) = state.interface_types.get(referenced_type_name.as_str()) {
                     let referenced_type_in_graph = referenced_type.by_graph.get(&graph_id).ok_or_else(|| {
                         JsError::type_error("Cannot read properties of undefined (reading 'extension')")
                     })?;
@@ -639,7 +773,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                         // preserve all fields if the referenced type is a definition
                         IndexSet::default()
                     }
-                } else if state.union_types.contains_key(&referenced_type_name) {
+                } else if state.union_types.contains_key(referenced_type_name.as_str()) {
                     // Nothing to transform on union types
                     continue;
                 } else {
@@ -649,7 +783,8 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
                 };
 
                 let new_provides = transform_fields(&key_fields, &provides)?;
-                state.object_types[type_index].fields[field_index].by_graph[graph_index].provides = Some(new_provides);
+                state.object_types[type_index].fields[field_index].by_graph[graph_index].provides =
+                    Some(new_provides.into());
             }
         }
     }
@@ -658,7 +793,7 @@ fn visit_type_state(state: &mut SupergraphState, object_type_name: &str) -> JsRe
 }
 
 /// `transformFields(removableFields, fields)`. `parseFields` can throw.
-fn transform_fields(removable_fields: &IndexSet<String>, fields: &str) -> JsResult<String> {
+fn transform_fields(removable_fields: &IndexSet<Atom>, fields: &str) -> JsResult<String> {
     let Some(mut parsed_fields) = parse_fields(fields)? else {
         return Ok(fields.to_string());
     };
@@ -674,8 +809,8 @@ fn transform_fields(removable_fields: &IndexSet<String>, fields: &str) -> JsResu
 }
 
 /// `mergeKeyFieldsCollection(fieldsCollection)`: the fields common to every key.
-fn merge_key_fields_collection(fields_collection: &[String]) -> JsResult<IndexSet<String>> {
-    let mut fields_sets: Vec<IndexSet<String>> = Vec::new();
+fn merge_key_fields_collection(fields_collection: &[String]) -> JsResult<IndexSet<Atom>> {
+    let mut fields_sets: Vec<IndexSet<Atom>> = Vec::new();
     for fields in fields_collection {
         let Some(parsed_fields) = parse_fields(fields)? else {
             continue;
@@ -687,7 +822,7 @@ fn merge_key_fields_collection(fields_collection: &[String]) -> JsResult<IndexSe
     // merge fieldsMaps into a fieldMap that contains fields in common
     // if a field is not in common, remove it from the fieldsMap
     // if a field is in common, keep it in the fieldsMap
-    let mut common_fields: Option<IndexSet<String>> = None;
+    let mut common_fields: Option<IndexSet<Atom>> = None;
     for fields_set in fields_sets {
         let Some(common) = &mut common_fields else {
             common_fields = Some(fields_set);
@@ -705,7 +840,7 @@ fn merge_key_fields_collection(fields_collection: &[String]) -> JsResult<IndexSe
 mod tests {
     use super::*;
     use crate::specifications::federation::FederationVersion;
-    use crate::specifications::link::{LinkImport, LinkImportKind};
+    use crate::specifications::link::LinkImport;
     use crate::subgraph::state::{
         Argument, ArgumentKind, Ast, Directive, SubgraphFederation, SubgraphGraph, SubgraphSchema, SubgraphSpecs,
         UnionType,
@@ -727,7 +862,8 @@ mod tests {
                 version: FederationVersion::V2_3,
                 url: None,
             },
-            types: types.into_iter().map(|t| (t.name().to_string(), t)).collect(),
+            types: types.into_iter().map(|t| (Atom::from(t.name()), t)).collect(),
+            directives: IndexMap::default(),
             schema: SubgraphSchema::default(),
             links: vec![],
             specs: SubgraphSpecs::default(),
@@ -735,34 +871,35 @@ mod tests {
                 version: FederationVersion::V2_3,
                 imports: vec![],
             },
+            type_kinds: Vec::new(),
         }
     }
 
-    fn directive(name: &str, locations: &[&str], arg_type: &str) -> SubgraphType {
-        SubgraphType::Directive(Directive {
-            name: name.into(),
-            composed: false,
-            repeatable: false,
-            locations: locations.iter().map(|l| l.to_string()).collect(),
-            args: [(
-                "a".to_string(),
-                Argument {
-                    name: "a".into(),
-                    r#type: arg_type.into(),
-                    kind: ArgumentKind::Scalar,
-                    inaccessible: false,
-                    tags: IndexSet::default(),
-                    cost: None,
-                    default_value: None,
-                    from_context: None,
-                    description: None,
-                    deprecated: None,
-                    ast: Ast::default(),
-                },
-            )]
-            .into_iter()
-            .collect(),
-        })
+    fn directive(name: &str, locations: &[&str], arg_type: &str) -> (Atom, Directive) {
+        (
+            name.into(),
+            Directive {
+                name: name.into(),
+                composed: false,
+                repeatable: false,
+                locations: locations.iter().map(|l| Atom::from(&**l)).collect(),
+                args: [(
+                    Atom::from("a"),
+                    Argument {
+                        name: "a".into(),
+                        r#type: arg_type.into(),
+                        kind: ArgumentKind::Scalar,
+                        inaccessible: false,
+                        default_value: None,
+                        description: None,
+                        ast: Ast::default(),
+                        details: None,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+            },
+        )
     }
 
     #[test]
@@ -777,19 +914,19 @@ mod tests {
     #[test]
     fn filter_selection_set_removes_leaf_fields() {
         let mut set = selection_set("{ id author { id name } upc id }");
-        let removable: IndexSet<String> = ["id", "author.id", "upc"].iter().map(|s| s.to_string()).collect();
+        let removable: IndexSet<Atom> = ["id", "author.id", "upc"].iter().map(|s| Atom::from(&**s)).collect();
         filter_selection_set_node(&mut set, &removable, "");
         // Nested paths are built as `"" + "." + "author"`, so they start with a dot and
         // `author.id` never matches: only top-level fields are removed, as in the TS.
         assert_eq!(graphql_core::print(&set), "{\n  author {\n    id\n    name\n  }\n}");
-        let removable: IndexSet<String> = [".author.id"].iter().map(|s| s.to_string()).collect();
+        let removable: IndexSet<Atom> = [".author.id"].iter().map(|s| Atom::from(&**s)).collect();
         filter_selection_set_node(&mut set, &removable, "");
         assert_eq!(graphql_core::print(&set), "{\n  author {\n    name\n  }\n}");
 
         // A nested selection set emptied by the filter is kept: the TS checks the parent's
         // selections, not the child's.
         let mut set = selection_set("{ author { id } x }");
-        let removable: IndexSet<String> = [".author.id"].iter().map(|s| s.to_string()).collect();
+        let removable: IndexSet<Atom> = [".author.id"].iter().map(|s| Atom::from(&**s)).collect();
         filter_selection_set_node(&mut set, &removable, "");
         match &set.selections[0] {
             Selection::Field(f) => assert!(f.selection_set.as_ref().unwrap().selections.is_empty()),
@@ -815,21 +952,21 @@ mod tests {
         let mut a = subgraph(
             "A",
             "a",
-            vec![
-                directive("exec", &["FIELD", "OBJECT"], "Int"),
-                directive("schemaOnly", &["OBJECT"], "Int"),
-                SubgraphType::Union(UnionType {
-                    name: "_Entity".into(),
-                    members: IndexSet::default(),
-                    contexts: IndexSet::default(),
-                    tags: IndexSet::default(),
-                    inaccessible: false,
-                    is_definition: true,
-                    description: None,
-                    ast: Ast::default(),
-                }),
-            ],
+            vec![SubgraphType::Union(Box::new(UnionType {
+                name: "_Entity".into(),
+                members: IndexSet::default(),
+                contexts: IndexSet::default(),
+                tags: IndexSet::default(),
+                inaccessible: false,
+                is_definition: true,
+                description: None,
+                ast: Ast::default(),
+            }))],
         );
+        a.directives.extend([
+            directive("exec", &["FIELD", "OBJECT"], "Int"),
+            directive("schemaOnly", &["OBJECT"], "Int"),
+        ]);
         a.specs.tag = true;
         a.specs.cost.used = true;
         a.specs.cost.names.cost = Some("".into());
@@ -845,7 +982,7 @@ mod tests {
             identity: "https://specs.apollo.dev/link".into(),
             imports: vec![],
         });
-        builder.visit_subgraph_state(Rc::new(a));
+        builder.visit_subgraph_state(Box::leak(Box::new(Rc::new(a))));
 
         let state = builder.get_supergraph_state();
         assert!(state.specs.tag);

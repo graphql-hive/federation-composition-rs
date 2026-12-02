@@ -92,7 +92,7 @@ fn directive<'a>(directive_node: &'a Directive, context: &mut SubgraphValidation
     let output_type = named_type_from_type_node(annotated_field_type);
     let target_type = context
         .get_subgraph_object_or_interface_types()
-        .get(&output_type.name.value)
+        .get(output_type.name.value.as_str())
         .cloned();
 
     let printed_annotated_field_type = print(annotated_field_type);
@@ -106,7 +106,10 @@ fn directive<'a>(directive_node: &'a Directive, context: &mut SubgraphValidation
     };
 
     if target_type.is_none() {
-        let named_types = context.get_subgraph_union_types().get(&output_type.name.value).cloned();
+        let named_types = context
+            .get_subgraph_union_types()
+            .get(output_type.name.value.as_str())
+            .cloned();
 
         if let Some(named_types) = named_types {
             for named_type in &named_types {
@@ -383,7 +386,7 @@ impl<'a> VisitFieldsInterceptor<'a> for ProvidesFieldsInterceptor<'_> {
                 let key_fields = parse_fields(&fields_value.value)?;
                 let Some(merged_type_def) = context
                     .get_subgraph_object_or_interface_types()
-                    .get(&info.type_definition.name.value)
+                    .get(info.type_definition.name.value.as_str())
                     .cloned()
                 else {
                     return Err(JsError::error(format!(

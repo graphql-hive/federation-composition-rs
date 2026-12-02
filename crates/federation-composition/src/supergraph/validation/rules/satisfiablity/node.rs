@@ -6,10 +6,11 @@
 
 use std::cell::RefCell;
 use std::fmt;
+use std::rc::Rc;
 
-use super::graph::Graph;
+use smallvec::SmallVec;
 
-use crate::utils::collections::{IndexMap, IndexSet};
+use crate::utils::collections::IndexMap;
 
 use super::contexts::ContextMask;
 use super::helpers::OverrideLabels;
@@ -21,130 +22,184 @@ use crate::supergraph::composition::union_type::UnionTypeState;
 
 /// Index of a node in its graph (`node.index`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct NodeId(pub usize);
+pub struct NodeId(u32);
 
-/// PERF: an interned graph name. The TS compares graph names as strings (`visitedGraphs`,
-/// `resolvedGraphs`, the resolvability cache); comparing interned ids is equivalent because
+impl NodeId {
+    pub fn new(index: usize) -> Self {
+        NodeId(index as u32)
+    }
+
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// An interned graph name. The TS compares graph names as strings (`visitedGraphs`,
+/// `resolvedGraphs`, the resolvability records); comparing interned ids is equivalent because
 /// [`GraphNames`] gives equal names the same id and different names different ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GraphNameId(u32);
 
-/// PERF: a list of graph names that is only pushed to and searched (`resolvedGraphs` of
-/// `findIndirectPaths`), as a bit set over the interned ids: it can hold every subgraph, and
-/// `includes` on an array is linear.
-#[derive(Debug, Default)]
+impl GraphNameId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    pub fn from_index(index: u32) -> Self {
+        GraphNameId(index)
+    }
+}
+
+/// A set of graph names (`visitedGraphs`, `resolvedGraphs`), as a bit set over the interned
+/// ids. The first 128 subgraphs fit inline, so copying a set does not allocate.
+/// NOTE(port): the TS keeps arrays; only `includes` and `push`-if-missing are used on them, and
+/// their order only shows in log messages, which list the graphs in id order here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GraphNameSet {
-    bits: Vec<u64>,
+    bits: SmallVec<[u64; 2]>,
 }
 
 impl GraphNameSet {
-    pub fn contains(&self, id: &GraphNameId) -> bool {
+    /// The bits of the graphs `64 * i..64 * (i + 1)`.
+    pub fn word(&self, i: usize) -> u64 {
+        self.bits.get(i).copied().unwrap_or(0)
+    }
+
+    pub fn contains(&self, id: GraphNameId) -> bool {
         let i = id.0 as usize;
         self.bits.get(i / 64).is_some_and(|word| word & (1 << (i % 64)) != 0)
     }
 
-    pub fn push(&mut self, id: GraphNameId) {
+    pub fn insert(&mut self, id: GraphNameId) {
         let i = id.0 as usize;
         if self.bits.len() <= i / 64 {
             self.bits.resize(i / 64 + 1, 0);
         }
         self.bits[i / 64] |= 1 << (i % 64);
     }
+
+    /// `concatIfNotExistsString(set, id)`.
+    pub fn with(&self, id: GraphNameId) -> Self {
+        let mut set = self.clone();
+        set.insert(id);
+        set
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = GraphNameId> + '_ {
+        self.bits.iter().enumerate().flat_map(|(i, &word)| {
+            (0..64)
+                .filter(move |bit| word & (1 << bit) != 0)
+                .map(move |bit| GraphNameId((i * 64 + bit) as u32))
+        })
+    }
 }
 
-/// PERF: a string interner. Equal strings get equal ids, different strings different ids.
+/// A field name with its interned id. Equal names have equal ids, so comparing and looking up
+/// field names while walking never touches the string.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldName<'s> {
+    name: &'s str,
+    id: u32,
+}
+
+impl<'s> FieldName<'s> {
+    /// The interned id.
+    pub fn id(self) -> u32 {
+        self.id
+    }
+
+    pub fn as_str(self) -> &'s str {
+        self.name
+    }
+}
+
+impl PartialEq for FieldName<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for FieldName<'_> {}
+
+impl std::hash::Hash for FieldName<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+impl fmt::Display for FieldName<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name)
+    }
+}
+
+/// For tests: `name` interned in one interner per thread.
+#[cfg(test)]
+pub fn test_field_name(name: &'static str) -> FieldName<'static> {
+    thread_local!(static NAMES: &'static FieldNames<'static> = Box::leak(Box::default()));
+    NAMES.with(|names| names.intern(name))
+}
+
+/// The field names of one `Supergraph`'s graphs and selections, interned when the graphs are
+/// built.
 #[derive(Debug, Default)]
-pub struct Names {
-    names: RefCell<IndexSet<String>>,
+pub struct FieldNames<'s> {
+    ids: RefCell<IndexMap<&'s str, u32>>,
 }
 
-/// An id from [`Names`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct NameId(u32);
-
-impl Names {
-    pub fn intern(&self, name: &str) -> NameId {
-        if let Some(index) = self.names.borrow().get_index_of(name) {
-            return NameId(index as u32);
-        }
-        let (index, _) = self.names.borrow_mut().insert_full(name.to_string());
-        NameId(index as u32)
-    }
-
-    pub fn get(&self, id: NameId) -> String {
-        self.names.borrow()[id.0 as usize].clone()
+impl<'s> FieldNames<'s> {
+    pub fn intern(&self, name: &'s str) -> FieldName<'s> {
+        let mut ids = self.ids.borrow_mut();
+        let next = ids.len() as u32;
+        let id = *ids.entry(name).or_insert(next);
+        FieldName { name, id }
     }
 }
 
-/// The graph name interner shared by the graphs of one `Supergraph`.
+/// The graph name interner shared by the graphs of one `Supergraph`. The names live in the
+/// supergraph state, so the table holds borrowed names and an id is an index into it.
 #[derive(Debug, Default)]
-pub struct GraphNames {
-    names: Names,
+pub struct GraphNames<'s> {
+    names: RefCell<Vec<&'s str>>,
 }
 
-impl GraphNames {
-    pub fn intern(&self, name: &str) -> GraphNameId {
-        GraphNameId(self.names.intern(name).0)
+impl<'s> GraphNames<'s> {
+    pub fn intern(&self, name: &'s str) -> GraphNameId {
+        let mut names = self.names.borrow_mut();
+        let index = match names.iter().position(|n| *n == name) {
+            Some(index) => index,
+            None => {
+                names.push(name);
+                names.len() - 1
+            }
+        };
+        GraphNameId(index as u32)
     }
 
-    pub fn name(&self, id: GraphNameId) -> String {
-        self.names.get(NameId(id.0))
+    pub fn len(&self) -> usize {
+        self.names.borrow().len()
+    }
+
+    pub fn name(&self, id: GraphNameId) -> &'s str {
+        self.names.borrow()[id.0 as usize]
     }
 
     /// `graphNames.join(separator)` (logging only).
-    pub fn join(&self, ids: &[GraphNameId], separator: &str) -> String {
-        ids.iter().map(|&id| self.name(id)).collect::<Vec<_>>().join(separator)
+    pub fn join(&self, ids: &GraphNameSet, separator: &str) -> String {
+        ids.iter().map(|id| self.name(id)).collect::<Vec<_>>().join(separator)
     }
 }
 
-/// PERF: an interned "graph name + @provides + contexts" key of `Walker::next_step` (the TS
-/// builds a string per path). Equal strings get equal ids, so comparing ids is comparing the
-/// strings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct GraphComboId(u32);
-
-/// PERF: interns the strings `nextStep` builds for each path (`${graphName}#provides${contextsKey}`
-/// or `${graphName}${contextsKey}`). The string of a `(graph name, @provides, contexts)` triple
-/// is formatted once, and triples whose strings are equal share an id.
-/// Held by the graph whose nodes record the visited combos (the supergraph graph), so ids stay
-/// valid across walks.
-#[derive(Debug, Default)]
-pub struct GraphComboIds {
-    by_triple: RefCell<IndexMap<(GraphNameId, bool, ContextMask), GraphComboId>>,
-    by_string: RefCell<IndexSet<String>>,
-}
-
-impl GraphComboIds {
-    pub fn id(
-        &self,
-        merged_graph: &Graph<'_>,
-        tail: NodeId,
-        has_provides: bool,
-        contexts: &ContextMask,
-    ) -> GraphComboId {
-        let tail_node = merged_graph.node(tail);
-        let triple = (tail_node.graph_name_id, has_provides, contexts.clone());
-        if let Some(&id) = self.by_triple.borrow().get(&triple) {
-            return id;
-        }
-
-        let tail_graph_name = &tail_node.graph_name;
-        // The context key is empty when the supergraph has no `@context`.
-        let contexts_key = if contexts.is_zero() {
-            String::new()
-        } else {
-            format!("#contexts:{contexts}")
-        };
-        let key = if has_provides {
-            format!("{tail_graph_name}#provides{contexts_key}")
-        } else {
-            format!("{tail_graph_name}{contexts_key}")
-        };
-        let (index, _) = self.by_string.borrow_mut().insert_full(key);
-        let id = GraphComboId(index as u32);
-        self.by_triple.borrow_mut().insert(triple, id);
-        id
-    }
+/// The key `nextStep` builds for each path (`${graphName}#provides${contextsKey}` or
+/// `${graphName}${contextsKey}`), as the parts it is made of.
+/// NOTE(port): the TS compares the strings; comparing the parts is the same unless a subgraph
+/// name itself ends with `#provides` or `#contexts:N`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GraphCombo {
+    pub graph: GraphNameId,
+    pub has_provides: bool,
+    /// `None` for no contexts (most paths).
+    pub contexts: Option<Box<ContextMask>>,
 }
 
 /// `typeState` of a node (non-null): a reference into the supergraph state.
@@ -172,45 +227,58 @@ impl NodeTypeState<'_> {
     }
 }
 
-/// `Node`.
+/// The graph a node was created in: shared by all of its nodes, which keep it when they are
+/// moved into the merged graph.
+#[derive(Debug)]
+pub struct GraphOrigin<'s> {
+    pub id: &'s str,
+    pub name: &'s str,
+    /// `name` interned, for the comparisons made while walking.
+    pub name_id: GraphNameId,
+}
+
+/// `Node`. Its names borrow from the supergraph state.
 #[derive(Debug)]
 pub struct Node<'s> {
     pub index: NodeId,
-    pub type_name: String,
+    pub type_name: &'s str,
     /// `null` for specified scalars.
     pub type_state: Option<NodeTypeState<'s>>,
-    pub graph_id: String,
-    pub graph_name: String,
-    /// PERF: `graph_name` interned, for the comparisons made while walking.
-    pub graph_name_id: GraphNameId,
+    graph: Rc<GraphOrigin<'s>>,
     /// Contexts (`@context(name:)`) set by this type, including the ones inherited from
-    /// implemented interfaces and from unions this type is a member of.
-    pub contexts: ContextMask,
-    pub debug_post_fix: String,
+    /// implemented interfaces and from unions this type is a member of; `None` for none (most
+    /// types).
+    contexts: Option<Box<ContextMask>>,
     pub is_leaf: bool,
-    /// `childrenIndex`: `field__X` / `entity__X` / `abstract__X` / `cross-graph__X` to edge
-    /// positions in the head's edge list.
-    /// PERF: one map per key prefix, keyed by `X`, so lookups take a `&str` instead of
-    /// formatting a key. Keys of different prefixes never collide (the prefixes differ in their
-    /// first character), and the map is only read by key, never iterated, so splitting it is
-    /// not observable.
-    field_children_index: IndexMap<String, Vec<usize>>,
-    entity_children_index: IndexMap<String, Vec<usize>>,
-    abstract_children_index: IndexMap<String, Vec<usize>>,
-    cross_graph_children_index: IndexMap<String, Vec<usize>>,
-    /// When a Node is visited, the names of the graphs that lead to it with @provides.
-    visited_graph_combos: RefCell<Vec<Vec<GraphComboId>>>,
+    /// `childrenIndex` of `abstract__X` and `cross-graph__X`: positions in the head's edge list.
+    /// NOTE(port): the TS keys them by type name, but always the node's own one, so each is a
+    /// plain list. `entity__X` is never read.
+    pub abstract_edge_indexes: EdgeIndexes,
+    /// When a Node is visited, the names of the graphs that lead to it with @provides; `None`
+    /// until then (most nodes are never visited this way).
+    // One pointer per node instead of a `Vec`'s three words: few nodes get any combos.
+    #[allow(clippy::box_collection)]
+    visited_graph_combos: RefCell<Option<Box<Vec<Vec<GraphCombo>>>>>,
+}
+
+/// Positions in a head's edge list, in insertion order and without duplicates.
+pub type EdgeIndexes = SmallVec<[u32; 2]>;
+
+/// Appends `edge_at` unless it is listed already.
+pub fn push_edge_index(indexes: &mut EdgeIndexes, edge_at: usize) {
+    let edge_at = edge_at as u32;
+    if !indexes.contains(&edge_at) {
+        indexes.push(edge_at);
+    }
 }
 
 impl<'s> Node<'s> {
     /// `new Node(index, typeName, typeState, graphId, graphName, contexts)`.
     pub fn new(
         index: NodeId,
-        type_name: String,
+        type_name: &'s str,
         type_state: Option<NodeTypeState<'s>>,
-        graph_id: String,
-        graph_name: String,
-        graph_name_id: GraphNameId,
+        graph: Rc<GraphOrigin<'s>>,
         contexts: ContextMask,
     ) -> Self {
         // NOTE(port): the TS throws when `typeState` is `undefined`; `Option` cannot express that
@@ -224,98 +292,68 @@ impl<'s> Node<'s> {
             index,
             type_name,
             type_state,
-            graph_id,
-            graph_name,
-            graph_name_id,
-            contexts,
-            debug_post_fix: String::new(),
+            graph,
+            contexts: (!contexts.is_zero()).then(|| Box::new(contexts)),
             is_leaf,
-            field_children_index: IndexMap::default(),
-            entity_children_index: IndexMap::default(),
-            abstract_children_index: IndexMap::default(),
-            cross_graph_children_index: IndexMap::default(),
-            visited_graph_combos: RefCell::new(Vec::new()),
+            abstract_edge_indexes: EdgeIndexes::new(),
+            visited_graph_combos: RefCell::new(None),
         }
+    }
+
+    pub fn graph(&self) -> &Rc<GraphOrigin<'s>> {
+        &self.graph
+    }
+
+    pub fn graph_id(&self) -> &'s str {
+        self.graph.id
+    }
+
+    pub fn graph_name(&self) -> &'s str {
+        self.graph.name
+    }
+
+    pub fn graph_name_id(&self) -> GraphNameId {
+        self.graph.name_id
     }
 
     /// `withoutState()`: clears the children index and visited combos (used by `addSubgraph`).
     pub fn without_state(mut self) -> Self {
-        self.field_children_index = IndexMap::default();
-        self.entity_children_index = IndexMap::default();
-        self.abstract_children_index = IndexMap::default();
-        self.cross_graph_children_index = IndexMap::default();
-        self.visited_graph_combos = RefCell::new(Vec::new());
+        self.abstract_edge_indexes.clear();
+        self.visited_graph_combos = RefCell::new(None);
         self
     }
 
-    pub fn add_field_edge(&mut self, field_name: &str, edge_at: usize) {
-        Self::push_to_children_index(&mut self.field_children_index, field_name, edge_at);
-    }
-
-    pub fn get_field_edge_indexes(&self, field_name: &str) -> Option<&Vec<usize>> {
-        self.field_children_index.get(field_name)
-    }
-
-    pub fn add_entity_edge(&mut self, type_name: &str, edge_at: usize) {
-        Self::push_to_children_index(&mut self.entity_children_index, type_name, edge_at);
-    }
-
-    // TS: used by `canReachTypeFromType` in `graph.ts`, which is defined here and never called in `src/` either.
-    #[allow(dead_code)]
-    pub fn get_entity_edge_indexes(&self, type_name: &str) -> Option<&Vec<usize>> {
-        self.entity_children_index.get(type_name)
-    }
-
-    pub fn add_abstract_edge(&mut self, type_name: &str, edge_at: usize) {
-        Self::push_to_children_index(&mut self.abstract_children_index, type_name, edge_at);
-    }
-
-    pub fn get_abstract_edge_indexes(&self, type_name: &str) -> Option<&Vec<usize>> {
-        self.abstract_children_index.get(type_name)
-    }
-
-    pub fn add_cross_graph_edge(&mut self, type_name: &str, edge_at: usize) {
-        Self::push_to_children_index(&mut self.cross_graph_children_index, type_name, edge_at);
-    }
-
-    pub fn get_cross_graph_edge_indexes(&self, type_name: &str) -> Option<&Vec<usize>> {
-        self.cross_graph_children_index.get(type_name)
-    }
-
-    fn push_to_children_index(children_index: &mut IndexMap<String, Vec<usize>>, id: &str, edge_at: usize) {
-        match children_index.get_mut(id) {
-            Some(indexes) => {
-                if !indexes.contains(&edge_at) {
-                    indexes.push(edge_at);
-                }
-            }
-            None => {
-                children_index.insert(id.to_string(), vec![edge_at]);
-            }
-        }
+    /// The contexts this type sets, see `contexts`.
+    pub fn contexts(&self) -> Option<&ContextMask> {
+        self.contexts.as_deref()
     }
 
     /// Whether a combination of graph names and @provides that lead to the Node was already
     /// checked. (`labelValues` is unused, as in the TS.)
     pub fn is_graph_combo_visited(
         &self,
-        graph_name_provides_combos: &[GraphComboId],
-        _label_values: &OverrideLabels,
+        graph_name_provides_combos: &[GraphCombo],
+        _label_values: &OverrideLabels<'s>,
     ) -> bool {
         self.visited_graph_combos
             .borrow()
             .iter()
+            .flat_map(|combos| combos.iter())
             .any(|visited_graphs| visited_graphs.iter().all(|g| graph_name_provides_combos.contains(g)))
     }
 
-    pub fn set_graph_combo_as_visited(&self, graph_names: Vec<GraphComboId>) {
-        self.visited_graph_combos.borrow_mut().push(graph_names);
+    pub fn set_graph_combo_as_visited(&self, graph_names: Vec<GraphCombo>) {
+        self.visited_graph_combos
+            .borrow_mut()
+            .get_or_insert_with(Box::default)
+            .push(graph_names);
     }
 }
 
 impl fmt::Display for Node<'_> {
-    /// `toString()`: `${typeName}/${graphName}${debugPostFix}` (lazy in TS; logging only).
+    /// `toString()`: `${typeName}/${graphName}`. NOTE(port): the TS appends a `debugPostFix` to
+    /// duplicated nodes; it only shows in debug logs, so it is dropped.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}{}", self.type_name, self.graph_name, self.debug_post_fix)
+        write!(f, "{}/{}", self.type_name, self.graph.name)
     }
 }

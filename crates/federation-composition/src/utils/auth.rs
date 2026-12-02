@@ -1,6 +1,7 @@
 //! Port of `src/utils/auth.ts`.
 
 use crate::utils::collections::{IndexMap, IndexSet};
+use graphql_core::Atom;
 
 use crate::utils::js::locale_compare;
 
@@ -16,7 +17,7 @@ pub fn merge_scope_policies(policy_a: &[Vec<String>], policy_b: &[Vec<String>]) 
         };
     }
 
-    let mut group_map: IndexMap<String, Vec<String>> = IndexMap::default();
+    let mut group_map: IndexMap<Atom, Vec<String>> = IndexMap::default();
 
     for group_a in policy_a {
         for group_b in policy_b {
@@ -24,13 +25,13 @@ pub fn merge_scope_policies(policy_a: &[Vec<String>], policy_b: &[Vec<String>]) 
             let mut merged: Vec<String> = group_a
                 .iter()
                 .chain(group_b.iter())
-                .cloned()
+                .map(|s| s.to_string())
                 .collect::<IndexSet<String>>()
                 .into_iter()
                 .collect();
             merged.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
             let key = merged.join(",");
-            group_map.insert(key, merged);
+            group_map.insert(key.into(), merged);
         }
     }
 

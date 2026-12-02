@@ -7,6 +7,7 @@
 //! `new Error(messages.join("\n\n"))` when the document is invalid; that validation is ported
 //! below (`assert_valid_sdl` and the rule structs), with graphql-js's messages and order.
 
+use graphql_core::Atom;
 use std::collections::VecDeque;
 use std::sync::LazyLock;
 
@@ -20,35 +21,35 @@ use graphql_core::{
 use crate::utils::js::{JsError, JsResult};
 
 /// `specifiedScalarNames`.
-static SPECIFIED_SCALAR_NAMES: LazyLock<IndexSet<String>> = LazyLock::new(|| {
+static SPECIFIED_SCALAR_NAMES: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
     graphql_core::specified_scalar_types()
         .iter()
-        .map(|t| t.name.to_string())
+        .map(|t| t.name.to_string().into())
         .collect()
 });
 
 /// `getReachableTypes(documentNode)`: the names of all types reachable from the root types.
 /// `Err` is the error `buildASTSchema` throws for an invalid SDL document.
-pub fn get_reachable_types(document_node: &Document) -> JsResult<IndexSet<String>> {
-    let mut reachable_type_names: IndexSet<String> = IndexSet::default();
+pub fn get_reachable_types(document_node: &Document) -> JsResult<IndexSet<Atom>> {
+    let mut reachable_type_names: IndexSet<Atom> = IndexSet::default();
     let schema = build_ast_schema(document_node)?;
-    let mut did_visit_type: IndexSet<String> = IndexSet::default();
+    let mut did_visit_type: IndexSet<Atom> = IndexSet::default();
     let mut type_queue: VecDeque<String> = VecDeque::new();
 
     // NOTE(port): `didVisitType` holds type objects; a schema has one object per type name,
     // so the port tracks names.
     fn process_named_type(
         t_type: &str,
-        did_visit_type: &mut IndexSet<String>,
+        did_visit_type: &mut IndexSet<Atom>,
         type_queue: &mut VecDeque<String>,
-        reachable_type_names: &mut IndexSet<String>,
+        reachable_type_names: &mut IndexSet<Atom>,
     ) {
         if did_visit_type.contains(t_type) || SPECIFIED_SCALAR_NAMES.contains(t_type) {
             return;
         }
-        did_visit_type.insert(t_type.to_string());
+        did_visit_type.insert(t_type.to_string().into());
         type_queue.push_back(t_type.to_string());
-        reachable_type_names.insert(t_type.to_string());
+        reachable_type_names.insert(t_type.to_string().into());
     }
 
     if let Some(query_type) = schema.query_type {
@@ -104,7 +105,7 @@ pub fn get_reachable_types(document_node: &Document) -> JsResult<IndexSet<String
                 }
             }
             SchemaType::Introspection(IntrospectionType::Enum) => {
-                reachable_type_names.insert(current_type.clone());
+                reachable_type_names.insert(current_type.clone().into());
             }
             SchemaType::User(user_type) => match user_type.kind {
                 UserTypeKind::Object => {
@@ -149,7 +150,7 @@ pub fn get_reachable_types(document_node: &Document) -> JsResult<IndexSet<String
                     }
                 }
                 UserTypeKind::Scalar | UserTypeKind::Enum => {
-                    reachable_type_names.insert(current_type.clone());
+                    reachable_type_names.insert(current_type.clone().into());
                 }
                 UserTypeKind::Interface => {
                     // NOTE(port): the TS does not visit the arguments of interface fields.
@@ -214,7 +215,7 @@ pub struct AddDirectiveOnTypesArgs<'a> {
     /// `documentNode`: the supergraph.
     pub document_node: &'a Document,
     /// A set of excluded types, e.g. from `get_reachable_types`.
-    pub excluded_type_names: &'a IndexSet<String>,
+    pub excluded_type_names: &'a IndexSet<Atom>,
     /// Name of the directive to add on the types.
     pub directive_name: &'a str,
 }
@@ -704,7 +705,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueOperationTypesRule {
 /// `UniqueTypeNamesRule`.
 #[derive(Default)]
 struct UniqueTypeNamesRule {
-    known_type_names: IndexSet<String>,
+    known_type_names: IndexSet<Atom>,
 }
 
 impl<'a> Visitor<'a, SdlValidationContext> for UniqueTypeNamesRule {
@@ -716,7 +717,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueTypeNamesRule {
         if self.known_type_names.contains(type_name) {
             cx.report_error(format!("There can be only one type named \"{type_name}\"."));
         } else {
-            self.known_type_names.insert(type_name.to_string());
+            self.known_type_names.insert(type_name.to_string().into());
         }
         VisitAction::Skip
     }
@@ -725,7 +726,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueTypeNamesRule {
 /// `UniqueEnumValueNamesRule`.
 #[derive(Default)]
 struct UniqueEnumValueNamesRule {
-    known_value_names: IndexMap<String, IndexSet<String>>,
+    known_value_names: IndexMap<Atom, IndexSet<Atom>>,
 }
 
 impl<'a> Visitor<'a, SdlValidationContext> for UniqueEnumValueNamesRule {
@@ -736,15 +737,15 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueEnumValueNamesRule {
             _ => return VisitAction::Continue,
         };
         let type_name = node_name(node);
-        let value_names = self.known_value_names.entry(type_name.to_string()).or_default();
+        let value_names = self.known_value_names.entry(type_name.to_string().into()).or_default();
         for value_def in value_nodes {
             let value_name = &value_def.name.value;
-            if value_names.contains(value_name) {
+            if value_names.contains(value_name.as_str()) {
                 cx.report_error(format!(
                     "Enum value \"{type_name}.{value_name}\" can only be defined once."
                 ));
             } else {
-                value_names.insert(value_name.clone());
+                value_names.insert(value_name.to_string().into());
             }
         }
         VisitAction::Skip
@@ -754,7 +755,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueEnumValueNamesRule {
 /// `UniqueFieldDefinitionNamesRule`.
 #[derive(Default)]
 struct UniqueFieldDefinitionNamesRule {
-    known_field_names: IndexMap<String, IndexSet<String>>,
+    known_field_names: IndexMap<Atom, IndexSet<Atom>>,
 }
 
 impl<'a> Visitor<'a, SdlValidationContext> for UniqueFieldDefinitionNamesRule {
@@ -769,12 +770,12 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueFieldDefinitionNamesRule {
             _ => return VisitAction::Continue,
         };
         let type_name = node_name(node);
-        let field_names = self.known_field_names.entry(type_name.to_string()).or_default();
+        let field_names = self.known_field_names.entry(type_name.to_string().into()).or_default();
         for field_name in field_names_of_node {
             if field_names.contains(field_name) {
                 cx.report_error(format!("Field \"{type_name}.{field_name}\" can only be defined once."));
             } else {
-                field_names.insert(field_name.to_string());
+                field_names.insert(field_name.to_string().into());
             }
         }
         VisitAction::Skip
@@ -826,7 +827,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueArgumentDefinitionNamesRule
 /// `UniqueDirectiveNamesRule`.
 #[derive(Default)]
 struct UniqueDirectiveNamesRule {
-    known_directive_names: IndexSet<String>,
+    known_directive_names: IndexSet<Atom>,
 }
 
 impl<'a> Visitor<'a, SdlValidationContext> for UniqueDirectiveNamesRule {
@@ -835,10 +836,10 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueDirectiveNamesRule {
             return VisitAction::Continue;
         };
         let directive_name = &node.name.value;
-        if self.known_directive_names.contains(directive_name) {
+        if self.known_directive_names.contains(directive_name.as_str()) {
             cx.report_error(format!("There can be only one directive named \"@{directive_name}\"."));
         } else {
-            self.known_directive_names.insert(directive_name.clone());
+            self.known_directive_names.insert(directive_name.to_string().into());
         }
         VisitAction::Skip
     }
@@ -855,7 +856,7 @@ static STANDARD_TYPE_NAMES: LazyLock<IndexSet<String>> = LazyLock::new(|| {
 
 /// `KnownTypeNamesRule`.
 struct KnownTypeNamesRule {
-    type_names: IndexSet<String>,
+    type_names: IndexSet<Atom>,
 }
 
 impl KnownTypeNamesRule {
@@ -865,7 +866,7 @@ impl KnownTypeNamesRule {
                 .definitions
                 .iter()
                 .filter(|def| is_type_definition_node(*def))
-                .map(|def| node_name(def.as_node_ref()).to_string())
+                .map(|def| node_name(def.as_node_ref()).to_string().into())
                 .collect(),
         }
     }
@@ -885,21 +886,21 @@ impl<'a> Visitor<'a, SdlValidationContext> for KnownTypeNamesRule {
             return VisitAction::Continue;
         };
         let type_name = &node.name.value;
-        if !self.type_names.contains(type_name) {
+        if !self.type_names.contains(type_name.as_str()) {
             let definition_node = info.ancestors.get(2).copied().or(info.parent);
             let is_sdl = definition_node.is_some_and(is_sdl_node);
-            if is_sdl && STANDARD_TYPE_NAMES.contains(type_name) {
+            if is_sdl && STANDARD_TYPE_NAMES.contains(type_name.as_str()) {
                 return VisitAction::Continue;
             }
 
             let options: Vec<&str> = if is_sdl {
                 STANDARD_TYPE_NAMES
                     .iter()
-                    .chain(self.type_names.iter())
                     .map(String::as_str)
+                    .chain(self.type_names.iter().map(Atom::as_str))
                     .collect()
             } else {
-                self.type_names.iter().map(String::as_str).collect()
+                self.type_names.iter().map(Atom::as_str).collect()
             };
             let suggested_types = suggestion_list(type_name, &options);
             cx.report_error(format!(
@@ -913,23 +914,23 @@ impl<'a> Visitor<'a, SdlValidationContext> for KnownTypeNamesRule {
 
 /// `KnownDirectivesRule`.
 struct KnownDirectivesRule {
-    locations_map: IndexMap<String, Vec<String>>,
+    locations_map: IndexMap<Atom, Vec<String>>,
 }
 
 impl KnownDirectivesRule {
     fn new(document: &Document) -> Self {
-        let mut locations_map: IndexMap<String, Vec<String>> = IndexMap::default();
+        let mut locations_map: IndexMap<Atom, Vec<String>> = IndexMap::default();
         for directive in graphql_core::specified_directives() {
             locations_map.insert(
                 directive.name.value.clone(),
-                directive.locations.iter().map(|l| l.value.clone()).collect(),
+                directive.locations.iter().map(|l| l.value.to_string()).collect(),
             );
         }
         for def in &document.definitions {
             if let Definition::DirectiveDefinition(def) = def {
                 locations_map.insert(
                     def.name.value.clone(),
-                    def.locations.iter().map(|name| name.value.clone()).collect(),
+                    def.locations.iter().map(|name| name.value.to_string()).collect(),
                 );
             }
         }
@@ -943,7 +944,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for KnownDirectivesRule {
             return VisitAction::Continue;
         };
         let name = &node.name.value;
-        let Some(locations) = self.locations_map.get(name) else {
+        let Some(locations) = self.locations_map.get(name.as_str()) else {
             cx.report_error(format!("Unknown directive \"@{name}\"."));
             return VisitAction::Continue;
         };
@@ -1017,15 +1018,15 @@ fn get_directive_location_for_ast_path(ancestors: &[Ancestor<'_>]) -> Option<&'s
 
 /// `UniqueDirectivesPerLocationRule`.
 struct UniqueDirectivesPerLocationRule {
-    unique_directive_map: IndexMap<String, bool>,
-    schema_directives: IndexSet<String>,
-    type_directives_map: IndexMap<String, IndexSet<String>>,
-    directive_directives_map: IndexMap<String, IndexSet<String>>,
+    unique_directive_map: IndexMap<Atom, bool>,
+    schema_directives: IndexSet<Atom>,
+    type_directives_map: IndexMap<Atom, IndexSet<Atom>>,
+    directive_directives_map: IndexMap<Atom, IndexSet<Atom>>,
 }
 
 impl UniqueDirectivesPerLocationRule {
     fn new(document: &Document) -> Self {
-        let mut unique_directive_map: IndexMap<String, bool> = IndexMap::default();
+        let mut unique_directive_map: IndexMap<Atom, bool> = IndexMap::default();
         for directive in graphql_core::specified_directives() {
             unique_directive_map.insert(directive.name.value.clone(), !directive.repeatable);
         }
@@ -1049,14 +1050,16 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueDirectivesPerLocationRule {
             return VisitAction::Continue;
         };
         let mut local_seen_directives = IndexSet::default();
-        let seen_directives: &mut IndexSet<String> =
+        let seen_directives: &mut IndexSet<Atom> =
             if matches!(node.kind(), Kind::SchemaDefinition | Kind::SchemaExtension) {
                 &mut self.schema_directives
             } else if is_type_definition_node(node) || is_type_extension_node(node) {
-                self.type_directives_map.entry(node_name(node).to_string()).or_default()
+                self.type_directives_map
+                    .entry(node_name(node).to_string().into())
+                    .or_default()
             } else if matches!(node.kind(), Kind::DirectiveDefinition | Kind::DirectiveExtension) {
                 self.directive_directives_map
-                    .entry(node_name(node).to_string())
+                    .entry(node_name(node).to_string().into())
                     .or_default()
             } else {
                 &mut local_seen_directives
@@ -1064,13 +1067,13 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueDirectivesPerLocationRule {
 
         for directive in directives {
             let directive_name = &directive.name.value;
-            if self.unique_directive_map.get(directive_name) == Some(&true) {
-                if seen_directives.contains(directive_name) {
+            if self.unique_directive_map.get(directive_name.as_str()) == Some(&true) {
+                if seen_directives.contains(directive_name.as_str()) {
                     cx.report_error(format!(
                         "The directive \"@{directive_name}\" can only be used once at this location."
                     ));
                 } else {
-                    seen_directives.insert(directive_name.clone());
+                    seen_directives.insert(directive_name.to_string().into());
                 }
             }
         }
@@ -1081,7 +1084,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueDirectivesPerLocationRule {
 /// `PossibleTypeExtensionsRule`.
 struct PossibleTypeExtensionsRule {
     /// Type name to the kind of its (last) definition.
-    defined_types: IndexMap<String, Kind>,
+    defined_types: IndexMap<Atom, Kind>,
 }
 
 impl PossibleTypeExtensionsRule {
@@ -1089,7 +1092,7 @@ impl PossibleTypeExtensionsRule {
         let mut defined_types = IndexMap::default();
         for def in &document.definitions {
             if is_type_definition_node(def) {
-                defined_types.insert(node_name(def.as_node_ref()).to_string(), def.kind());
+                defined_types.insert(Atom::from(node_name(def.as_node_ref())), def.kind());
             }
         }
         PossibleTypeExtensionsRule { defined_types }
@@ -1136,7 +1139,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for PossibleTypeExtensionsRule {
                 cx.report_error(format!("Cannot extend non-{kind_str} type \"{type_name}\"."));
             }
         } else {
-            let all_type_names: Vec<&str> = self.defined_types.keys().map(String::as_str).collect();
+            let all_type_names: Vec<&str> = self.defined_types.keys().map(Atom::as_str).collect();
             cx.report_error(format!(
                 "Cannot extend type \"{type_name}\" because it is not defined.{}",
                 did_you_mean(&suggestion_list(type_name, &all_type_names))
@@ -1148,23 +1151,27 @@ impl<'a> Visitor<'a, SdlValidationContext> for PossibleTypeExtensionsRule {
 
 /// `KnownArgumentNamesOnDirectivesRule`.
 struct KnownArgumentNamesOnDirectivesRule {
-    directive_args: IndexMap<String, Vec<String>>,
+    directive_args: IndexMap<Atom, Vec<String>>,
 }
 
 impl KnownArgumentNamesOnDirectivesRule {
     fn new(document: &Document) -> Self {
-        let mut directive_args: IndexMap<String, Vec<String>> = IndexMap::default();
+        let mut directive_args: IndexMap<Atom, Vec<String>> = IndexMap::default();
         for directive in graphql_core::specified_directives() {
             directive_args.insert(
                 directive.name.value.clone(),
-                directive.arguments.iter().map(|arg| arg.name.value.clone()).collect(),
+                directive
+                    .arguments
+                    .iter()
+                    .map(|arg| arg.name.value.to_string())
+                    .collect(),
             );
         }
         for def in &document.definitions {
             if let Definition::DirectiveDefinition(def) = def {
                 directive_args.insert(
                     def.name.value.clone(),
-                    def.arguments.iter().map(|arg| arg.name.value.clone()).collect(),
+                    def.arguments.iter().map(|arg| arg.name.value.to_string()).collect(),
                 );
             }
         }
@@ -1178,10 +1185,10 @@ impl<'a> Visitor<'a, SdlValidationContext> for KnownArgumentNamesOnDirectivesRul
             return VisitAction::Continue;
         };
         let directive_name = &directive_node.name.value;
-        if let Some(known_args) = self.directive_args.get(directive_name) {
+        if let Some(known_args) = self.directive_args.get(directive_name.as_str()) {
             for arg_node in &directive_node.arguments {
                 let arg_name = &arg_node.name.value;
-                if !known_args.contains(arg_name) {
+                if !known_args.iter().any(|known| known == arg_name) {
                     let options: Vec<&str> = known_args.iter().map(String::as_str).collect();
                     let suggestions = suggestion_list(arg_name, &options);
                     cx.report_error(format!(
@@ -1218,8 +1225,8 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueArgumentNamesRule {
 /// `UniqueInputFieldNamesRule`.
 #[derive(Default)]
 struct UniqueInputFieldNamesRule {
-    known_name_stack: Vec<IndexSet<String>>,
-    known_names: IndexSet<String>,
+    known_name_stack: Vec<IndexSet<Atom>>,
+    known_names: IndexSet<Atom>,
 }
 
 impl<'a> Visitor<'a, SdlValidationContext> for UniqueInputFieldNamesRule {
@@ -1230,10 +1237,10 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueInputFieldNamesRule {
             }
             NodeRef::ObjectField(node) => {
                 let field_name = &node.name.value;
-                if self.known_names.contains(field_name) {
+                if self.known_names.contains(field_name.as_str()) {
                     cx.report_error(format!("There can be only one input field named \"{field_name}\"."));
                 } else {
-                    self.known_names.insert(field_name.clone());
+                    self.known_names.insert(field_name.to_string().into());
                 }
             }
             _ => {}
@@ -1252,7 +1259,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueInputFieldNamesRule {
 /// `ProvidedRequiredArgumentsOnDirectivesRule`.
 struct ProvidedRequiredArgumentsOnDirectivesRule {
     /// Directive name to its required arguments (name to printed type).
-    required_args_map: IndexMap<String, IndexMap<String, String>>,
+    required_args_map: IndexMap<Atom, IndexMap<Atom, String>>,
 }
 
 /// `isRequiredArgumentNode(arg)` (and `isRequiredArgument` for the specified directives).
@@ -1262,13 +1269,13 @@ fn is_required_argument_node(arg: &InputValueDefinition) -> bool {
 
 impl ProvidedRequiredArgumentsOnDirectivesRule {
     fn new(document: &Document) -> Self {
-        let required_args = |args: &[InputValueDefinition]| -> IndexMap<String, String> {
+        let required_args = |args: &[InputValueDefinition]| -> IndexMap<Atom, String> {
             args.iter()
                 .filter(|arg| is_required_argument_node(arg))
                 .map(|arg| (arg.name.value.clone(), graphql_core::print(&arg.ty)))
                 .collect()
         };
-        let mut required_args_map: IndexMap<String, IndexMap<String, String>> = IndexMap::default();
+        let mut required_args_map: IndexMap<Atom, IndexMap<Atom, String>> = IndexMap::default();
         for directive in graphql_core::specified_directives() {
             required_args_map.insert(directive.name.value.clone(), required_args(&directive.arguments));
         }
@@ -1287,7 +1294,7 @@ impl<'a> Visitor<'a, SdlValidationContext> for ProvidedRequiredArgumentsOnDirect
             return VisitAction::Continue;
         };
         let directive_name = &directive_node.name.value;
-        if let Some(required_args) = self.required_args_map.get(directive_name) {
+        if let Some(required_args) = self.required_args_map.get(directive_name.as_str()) {
             let arg_node_map: IndexSet<&str> = directive_node
                 .arguments
                 .iter()
@@ -1517,7 +1524,7 @@ fn or_list(items: &[String]) -> String {
 mod tests {
     use super::*;
 
-    fn reachable(sdl: &str) -> IndexSet<String> {
+    fn reachable(sdl: &str) -> IndexSet<Atom> {
         get_reachable_types(&graphql_core::parse(sdl).unwrap()).unwrap()
     }
 
@@ -1528,8 +1535,8 @@ mod tests {
         }
     }
 
-    fn names(items: &[&str]) -> IndexSet<String> {
-        items.iter().map(|s| s.to_string()).collect()
+    fn names(items: &[&str]) -> IndexSet<Atom> {
+        items.iter().map(|s| Atom::from(&**s)).collect()
     }
 
     #[test]

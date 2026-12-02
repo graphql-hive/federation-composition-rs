@@ -1,6 +1,8 @@
 //! Port of `src/supergraph/composition/directive.ts`.
 
-use crate::utils::collections::{IndexMap, IndexSet};
+use crate::supergraph::composition::common::AtomSet;
+use crate::utils::collections::IndexMap;
+use graphql_core::Atom;
 use graphql_core::Definition;
 
 use super::ast::{create_directive_node, DirectiveAst, FieldArgumentAst};
@@ -19,13 +21,13 @@ pub fn directive_builder() -> DirectiveBuilder {
     DirectiveBuilder
 }
 
-impl TypeBuilder<Directive, DirectiveState> for DirectiveBuilder {
+impl<'a> TypeBuilder<'a, Directive, DirectiveState> for DirectiveBuilder {
     fn visit_subgraph_state(
         &mut self,
-        graph: &Graph,
-        state: &mut IndexMap<String, DirectiveState>,
-        directive_name: &str,
-        directive: &Directive,
+        graph: &'a Graph,
+        state: &mut IndexMap<Atom, DirectiveState>,
+        directive_name: &'a str,
+        directive: &'a Directive,
     ) {
         // Because the visitor is called from leaf to root (it's using "leave"),
         // we can assume that @composeDirective was already visited and set the composed flag.
@@ -39,7 +41,7 @@ impl TypeBuilder<Directive, DirectiveState> for DirectiveBuilder {
         let directive_state = get_or_create_directive(state, directive_name);
 
         for location in &directive.locations {
-            directive_state.locations.insert(location.clone());
+            directive_state.locations.insert(location.to_string().into());
         }
 
         if directive.repeatable {
@@ -57,12 +59,12 @@ impl TypeBuilder<Directive, DirectiveState> for DirectiveBuilder {
         for arg in directive.args.values() {
             let arg_state = get_or_create_arg(directive_state, &arg.name, &arg.r#type, arg.kind);
 
-            for tag in &arg.tags {
-                arg_state.tags.insert(tag.clone());
+            for tag in &arg.details().tags {
+                arg_state.tags.insert(tag.to_string().into());
             }
 
             if arg.r#type.ends_with('!') {
-                arg_state.r#type = arg.r#type.clone();
+                arg_state.r#type = arg.r#type.to_string().into();
             }
 
             for directive in &arg.ast.directives {
@@ -82,7 +84,7 @@ impl TypeBuilder<Directive, DirectiveState> for DirectiveBuilder {
             arg_state.by_graph.insert(
                 graph.id.clone(),
                 ArgStateInGraph {
-                    r#type: arg.r#type.clone(),
+                    r#type: arg.r#type.to_string().into(),
                     kind: arg.kind,
                     default_value: arg.default_value.clone(),
                     version: graph.version,
@@ -94,7 +96,7 @@ impl TypeBuilder<Directive, DirectiveState> for DirectiveBuilder {
         directive_state.by_graph.insert(
             graph.id.clone(),
             DirectiveStateInGraph {
-                locations: directive.locations.clone(),
+                locations: directive.locations.clone().into(),
                 repeatable: directive.repeatable,
                 version: graph.version,
             },
@@ -109,7 +111,7 @@ impl TypeBuilder<Directive, DirectiveState> for DirectiveBuilder {
     ) -> JsResult<Definition> {
         create_directive_node(DirectiveAst {
             name: directive.name.clone(),
-            locations: directive.locations.iter().cloned().collect(),
+            locations: directive.locations.iter().map(|s| s.to_string()).collect(),
             repeatable: directive.repeatable,
             arguments: directive
                 .args
@@ -119,7 +121,7 @@ impl TypeBuilder<Directive, DirectiveState> for DirectiveBuilder {
                     r#type: arg.r#type.clone(),
                     kind: arg.kind,
                     cost: None,
-                    tags: arg.tags.iter().cloned().collect(),
+                    tags: arg.tags.iter().map(|s| s.to_string()).collect(),
                     inaccessible: arg.inaccessible,
                     default_value: arg.default_value.clone(),
                     ast: convert_to_const(&arg.ast.directives),
@@ -135,19 +137,19 @@ impl TypeBuilder<Directive, DirectiveState> for DirectiveBuilder {
 /// `DirectiveState` (`kind: "directive"`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DirectiveState {
-    pub name: String,
+    pub name: Atom,
     pub by_graph: MapByGraph<DirectiveStateInGraph>,
     pub is_executable: bool,
     pub composed: bool,
-    pub locations: IndexSet<String>,
+    pub locations: AtomSet,
     pub repeatable: bool,
-    pub args: IndexMap<String, DirectiveArgState>,
+    pub args: IndexMap<Atom, DirectiveArgState>,
 }
 
 /// `DirectiveStateInGraph`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DirectiveStateInGraph {
-    pub locations: IndexSet<String>,
+    pub locations: AtomSet,
     pub repeatable: bool,
     pub version: FederationVersion,
 }
@@ -155,10 +157,10 @@ pub struct DirectiveStateInGraph {
 /// `DirectiveArgState`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DirectiveArgState {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
-    pub tags: IndexSet<String>,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub default_value: Option<String>,
     pub by_graph: MapByGraph<ArgStateInGraph>,
@@ -168,20 +170,20 @@ pub struct DirectiveArgState {
 /// `ArgStateInGraph`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArgStateInGraph {
-    pub r#type: String,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub default_value: Option<String>,
     pub version: FederationVersion,
 }
 
 fn get_or_create_directive<'s>(
-    state: &'s mut IndexMap<String, DirectiveState>,
+    state: &'s mut IndexMap<Atom, DirectiveState>,
     directive_name: &str,
 ) -> &'s mut DirectiveState {
     get_or_insert_with(state, directive_name, || DirectiveState {
-        name: directive_name.to_string(),
-        locations: IndexSet::default(),
-        by_graph: IndexMap::default(),
+        name: directive_name.to_string().into(),
+        locations: AtomSet::default(),
+        by_graph: MapByGraph::default(),
         args: IndexMap::default(),
         repeatable: false,
         is_executable: false,
@@ -196,14 +198,14 @@ fn get_or_create_arg<'s>(
     arg_kind: ArgumentKind,
 ) -> &'s mut DirectiveArgState {
     get_or_insert_with(&mut directive_state.args, arg_name, || DirectiveArgState {
-        name: arg_name.to_string(),
-        r#type: arg_type.to_string(),
+        name: arg_name.to_string().into(),
+        r#type: arg_type.to_string().into(),
         kind: arg_kind,
         inaccessible: false,
-        tags: IndexSet::default(),
+        tags: AtomSet::default(),
         default_value: None,
-        by_graph: IndexMap::default(),
-        ast: Ast { directives: vec![] },
+        by_graph: MapByGraph::default(),
+        ast: Ast::default(),
     })
 }
 
@@ -230,7 +232,7 @@ mod tests {
     fn graph(id: &str) -> Graph {
         Graph {
             id: id.into(),
-            name: id.to_lowercase(),
+            name: id.to_lowercase().into(),
             version: FederationVersion::V2_3,
             url: None,
         }
@@ -242,13 +244,10 @@ mod tests {
             r#type: ty.into(),
             kind: ArgumentKind::Scalar,
             inaccessible: false,
-            tags: IndexSet::default(),
-            cost: None,
             default_value: default_value.map(String::from),
-            from_context: None,
             description: None,
-            deprecated: None,
             ast: Ast::default(),
+            details: None,
         }
     }
 
@@ -257,8 +256,8 @@ mod tests {
             name: "d".into(),
             composed,
             repeatable: false,
-            locations: locations.iter().map(|l| l.to_string()).collect(),
-            args: [("a".to_string(), arg)].into_iter().collect(),
+            locations: locations.iter().map(|l| Atom::from(&**l)).collect(),
+            args: [(Atom::from("a"), arg)].into_iter().collect(),
         }
     }
 

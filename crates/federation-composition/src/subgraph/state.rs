@@ -1,7 +1,7 @@
 //! Port of `src/subgraph/state.ts`: the state of one subgraph, built while its SDL is visited.
 //!
 //! Representation (see "Design decisions" in `crates/PORTING.md`):
-//! - `SubgraphState` owns everything; types live in `types: IndexMap<String, SubgraphType>`.
+//! - `SubgraphState` owns everything; types live in `types: IndexMap<Atom, SubgraphType>`.
 //! - `createSubgraphStateBuilder` returns an object of factories closing over `state`; here it
 //!   is [`SubgraphStateBuilder`], which owns the state and the captured locals. Each TS factory
 //!   (`objectTypeFactory(state, ...)`) is a short-lived borrowing struct obtained from the
@@ -12,10 +12,10 @@
 //! - AST directives stored in the state (`ast.directives`) are owned clones of the document's
 //!   nodes.
 
-use crate::utils::collections::{IndexMap, IndexSet};
+use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
 use graphql_core::{
-    specified_scalar_types, Ancestor, Definition, Directive as DirectiveNode, DirectiveDefinition, DirectiveLocation,
-    Document, EnumValueDefinition, FieldDefinition, InputValueDefinition, InterfaceTypeDefinition,
+    specified_scalar_types, Ancestor, Atom, Definition, Directive as DirectiveNode, DirectiveDefinition,
+    DirectiveLocation, Document, EnumValueDefinition, FieldDefinition, InputValueDefinition, InterfaceTypeDefinition,
     InterfaceTypeExtension, NodeRef, ObjectTypeDefinition, ObjectTypeExtension, OperationType, ScalarTypeDefinition,
     SchemaDefinition, StringValue, Type, UnionTypeDefinition, UnionTypeExtension, Value, VisitAction, VisitInfo,
     Visitor,
@@ -30,16 +30,17 @@ use crate::subgraph::validation::validation_context::SubgraphValidationContext;
 use crate::utils::auth::merge_scope_policies;
 use crate::utils::js::{JsError, JsResult};
 
-/// `SubgraphType`.
+/// `SubgraphType`. Boxed, so each entry of a subgraph's types takes the size of its own kind.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SubgraphType {
-    Object(ObjectType),
-    Interface(InterfaceType),
-    InputObject(InputObjectType),
-    Union(UnionType),
-    Enum(EnumType),
-    Scalar(ScalarType),
-    Directive(Directive),
+    Object(Box<ObjectType>),
+    Interface(Box<InterfaceType>),
+    InputObject(Box<InputObjectType>),
+    Union(Box<UnionType>),
+    Enum(Box<EnumType>),
+    Scalar(Box<ScalarType>),
+    // NOTE(port): the TS union still lists `Directive`, but directives live in
+    // `SubgraphState::directives` (their own namespace), never in `types`.
 }
 
 impl SubgraphType {
@@ -52,7 +53,6 @@ impl SubgraphType {
             SubgraphType::Union(_) => TypeKind::Union,
             SubgraphType::Enum(_) => TypeKind::Enum,
             SubgraphType::Scalar(_) => TypeKind::Scalar,
-            SubgraphType::Directive(_) => TypeKind::Directive,
         }
     }
 
@@ -65,7 +65,6 @@ impl SubgraphType {
             SubgraphType::Union(t) => &t.name,
             SubgraphType::Enum(t) => &t.name,
             SubgraphType::Scalar(t) => &t.name,
-            SubgraphType::Directive(t) => &t.name,
         }
     }
 }
@@ -79,7 +78,8 @@ pub enum TypeKind {
     Union,
     Scalar,
     InputObject,
-    Directive,
+    // NOTE(port): TS's `DIRECTIVE` is never a subgraph type's kind any more (directives have
+    // their own map), so it has no variant here.
 }
 
 /// `ArgumentKind`.
@@ -108,18 +108,56 @@ impl ArgumentKind {
 /// `{ directives: DirectiveNode[] }`, the `ast` property of every state object.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ast {
-    pub directives: Vec<DirectiveNode>,
+    pub directives: DirectiveList,
+}
+
+/// A list of directive nodes that is usually empty: one pointer, allocated on the first push.
+/// It reads as a `Vec<DirectiveNode>`.
+#[derive(Clone, Debug, Default, PartialEq)]
+// The box makes an empty list one pointer instead of a `Vec`'s three words.
+#[allow(clippy::box_collection)]
+pub struct DirectiveList(Option<Box<Vec<DirectiveNode>>>);
+
+static NO_DIRECTIVES: Vec<DirectiveNode> = Vec::new();
+
+impl std::ops::Deref for DirectiveList {
+    type Target = Vec<DirectiveNode>;
+
+    fn deref(&self) -> &Vec<DirectiveNode> {
+        self.0.as_deref().unwrap_or(&NO_DIRECTIVES)
+    }
+}
+
+impl std::ops::DerefMut for DirectiveList {
+    fn deref_mut(&mut self) -> &mut Vec<DirectiveNode> {
+        self.0.get_or_insert_default()
+    }
+}
+
+impl From<Vec<DirectiveNode>> for DirectiveList {
+    fn from(directives: Vec<DirectiveNode>) -> Self {
+        DirectiveList((!directives.is_empty()).then(|| Box::new(directives)))
+    }
+}
+
+impl<'a> IntoIterator for &'a DirectiveList {
+    type Item = &'a DirectiveNode;
+    type IntoIter = std::slice::Iter<'a, DirectiveNode>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        (**self).iter()
+    }
 }
 
 /// `Directive` (`kind: TypeKind.DIRECTIVE`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Directive {
-    pub name: String,
+    pub name: Atom,
     /// Marked by @composeDirective directive as a composed directive.
     pub composed: bool,
     pub repeatable: bool,
-    pub locations: IndexSet<String>,
-    pub args: IndexMap<String, Argument>,
+    pub locations: IndexSet<Atom>,
+    pub args: IndexMap<Atom, Argument>,
 }
 
 impl Directive {
@@ -133,13 +171,13 @@ impl Directive {
 /// `ScalarType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScalarType {
-    pub name: String,
+    pub name: Atom,
     pub inaccessible: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub authenticated: bool,
     pub cost: Option<f64>,
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub description: Option<Description>,
     pub specified_by: Option<String>,
     pub ast: Ast,
@@ -157,22 +195,22 @@ pub enum ExtensionType {
 /// `ObjectType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ObjectType {
-    pub name: String,
-    pub fields: IndexMap<String, Field>,
-    pub contexts: IndexSet<String>,
+    pub name: Atom,
+    pub fields: IndexMap<Atom, Field>,
+    pub contexts: IndexSet<Atom>,
     pub extension: bool,
     pub extension_type: Option<ExtensionType>,
     pub external: bool,
     pub keys: Vec<Key>,
-    pub fields_used_as_keys: IndexSet<String>,
+    pub fields_used_as_keys: IndexSet<Atom>,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
     pub shareable: bool,
-    pub tags: IndexSet<String>,
-    pub interfaces: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
+    pub interfaces: IndexSet<Atom>,
     pub is_definition: bool,
     pub description: Option<Description>,
     pub deprecated: Option<Deprecated>,
@@ -182,30 +220,30 @@ pub struct ObjectType {
 /// `InterfaceType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterfaceType {
-    pub name: String,
-    pub fields: IndexMap<String, Field>,
-    pub contexts: IndexSet<String>,
-    pub fields_used_as_keys: IndexSet<String>,
+    pub name: Atom,
+    pub fields: IndexMap<Atom, Field>,
+    pub contexts: IndexSet<Atom>,
+    pub fields_used_as_keys: IndexSet<Atom>,
     pub extension: bool,
     pub keys: Vec<Key>,
     pub inaccessible: bool,
-    pub tags: IndexSet<String>,
-    pub interfaces: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
+    pub interfaces: IndexSet<Atom>,
     pub is_definition: bool,
     pub is_interface_object: bool,
     pub description: Option<Description>,
-    pub implemented_by: IndexSet<String>,
+    pub implemented_by: IndexSet<Atom>,
     pub ast: Ast,
 }
 
 /// `InputObjectType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputObjectType {
-    pub name: String,
-    pub fields: IndexMap<String, InputField>,
+    pub name: Atom,
+    pub fields: IndexMap<Atom, InputField>,
     pub extension: bool,
     pub inaccessible: bool,
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub is_definition: bool,
     pub description: Option<Description>,
     pub ast: Ast,
@@ -216,10 +254,10 @@ pub struct InputObjectType {
 /// `UnionType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnionType {
-    pub name: String,
-    pub members: IndexSet<String>,
-    pub contexts: IndexSet<String>,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub members: IndexSet<Atom>,
+    pub contexts: IndexSet<Atom>,
+    pub tags: IndexSet<Atom>,
     pub inaccessible: bool,
     pub is_definition: bool,
     pub description: Option<Description>,
@@ -229,34 +267,48 @@ pub struct UnionType {
 /// `EnumType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnumType {
-    pub name: String,
-    pub values: IndexMap<String, EnumValue>,
+    pub name: Atom,
+    pub values: IndexMap<Atom, EnumValue>,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
-    pub tags: IndexSet<String>,
+    pub tags: IndexSet<Atom>,
     pub is_definition: bool,
     pub description: Option<Description>,
     pub referenced_by_input_type: bool,
     pub referenced_by_output_type: bool,
-    pub input_type_references: IndexSet<String>,
-    pub output_type_references: IndexSet<String>,
+    pub input_type_references: IndexSet<Atom>,
+    pub output_type_references: IndexSet<Atom>,
     pub ast: Ast,
 }
 
 /// `Field` (object and interface fields).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
-    pub name: String,
+    pub name: Atom,
     /// The printed output type (`printOutputType`), `"MISSING"` until set.
-    pub r#type: String,
+    pub r#type: Atom,
     pub is_leaf: bool,
-    pub args: IndexMap<String, Argument>,
+    pub args: IndexMap<Atom, Argument>,
     pub external: bool,
     pub inaccessible: bool,
     pub authenticated: bool,
+    pub extension: bool,
+    pub required: bool,
+    pub provided: bool,
+    pub shareable: bool,
+    pub used_as_key: bool,
+    pub used: bool,
+    pub description: Option<Description>,
+    pub ast: Ast,
+    pub(crate) details: Option<Box<FieldDetails>>,
+}
+
+/// The parts of a [`Field`] most fields do not set, boxed so a plain field stays small.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldDetails {
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
@@ -265,43 +317,116 @@ pub struct Field {
     pub override_label: Option<String>,
     pub provides: Option<String>,
     pub requires: Option<String>,
-    pub extension: bool,
-    pub required: bool,
-    pub provided: bool,
-    pub shareable: bool,
-    pub used_as_key: bool,
-    pub used: bool,
-    pub tags: IndexSet<String>,
-    pub description: Option<Description>,
+    pub tags: IndexSet<Atom>,
     pub deprecated: Option<Deprecated>,
-    pub ast: Ast,
+}
+
+impl FieldDetails {
+    const EMPTY: FieldDetails = FieldDetails {
+        policies: Vec::new(),
+        scopes: Vec::new(),
+        cost: None,
+        list_size: None,
+        r#override: None,
+        override_label: None,
+        provides: None,
+        requires: None,
+        tags: IndexSet::with_hasher(AHashBuilder),
+        deprecated: None,
+    };
+}
+
+impl Default for FieldDetails {
+    fn default() -> Self {
+        FieldDetails::EMPTY
+    }
+}
+
+impl Field {
+    /// The rarely set parts, empty when none is set.
+    pub fn details(&self) -> &FieldDetails {
+        static EMPTY: FieldDetails = FieldDetails::EMPTY;
+        self.details.as_deref().unwrap_or(&EMPTY)
+    }
+
+    pub fn details_mut(&mut self) -> &mut FieldDetails {
+        self.details.get_or_insert_default()
+    }
 }
 
 /// `InputField`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputField {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub inaccessible: bool,
-    pub tags: IndexSet<String>,
-    pub cost: Option<f64>,
     /// The printed default value (`print(node.defaultValue)`).
     pub default_value: Option<String>,
+    pub description: Option<Description>,
+    pub ast: Ast,
+    pub(crate) details: Option<Box<InputFieldDetails>>,
+}
+
+/// The parts of an [`InputField`] most input fields do not set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputFieldDetails {
+    pub tags: IndexSet<Atom>,
+    pub cost: Option<f64>,
+    pub deprecated: Option<Deprecated>,
+}
+
+impl InputFieldDetails {
+    const EMPTY: InputFieldDetails = InputFieldDetails {
+        tags: IndexSet::with_hasher(AHashBuilder),
+        cost: None,
+        deprecated: None,
+    };
+}
+
+impl Default for InputFieldDetails {
+    fn default() -> Self {
+        InputFieldDetails::EMPTY
+    }
+}
+
+impl InputField {
+    /// The rarely set parts, empty when none is set.
+    pub fn details(&self) -> &InputFieldDetails {
+        static EMPTY: InputFieldDetails = InputFieldDetails::EMPTY;
+        self.details.as_deref().unwrap_or(&EMPTY)
+    }
+
+    pub fn details_mut(&mut self) -> &mut InputFieldDetails {
+        self.details.get_or_insert_default()
+    }
+}
+
+/// `EnumValue`. Its name is its key in [`EnumType::values`]. Most values have no tags,
+/// description, deprecation or directives, so those are behind one box.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EnumValue {
+    pub inaccessible: bool,
+    details: Option<Box<EnumValueDetails>>,
+}
+
+/// The rarely set parts of an [`EnumValue`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EnumValueDetails {
+    pub tags: IndexSet<Atom>,
     pub description: Option<Description>,
     pub deprecated: Option<Deprecated>,
     pub ast: Ast,
 }
 
-/// `EnumValue`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct EnumValue {
-    pub name: String,
-    pub inaccessible: bool,
-    pub tags: IndexSet<String>,
-    pub description: Option<Description>,
-    pub deprecated: Option<Deprecated>,
-    pub ast: Ast,
+impl EnumValue {
+    pub fn details(&self) -> Option<&EnumValueDetails> {
+        self.details.as_deref()
+    }
+
+    fn details_mut(&mut self) -> &mut EnumValueDetails {
+        self.details.get_or_insert_default()
+    }
 }
 
 /// `fromContext?: { context, selection }`.
@@ -314,17 +439,50 @@ pub struct FromContext {
 /// `Argument` (field and directive arguments).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub inaccessible: bool,
-    pub tags: IndexSet<String>,
-    pub cost: Option<f64>,
     pub default_value: Option<String>,
-    pub from_context: Option<FromContext>,
     pub description: Option<Description>,
-    pub deprecated: Option<Deprecated>,
     pub ast: Ast,
+    pub(crate) details: Option<Box<ArgumentDetails>>,
+}
+
+/// The parts of an [`Argument`] most arguments do not set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArgumentDetails {
+    pub tags: IndexSet<Atom>,
+    pub cost: Option<f64>,
+    pub from_context: Option<FromContext>,
+    pub deprecated: Option<Deprecated>,
+}
+
+impl ArgumentDetails {
+    const EMPTY: ArgumentDetails = ArgumentDetails {
+        tags: IndexSet::with_hasher(AHashBuilder),
+        cost: None,
+        from_context: None,
+        deprecated: None,
+    };
+}
+
+impl Default for ArgumentDetails {
+    fn default() -> Self {
+        ArgumentDetails::EMPTY
+    }
+}
+
+impl Argument {
+    /// The rarely set parts, empty when none is set.
+    pub fn details(&self) -> &ArgumentDetails {
+        static EMPTY: ArgumentDetails = ArgumentDetails::EMPTY;
+        self.details.as_deref().unwrap_or(&EMPTY)
+    }
+
+    pub fn details_mut(&mut self) -> &mut ArgumentDetails {
+        self.details.get_or_insert_default()
+    }
 }
 
 /// `Key`.
@@ -364,8 +522,9 @@ pub struct ListSize {
 /// `supergraph/composition/common.ts`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubgraphGraph {
-    pub id: String,
-    pub name: String,
+    /// Shared by every per-graph entry of the supergraph state.
+    pub id: Atom,
+    pub name: Atom,
     pub version: FederationVersion,
     pub url: Option<String>,
 }
@@ -374,7 +533,7 @@ pub struct SubgraphGraph {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphInput {
     pub id: String,
-    pub name: String,
+    pub name: Atom,
     pub url: Option<String>,
 }
 
@@ -496,12 +655,136 @@ pub struct SubgraphFederation {
 pub struct SubgraphState {
     pub graph: SubgraphGraph,
     /// `[typeName, Type]`.
-    pub types: IndexMap<String, SubgraphType>,
+    pub types: IndexMap<Atom, SubgraphType>,
+    /// `[directiveName, Directive]`.
+    ///
+    /// Directives live in a namespace of their own in GraphQL,
+    /// so a directive and a type may share a name.
+    pub directives: IndexMap<Atom, Directive>,
     /// If an operation type is defined, the subgraph provides that type.
     pub schema: SubgraphSchema,
     pub links: Vec<Link>,
     pub specs: SubgraphSpecs,
     pub federation: SubgraphFederation,
+    /// Every type's name, kind and whether it is an `@interfaceObject`, in `types` order: what
+    /// `TypesOfTheSameKindRule` reads. Set by [`SubgraphState::without_types`], empty before.
+    pub type_kinds: Vec<TypeKindEntry>,
+}
+
+/// A type of a subgraph as `TypesOfTheSameKindRule` sees it, see [`SubgraphState::type_kinds`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypeKindEntry {
+    pub name: Atom,
+    pub kind: TypeKind,
+    pub is_interface_object: bool,
+}
+
+impl SubgraphState {
+    /// The state without its types, for once the supergraph state is built: what is still read
+    /// then is the subgraph's metadata (graph, schema, links, specs, federation, directives) and
+    /// the types that set a context (`@context`), whose names `@fromContext` checks look up.
+    pub fn without_types(&self) -> SubgraphState {
+        let has_contexts = |ty: &SubgraphType| match ty {
+            SubgraphType::Object(t) => !t.contexts.is_empty(),
+            SubgraphType::Interface(t) => !t.contexts.is_empty(),
+            SubgraphType::Union(t) => !t.contexts.is_empty(),
+            _ => false,
+        };
+        SubgraphState {
+            graph: self.graph.clone(),
+            types: self
+                .types
+                .iter()
+                .filter(|(_, ty)| has_contexts(ty))
+                .map(|(name, ty)| (name.clone(), ty.clone()))
+                .collect(),
+            directives: self.directives.clone(),
+            schema: self.schema.clone(),
+            links: self.links.clone(),
+            specs: self.specs.clone(),
+            federation: self.federation.clone(),
+            type_kinds: self
+                .types
+                .values()
+                .map(|ty| TypeKindEntry {
+                    name: Atom::from(ty.name()),
+                    kind: ty.kind(),
+                    is_interface_object: matches!(ty, SubgraphType::Interface(i) if i.is_interface_object),
+                })
+                .collect(),
+        }
+    }
+
+    /// Drops the spare capacity of every map and list. A built state is only read.
+    pub(crate) fn shrink_to_fit(&mut self) {
+        fn args(args: &mut IndexMap<Atom, Argument>) {
+            args.shrink_to_fit();
+            for arg in args.values_mut() {
+                arg.ast.directives.shrink_to_fit();
+            }
+        }
+        fn fields(fields: &mut IndexMap<Atom, Field>) {
+            fields.shrink_to_fit();
+            for field in fields.values_mut() {
+                field.ast.directives.shrink_to_fit();
+                args(&mut field.args);
+            }
+        }
+        self.types.shrink_to_fit();
+        self.directives.shrink_to_fit();
+        for directive in self.directives.values_mut() {
+            directive.locations.shrink_to_fit();
+            args(&mut directive.args);
+        }
+        for ty in self.types.values_mut() {
+            match ty {
+                SubgraphType::Object(t) => {
+                    fields(&mut t.fields);
+                    t.keys.shrink_to_fit();
+                    t.fields_used_as_keys.shrink_to_fit();
+                    t.interfaces.shrink_to_fit();
+                    t.contexts.shrink_to_fit();
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::Interface(t) => {
+                    fields(&mut t.fields);
+                    t.keys.shrink_to_fit();
+                    t.fields_used_as_keys.shrink_to_fit();
+                    t.interfaces.shrink_to_fit();
+                    t.implemented_by.shrink_to_fit();
+                    t.contexts.shrink_to_fit();
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::InputObject(t) => {
+                    t.fields.shrink_to_fit();
+                    for field in t.fields.values_mut() {
+                        field.ast.directives.shrink_to_fit();
+                    }
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::Union(t) => {
+                    t.members.shrink_to_fit();
+                    t.contexts.shrink_to_fit();
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::Enum(t) => {
+                    t.values.shrink_to_fit();
+                    t.input_type_references.shrink_to_fit();
+                    t.output_type_references.shrink_to_fit();
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+                SubgraphType::Scalar(t) => {
+                    t.tags.shrink_to_fit();
+                    t.ast.directives.shrink_to_fit();
+                }
+            }
+        }
+    }
 }
 
 const MISSING: &str = "MISSING";
@@ -539,17 +822,17 @@ impl RootTypeNames {
 pub struct SubgraphStateBuilder {
     pub state: SubgraphState,
     /// A set of directive names that are marked as composed directives.
-    pub composed_directives: IndexSet<String>,
+    pub composed_directives: IndexSet<Atom>,
     pub root_type_names: RootTypeNames,
     /// `specifiedScalarTypes.map((type) => type.name)`.
     specified_scalars: Vec<String>,
-    leaf_type_names: IndexSet<String>,
-    enum_type_names: IndexSet<String>,
-    input_object_type_names: IndexSet<String>,
+    leaf_type_names: IndexSet<Atom>,
+    enum_type_names: IndexSet<Atom>,
+    input_object_type_names: IndexSet<Atom>,
     /// The names of enum definitions and extensions in `typeDefs`; computed by `visitor()` in
     /// TS (from the same document object, after `validateSubgraph` strips `_Any`, `_Entity`,
     /// `_Service` and `_service`/`_entities`, which does not change enum names).
-    enum_types_by_name: IndexSet<String>,
+    enum_types_by_name: IndexSet<Atom>,
 }
 
 /// `createSubgraphStateBuilder(graph, typeDefs, version, links)`.
@@ -576,12 +859,13 @@ pub fn create_subgraph_state_builder(
 
     let state = SubgraphState {
         graph: SubgraphGraph {
-            id: graph.id.clone(),
+            id: graph.id.as_str().into(),
             name: graph.name.clone(),
             version,
             url: graph.url.clone(),
         },
         types: IndexMap::default(),
+        directives: IndexMap::default(),
         schema: SubgraphSchema::default(),
         links: links_with_directive,
         specs: SubgraphSpecs {
@@ -604,13 +888,14 @@ pub fn create_subgraph_state_builder(
             version,
             imports: federation_link.map(|link| link.imports.clone()).unwrap_or_default(),
         },
+        type_kinds: Vec::new(),
     };
 
     let schema_def = type_defs.definitions.iter().find_map(is_schema_definition);
 
-    let mut leaf_type_names: IndexSet<String> = specified_scalars.iter().cloned().collect();
-    let mut enum_type_names: IndexSet<String> = IndexSet::default();
-    let mut input_object_type_names: IndexSet<String> = IndexSet::default();
+    let mut leaf_type_names: IndexSet<Atom> = specified_scalars.iter().map(Atom::from).collect();
+    let mut enum_type_names: IndexSet<Atom> = IndexSet::default();
+    let mut input_object_type_names: IndexSet<Atom> = IndexSet::default();
 
     for type_def in &type_defs.definitions {
         match type_def {
@@ -646,13 +931,13 @@ pub fn create_subgraph_state_builder(
 
     // NOTE(port): the TS computes `enumTypesByName` in `visitor()`, from the same `typeDefs`
     // object; the enum definitions it reads do not change in between, so it is computed here.
-    let enum_types_by_name: IndexSet<String> = type_defs
+    let enum_types_by_name: IndexSet<Atom> = type_defs
         .definitions
         .iter()
         .filter(|def| is_enum_type(def))
         .filter_map(|def| match def {
-            Definition::EnumTypeDefinition(def) => Some(def.name.value.clone()),
-            Definition::EnumTypeExtension(def) => Some(def.name.value.clone()),
+            Definition::EnumTypeDefinition(def) => Some(def.name.value.to_string().into()),
+            Definition::EnumTypeExtension(def) => Some(def.name.value.clone().clone()),
             _ => None,
         })
         .collect();
@@ -756,8 +1041,11 @@ impl SubgraphStateBuilder {
     }
 
     /// Moves the state out (validate.ts reads `builder.state` once validation is done).
+    /// The built state, without the spare capacity its maps and lists grew while building.
     pub fn into_state(self) -> SubgraphState {
-        self.state
+        let mut state = self.state;
+        state.shrink_to_fit();
+        state
     }
 }
 
@@ -774,7 +1062,7 @@ fn is_interface_object(state: &SubgraphState, type_name: &str) -> bool {
 /// and stops the traversal (see `SubgraphValidationContext::throw`).
 #[derive(Clone, Debug)]
 pub struct SubgraphStateVisitor {
-    enum_types_by_name: IndexSet<String>,
+    enum_types_by_name: IndexSet<Atom>,
 }
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for SubgraphStateVisitor {
@@ -1193,7 +1481,7 @@ fn enum_value_definition(
 
 /// `ScalarTypeDefinition(node)`.
 fn scalar_type_definition(node: &ScalarTypeDefinition, b: &mut SubgraphStateBuilder) -> JsResult<()> {
-    if !b.specified_scalars.contains(&node.name.value) {
+    if !b.specified_scalars.iter().any(|s| *s == node.name.value) {
         b.scalar_type().set_definition(&node.name.value)?;
     }
     Ok(())
@@ -1201,7 +1489,7 @@ fn scalar_type_definition(node: &ScalarTypeDefinition, b: &mut SubgraphStateBuil
 
 /// `Directive(node)`.
 fn directive(node: &DirectiveNode, b: &mut SubgraphStateBuilder, type_node_info: &TypeNodeInfo<'_>) -> JsResult<()> {
-    if b.composed_directives.contains(&node.name.value) {
+    if b.composed_directives.contains(node.name.value.as_str()) {
         let type_def = type_node_info.get_type_def();
         let field_def = type_node_info.get_field_def();
         let enum_value_def = type_node_info.get_value_def();
@@ -1519,7 +1807,7 @@ impl<'s> DirectiveBuilder<'s> {
     pub fn set_location(self, directive_name: &str, location: &str) -> JsResult<()> {
         get_or_create_directive(self.state, directive_name)?
             .locations
-            .insert(location.to_string());
+            .insert(location.into());
         Ok(())
     }
     pub fn set_repeatable(self, directive_name: &str) -> JsResult<()> {
@@ -1540,12 +1828,13 @@ pub struct DirectiveArgBuilder<'s> {
 impl DirectiveArgBuilder<'_> {
     pub fn set_tag(self, directive_name: &str, arg_name: &str, tag: &str) -> JsResult<()> {
         get_or_create_directive_arg(self.state, directive_name, arg_name)?
+            .details_mut()
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_type(self, directive_name: &str, arg_name: &str, arg_type: &str) -> JsResult<()> {
-        get_or_create_directive_arg(self.state, directive_name, arg_name)?.r#type = arg_type.to_string();
+        get_or_create_directive_arg(self.state, directive_name, arg_name)?.r#type = arg_type.to_string().into();
         Ok(())
     }
     pub fn set_kind(self, directive_name: &str, arg_name: &str, arg_kind: ArgumentKind) -> JsResult<()> {
@@ -1583,8 +1872,7 @@ pub fn clean_subgraph_state_from_federation_spec(mut state: SubgraphState) -> Su
 pub fn clean_subgraph_state_from_link_spec(mut state: SubgraphState) -> SubgraphState {
     state.types.shift_remove("link__Import");
     state.types.shift_remove("link__Purpose");
-    state.types.shift_remove("link__Import");
-    state.types.shift_remove("link");
+    state.directives.shift_remove("link");
     state
 }
 
@@ -1623,7 +1911,7 @@ impl ScalarTypeBuilder<'_> {
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
         get_or_create_scalar_type(self.state, type_name)?
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -1710,17 +1998,17 @@ impl<'s> ObjectTypeBuilder<'s> {
 
         get_or_create_object_type(self.state, self.roots, type_name)?
             .interfaces
-            .insert(interface_name.to_string());
+            .insert(interface_name.into());
         get_or_create_interface_type(self.state, interface_name)?
             .implemented_by
-            .insert(type_name.to_string());
+            .insert(type_name.into());
         Ok(())
     }
     pub fn set_key(
         mut self,
         type_name: &str,
         fields: &str,
-        fields_used_in_key: &IndexSet<String>,
+        fields_used_in_key: &IndexSet<Atom>,
         resolvable: bool,
     ) -> JsResult<()> {
         if self.is_interface_object(type_name) {
@@ -1790,7 +2078,7 @@ impl<'s> ObjectTypeBuilder<'s> {
 
         get_or_create_object_type(self.state, self.roots, type_name)?
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_directive(mut self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -1811,7 +2099,7 @@ impl<'s> ObjectTypeBuilder<'s> {
 
         get_or_create_object_type(self.state, self.roots, type_name)?
             .contexts
-            .insert(context_name.to_string());
+            .insert(context_name.into());
         Ok(())
     }
     /// `objectType.field`.
@@ -1848,7 +2136,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
             return self.interface_field().set_type(type_name, field_name, field_type);
         }
 
-        self.field(type_name, field_name)?.r#type = field_type.to_string();
+        self.field(type_name, field_name)?.r#type = field_type.to_string().into();
         Ok(())
     }
     pub fn set_leaf(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -1893,7 +2181,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
             return self.interface_field().set_deprecated(type_name, field_name, reason);
         }
 
-        self.field(type_name, field_name)?.deprecated = Some(Deprecated {
+        self.field(type_name, field_name)?.details_mut().deprecated = Some(Deprecated {
             reason: reason.map(str::to_string),
         });
         Ok(())
@@ -1913,7 +2201,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
 
         let existing = self.field(type_name, field_name)?;
 
-        existing.policies = merge_scope_policies(&existing.policies, policies);
+        existing.details_mut().policies = merge_scope_policies(&existing.details_mut().policies, policies);
         Ok(())
     }
     pub fn set_scopes(self, type_name: &str, field_name: &str, scopes: &[Vec<String>]) -> JsResult<()> {
@@ -1923,7 +2211,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
 
         let existing = self.field(type_name, field_name)?;
 
-        existing.scopes = merge_scope_policies(&existing.scopes, scopes);
+        existing.details_mut().scopes = merge_scope_policies(&existing.details_mut().scopes, scopes);
         Ok(())
     }
     pub fn set_cost(self, type_name: &str, field_name: &str, cost: f64) -> JsResult<()> {
@@ -1931,7 +2219,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
             return self.interface_field().set_cost(type_name, field_name, cost);
         }
 
-        self.field(type_name, field_name)?.cost = Some(cost);
+        self.field(type_name, field_name)?.details_mut().cost = Some(cost);
         Ok(())
     }
     pub fn set_list_size(self, type_name: &str, field_name: &str, list_size: ListSize) -> JsResult<()> {
@@ -1939,7 +2227,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
             return self.interface_field().set_list_size(type_name, field_name, list_size);
         }
 
-        self.field(type_name, field_name)?.list_size = Some(list_size);
+        self.field(type_name, field_name)?.details_mut().list_size = Some(list_size);
         Ok(())
     }
     pub fn set_external(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -1972,16 +2260,16 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
         }
 
         let field = self.field(type_name, field_name)?;
-        field.r#override = Some(r#override.to_string());
-        field.override_label = label.map(str::to_string);
+        field.details_mut().r#override = Some(r#override.to_string());
+        field.details_mut().override_label = label.map(str::to_string);
         Ok(())
     }
     pub fn set_provides(self, type_name: &str, field_name: &str, provides: &str) -> JsResult<()> {
         if self.is_interface_object(type_name) {
-            return Ok(());
+            return self.interface_field().set_provides(type_name, field_name, provides);
         }
 
-        self.field(type_name, field_name)?.provides = Some(provides.to_string());
+        self.field(type_name, field_name)?.details_mut().provides = Some(provides.to_string());
         Ok(())
     }
     pub fn set_requires(self, type_name: &str, field_name: &str, requires: &str) -> JsResult<()> {
@@ -1989,7 +2277,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
             return self.interface_field().set_requires(type_name, field_name, requires);
         }
 
-        self.field(type_name, field_name)?.requires = Some(requires.to_string());
+        self.field(type_name, field_name)?.details_mut().requires = Some(requires.to_string());
         Ok(())
     }
     pub fn mark_as_provided(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -2021,7 +2309,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
             return self.interface_field().set_tag(type_name, field_name, tag);
         }
 
-        self.field(type_name, field_name)?.tags.insert(tag.to_string());
+        self.field(type_name, field_name)?.details_mut().tags.insert(tag.into());
         Ok(())
     }
     pub fn set_used(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -2066,7 +2354,7 @@ impl<'s> ObjectTypeFieldArgBuilder<'s> {
             return self.interface_arg().set_type(type_name, field_name, arg_name, arg_type);
         }
 
-        self.arg(type_name, field_name, arg_name)?.r#type = arg_type.to_string();
+        self.arg(type_name, field_name, arg_name)?.r#type = arg_type.to_string().into();
         Ok(())
     }
     pub fn set_kind(self, type_name: &str, field_name: &str, arg_name: &str, arg_kind: ArgumentKind) -> JsResult<()> {
@@ -2106,7 +2394,7 @@ impl<'s> ObjectTypeFieldArgBuilder<'s> {
                 .set_deprecated(type_name, field_name, arg_name, reason);
         }
 
-        self.arg(type_name, field_name, arg_name)?.deprecated = Some(Deprecated {
+        self.arg(type_name, field_name, arg_name)?.details_mut().deprecated = Some(Deprecated {
             reason: reason.map(str::to_string),
         });
         Ok(())
@@ -2167,7 +2455,7 @@ impl<'s> ObjectTypeFieldArgBuilder<'s> {
                 .set_from_context(type_name, field_name, arg_name, from_context);
         }
 
-        self.arg(type_name, field_name, arg_name)?.from_context = Some(from_context);
+        self.arg(type_name, field_name, arg_name)?.details_mut().from_context = Some(from_context);
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, field_name: &str, arg_name: &str, tag: &str) -> JsResult<()> {
@@ -2175,7 +2463,10 @@ impl<'s> ObjectTypeFieldArgBuilder<'s> {
             return self.interface_arg().set_tag(type_name, field_name, arg_name, tag);
         }
 
-        self.arg(type_name, field_name, arg_name)?.tags.insert(tag.to_string());
+        self.arg(type_name, field_name, arg_name)?
+            .details_mut()
+            .tags
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_cost(self, type_name: &str, field_name: &str, arg_name: &str, cost: f64) -> JsResult<()> {
@@ -2183,7 +2474,7 @@ impl<'s> ObjectTypeFieldArgBuilder<'s> {
             return self.interface_arg().set_cost(type_name, field_name, arg_name, cost);
         }
 
-        self.arg(type_name, field_name, arg_name)?.cost = Some(cost);
+        self.arg(type_name, field_name, arg_name)?.details_mut().cost = Some(cost);
         Ok(())
     }
 }
@@ -2207,7 +2498,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
     pub fn set_interface(self, type_name: &str, interface_name: &str) -> JsResult<()> {
         get_or_create_interface_type(self.state, type_name)?
             .interfaces
-            .insert(interface_name.to_string());
+            .insert(interface_name.into());
         Ok(())
     }
     pub fn set_interface_object(self, type_name: &str) -> JsResult<()> {
@@ -2218,7 +2509,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
         self,
         type_name: &str,
         fields: &str,
-        fields_used_in_key: &IndexSet<String>,
+        fields_used_in_key: &IndexSet<Atom>,
         resolvable: bool,
     ) -> JsResult<()> {
         let interface_type = get_or_create_interface_type(self.state, type_name)?;
@@ -2240,7 +2531,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
         get_or_create_interface_type(self.state, type_name)?
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -2253,7 +2544,7 @@ impl<'s> InterfaceTypeBuilder<'s> {
     pub fn add_context(self, type_name: &str, context_name: &str) -> JsResult<()> {
         get_or_create_interface_type(self.state, type_name)?
             .contexts
-            .insert(context_name.to_string());
+            .insert(context_name.into());
         Ok(())
     }
     pub fn set_description(self, type_name: &str, description: Description) -> JsResult<()> {
@@ -2277,7 +2568,7 @@ impl<'s> InterfaceTypeFieldBuilder<'s> {
     }
 
     pub fn set_type(self, type_name: &str, field_name: &str, field_type: &str) -> JsResult<()> {
-        self.field(type_name, field_name)?.r#type = field_type.to_string();
+        self.field(type_name, field_name)?.r#type = field_type.to_string().into();
         Ok(())
     }
     pub fn set_leaf(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -2298,20 +2589,20 @@ impl<'s> InterfaceTypeFieldBuilder<'s> {
     }
     pub fn set_policies(self, type_name: &str, field_name: &str, policies: &[Vec<String>]) -> JsResult<()> {
         let existing = self.field(type_name, field_name)?;
-        existing.policies = merge_scope_policies(&existing.policies, policies);
+        existing.details_mut().policies = merge_scope_policies(&existing.details_mut().policies, policies);
         Ok(())
     }
     pub fn set_scopes(self, type_name: &str, field_name: &str, scopes: &[Vec<String>]) -> JsResult<()> {
         let existing = self.field(type_name, field_name)?;
-        existing.scopes = merge_scope_policies(&existing.scopes, scopes);
+        existing.details_mut().scopes = merge_scope_policies(&existing.details_mut().scopes, scopes);
         Ok(())
     }
     pub fn set_cost(self, type_name: &str, field_name: &str, cost: f64) -> JsResult<()> {
-        self.field(type_name, field_name)?.cost = Some(cost);
+        self.field(type_name, field_name)?.details_mut().cost = Some(cost);
         Ok(())
     }
     pub fn set_list_size(self, type_name: &str, field_name: &str, list_size: ListSize) -> JsResult<()> {
-        self.field(type_name, field_name)?.list_size = Some(list_size);
+        self.field(type_name, field_name)?.details_mut().list_size = Some(list_size);
         Ok(())
     }
     pub fn set_override(
@@ -2322,12 +2613,16 @@ impl<'s> InterfaceTypeFieldBuilder<'s> {
         label: Option<&str>,
     ) -> JsResult<()> {
         let field = self.field(type_name, field_name)?;
-        field.r#override = Some(r#override.to_string());
-        field.override_label = label.map(str::to_string);
+        field.details_mut().r#override = Some(r#override.to_string());
+        field.details_mut().override_label = label.map(str::to_string);
         Ok(())
     }
     pub fn set_requires(self, type_name: &str, field_name: &str, requires: &str) -> JsResult<()> {
-        self.field(type_name, field_name)?.requires = Some(requires.to_string());
+        self.field(type_name, field_name)?.details_mut().requires = Some(requires.to_string());
+        Ok(())
+    }
+    pub fn set_provides(self, type_name: &str, field_name: &str, provides: &str) -> JsResult<()> {
+        self.field(type_name, field_name)?.details_mut().provides = Some(provides.to_string());
         Ok(())
     }
     pub fn set_shareable(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -2335,7 +2630,7 @@ impl<'s> InterfaceTypeFieldBuilder<'s> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, field_name: &str, tag: &str) -> JsResult<()> {
-        self.field(type_name, field_name)?.tags.insert(tag.to_string());
+        self.field(type_name, field_name)?.details_mut().tags.insert(tag.into());
         Ok(())
     }
     pub fn set_used(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -2354,7 +2649,7 @@ impl<'s> InterfaceTypeFieldBuilder<'s> {
         Ok(())
     }
     pub fn set_deprecated(self, type_name: &str, field_name: &str, reason: Option<&str>) -> JsResult<()> {
-        self.field(type_name, field_name)?.deprecated = Some(Deprecated {
+        self.field(type_name, field_name)?.details_mut().deprecated = Some(Deprecated {
             reason: reason.map(str::to_string),
         });
         Ok(())
@@ -2376,7 +2671,7 @@ impl<'s> InterfaceTypeFieldArgBuilder<'s> {
     }
 
     pub fn set_type(self, type_name: &str, field_name: &str, arg_name: &str, arg_type: &str) -> JsResult<()> {
-        self.arg(type_name, field_name, arg_name)?.r#type = arg_type.to_string();
+        self.arg(type_name, field_name, arg_name)?.r#type = arg_type.to_string().into();
         Ok(())
     }
     pub fn set_kind(self, type_name: &str, field_name: &str, arg_name: &str, arg_kind: ArgumentKind) -> JsResult<()> {
@@ -2400,7 +2695,7 @@ impl<'s> InterfaceTypeFieldArgBuilder<'s> {
         arg_name: &str,
         reason: Option<&str>,
     ) -> JsResult<()> {
-        self.arg(type_name, field_name, arg_name)?.deprecated = Some(Deprecated {
+        self.arg(type_name, field_name, arg_name)?.details_mut().deprecated = Some(Deprecated {
             reason: reason.map(str::to_string),
         });
         Ok(())
@@ -2416,7 +2711,10 @@ impl<'s> InterfaceTypeFieldArgBuilder<'s> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, field_name: &str, arg_name: &str, tag: &str) -> JsResult<()> {
-        self.arg(type_name, field_name, arg_name)?.tags.insert(tag.to_string());
+        self.arg(type_name, field_name, arg_name)?
+            .details_mut()
+            .tags
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_inaccessible(self, type_name: &str, field_name: &str, arg_name: &str) -> JsResult<()> {
@@ -2424,7 +2722,7 @@ impl<'s> InterfaceTypeFieldArgBuilder<'s> {
         Ok(())
     }
     pub fn set_cost(self, type_name: &str, field_name: &str, arg_name: &str, cost: f64) -> JsResult<()> {
-        self.arg(type_name, field_name, arg_name)?.cost = Some(cost);
+        self.arg(type_name, field_name, arg_name)?.details_mut().cost = Some(cost);
         Ok(())
     }
     pub fn set_directive(
@@ -2447,7 +2745,7 @@ impl<'s> InterfaceTypeFieldArgBuilder<'s> {
         arg_name: &str,
         from_context: FromContext,
     ) -> JsResult<()> {
-        self.arg(type_name, field_name, arg_name)?.from_context = Some(from_context);
+        self.arg(type_name, field_name, arg_name)?.details_mut().from_context = Some(from_context);
         Ok(())
     }
 }
@@ -2491,16 +2789,16 @@ impl<'s> InputObjectTypeBuilder<'s> {
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
         get_or_create_input_object_type(self.state, type_name)?
             .tags
-            .insert(tag.to_string());
+            .insert(tag.into());
         Ok(())
     }
     pub fn set_one_of(self, type_name: &str) -> JsResult<()> {
         let input_object = DirectiveLocation::InputObject.as_str();
 
-        match self.state.types.get_mut("oneOf") {
+        match self.state.directives.get_mut("oneOf") {
             // if definition matches the built-in, flag the type as isOneOf
             // and ensure the directive is composed
-            Some(SubgraphType::Directive(existing_one_of))
+            Some(existing_one_of)
                 if existing_one_of.locations.len() == 1
                     && existing_one_of.locations.contains(input_object)
                     && !existing_one_of.repeatable
@@ -2513,7 +2811,7 @@ impl<'s> InputObjectTypeBuilder<'s> {
             // Create the definition and flag the type as isOneOf
             None => {
                 let one_of_directive = get_or_create_directive(self.state, "oneOf")?;
-                one_of_directive.locations.insert(input_object.to_string());
+                one_of_directive.locations.insert(input_object.into());
                 one_of_directive.composed = true; // force including in the composed output
 
                 get_or_create_input_object_type(self.state, type_name)?.is_one_of = Some(true);
@@ -2540,7 +2838,7 @@ impl<'s> InputObjectTypeFieldBuilder<'s> {
     }
 
     pub fn set_type(self, type_name: &str, field_name: &str, field_type: &str) -> JsResult<()> {
-        self.field(type_name, field_name)?.r#type = field_type.to_string();
+        self.field(type_name, field_name)?.r#type = field_type.to_string().into();
         Ok(())
     }
     pub fn set_kind(self, type_name: &str, field_name: &str, field_kind: ArgumentKind) -> JsResult<()> {
@@ -2552,7 +2850,7 @@ impl<'s> InputObjectTypeFieldBuilder<'s> {
         Ok(())
     }
     pub fn set_deprecated(self, type_name: &str, field_name: &str, reason: Option<&str>) -> JsResult<()> {
-        self.field(type_name, field_name)?.deprecated = Some(Deprecated {
+        self.field(type_name, field_name)?.details_mut().deprecated = Some(Deprecated {
             reason: reason.map(str::to_string),
         });
         Ok(())
@@ -2566,7 +2864,7 @@ impl<'s> InputObjectTypeFieldBuilder<'s> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, field_name: &str, tag: &str) -> JsResult<()> {
-        self.field(type_name, field_name)?.tags.insert(tag.to_string());
+        self.field(type_name, field_name)?.details_mut().tags.insert(tag.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, field_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -2577,7 +2875,7 @@ impl<'s> InputObjectTypeFieldBuilder<'s> {
         Ok(())
     }
     pub fn set_cost(self, type_name: &str, field_name: &str, cost: f64) -> JsResult<()> {
-        self.field(type_name, field_name)?.cost = Some(cost);
+        self.field(type_name, field_name)?.details_mut().cost = Some(cost);
         Ok(())
     }
 }
@@ -2597,9 +2895,7 @@ impl UnionTypeBuilder<'_> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
-        get_or_create_union_type(self.state, type_name)?
-            .tags
-            .insert(tag.to_string());
+        get_or_create_union_type(self.state, type_name)?.tags.insert(tag.into());
         Ok(())
     }
     pub fn set_description(self, type_name: &str, description: Description) -> JsResult<()> {
@@ -2609,7 +2905,7 @@ impl UnionTypeBuilder<'_> {
     pub fn set_member(self, type_name: &str, member: &str) -> JsResult<()> {
         get_or_create_union_type(self.state, type_name)?
             .members
-            .insert(member.to_string());
+            .insert(member.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -2622,7 +2918,7 @@ impl UnionTypeBuilder<'_> {
     pub fn add_context(self, type_name: &str, context_name: &str) -> JsResult<()> {
         get_or_create_union_type(self.state, type_name)?
             .contexts
-            .insert(context_name.to_string());
+            .insert(context_name.into());
         Ok(())
     }
 }
@@ -2664,23 +2960,21 @@ impl<'s> EnumTypeBuilder<'s> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, tag: &str) -> JsResult<()> {
-        get_or_create_enum_type(self.state, type_name)?
-            .tags
-            .insert(tag.to_string());
+        get_or_create_enum_type(self.state, type_name)?.tags.insert(tag.into());
         Ok(())
     }
     pub fn set_referenced_by_input_type(self, type_name: &str, schema_coordinate: &str) -> JsResult<()> {
         get_or_create_enum_type(self.state, type_name)?.referenced_by_input_type = true;
         get_or_create_enum_type(self.state, type_name)?
             .input_type_references
-            .insert(schema_coordinate.to_string());
+            .insert(schema_coordinate.into());
         Ok(())
     }
     pub fn set_referenced_by_output_type(self, type_name: &str, schema_coordinate: &str) -> JsResult<()> {
         get_or_create_enum_type(self.state, type_name)?.referenced_by_output_type = true;
         get_or_create_enum_type(self.state, type_name)?
             .output_type_references
-            .insert(schema_coordinate.to_string());
+            .insert(schema_coordinate.into());
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
@@ -2711,11 +3005,12 @@ impl<'s> EnumTypeValueBuilder<'s> {
         Ok(())
     }
     pub fn set_description(self, type_name: &str, value_name: &str, description: Description) -> JsResult<()> {
-        self.value(type_name, value_name)?.description = Some(description);
+        self.value(type_name, value_name)?.details_mut().description = Some(description);
         Ok(())
     }
     pub fn set_directive(self, type_name: &str, value_name: &str, directive: &DirectiveNode) -> JsResult<()> {
         self.value(type_name, value_name)?
+            .details_mut()
             .ast
             .directives
             .push(directive.clone());
@@ -2726,11 +3021,11 @@ impl<'s> EnumTypeValueBuilder<'s> {
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, value_name: &str, tag: &str) -> JsResult<()> {
-        self.value(type_name, value_name)?.tags.insert(tag.to_string());
+        self.value(type_name, value_name)?.details_mut().tags.insert(tag.into());
         Ok(())
     }
     pub fn set_deprecated(self, type_name: &str, value_name: &str, reason: Option<&str>) -> JsResult<()> {
-        self.value(type_name, value_name)?.deprecated = Some(Deprecated {
+        self.value(type_name, value_name)?.details_mut().deprecated = Some(Deprecated {
             reason: reason.map(str::to_string),
         });
         Ok(())
@@ -2771,81 +3066,61 @@ fn get_or_create_type<'s, T>(
 /// PERF: the TS `if (!map.has(key)) map.set(key, ...); map.get(key)`, and the port's
 /// `entry(key.to_string()).or_insert_with(..)`, done with one lookup when the key is present
 /// and without allocating the key then. Insertion order is the same.
-fn get_or_insert_with<'m, V>(map: &'m mut IndexMap<String, V>, key: &str, create: impl FnOnce() -> V) -> &'m mut V {
+fn get_or_insert_with<'m, V>(map: &'m mut IndexMap<Atom, V>, key: &str, create: impl FnOnce() -> V) -> &'m mut V {
     let index = match map.get_index_of(key) {
         Some(index) => index,
-        None => map.insert_full(key.to_string(), create()).0,
+        None => map.insert_full(Atom::from(key), create()).0,
     };
     &mut map[index]
 }
 
 fn get_or_create_directive<'s>(state: &'s mut SubgraphState, directive_name: &str) -> JsResult<&'s mut Directive> {
-    get_or_create_type(
-        state,
-        directive_name,
-        || {
-            SubgraphType::Directive(Directive {
-                name: directive_name.to_string(),
-                locations: IndexSet::default(),
-                repeatable: false,
-                composed: false,
-                args: IndexMap::default(),
-            })
-        },
-        |existing| match existing {
-            SubgraphType::Directive(d) => Some(d),
-            _ => None,
-        },
-        || format!("Expected {directive_name} to be a directive"),
-    )
+    Ok(state
+        .directives
+        .entry(directive_name.into())
+        .or_insert_with(|| Directive {
+            name: directive_name.into(),
+            locations: IndexSet::default(),
+            repeatable: false,
+            composed: false,
+            args: IndexMap::default(),
+        }))
 }
 
 /// A new `Argument` (field and directive arguments share the defaults).
 fn new_argument(arg_name: &str) -> Argument {
     Argument {
-        name: arg_name.to_string(),
-        r#type: MISSING.to_string(),
+        name: arg_name.into(),
+        r#type: MISSING.to_string().into(),
         kind: ArgumentKind::Scalar,
         inaccessible: false,
-        tags: IndexSet::default(),
-        cost: None,
         default_value: None,
-        from_context: None,
         description: None,
-        deprecated: None,
         ast: Ast::default(),
+        details: None,
     }
 }
 
 /// A new `Field` (object and interface fields share the defaults).
 fn new_field(field_name: &str) -> Field {
     Field {
-        name: field_name.to_string(),
-        r#type: MISSING.to_string(),
+        name: field_name.into(),
+        r#type: MISSING.to_string().into(),
         used_as_key: false,
         is_leaf: false,
         external: false,
         inaccessible: false,
         authenticated: false,
         extension: false,
-        policies: Vec::new(),
-        scopes: Vec::new(),
-        cost: None,
-        list_size: None,
         used: false,
         required: false,
         provided: false,
-        r#override: None,
-        override_label: None,
-        provides: None,
-        requires: None,
         shareable: false,
         // shareable: state.version === 'v1.0' ? true : false, // In Fed v1 - it should be true by default, as all fields are shareable by default, even though there's not @shareable directive
-        tags: IndexSet::default(),
         args: IndexMap::default(),
         description: None,
-        deprecated: None,
         ast: Ast::default(),
+        details: None,
     }
 }
 
@@ -2866,8 +3141,8 @@ fn get_or_create_scalar_type<'s>(state: &'s mut SubgraphState, type_name: &str) 
         state,
         type_name,
         || {
-            SubgraphType::Scalar(ScalarType {
-                name: type_name.to_string(),
+            SubgraphType::Scalar(Box::new(ScalarType {
+                name: type_name.into(),
                 tags: IndexSet::default(),
                 inaccessible: false,
                 authenticated: false,
@@ -2877,10 +3152,10 @@ fn get_or_create_scalar_type<'s>(state: &'s mut SubgraphState, type_name: &str) 
                 description: None,
                 specified_by: None,
                 ast: Ast::default(),
-            })
+            }))
         },
         |existing| match existing {
-            SubgraphType::Scalar(t) => Some(t),
+            SubgraphType::Scalar(t) => Some(&mut **t),
             _ => None,
         },
         || format!("Expected {type_name} to be a scalar type"),
@@ -2898,8 +3173,8 @@ fn get_or_create_object_type<'s>(
         state,
         type_name,
         || {
-            SubgraphType::Object(ObjectType {
-                name: type_name.to_string(),
+            SubgraphType::Object(Box::new(ObjectType {
+                name: type_name.into(),
                 fields: IndexMap::default(),
                 contexts: IndexSet::default(),
                 fields_used_as_keys: IndexSet::default(),
@@ -2919,10 +3194,10 @@ fn get_or_create_object_type<'s>(
                 description: None,
                 deprecated: None,
                 ast: Ast::default(),
-            })
+            }))
         },
         |existing| match existing {
-            SubgraphType::Object(t) => Some(t),
+            SubgraphType::Object(t) => Some(&mut **t),
             _ => None,
         },
         || format!("Expected {type_name} to be an object type"),
@@ -2934,8 +3209,8 @@ fn get_or_create_interface_type<'s>(state: &'s mut SubgraphState, type_name: &st
         state,
         type_name,
         || {
-            SubgraphType::Interface(InterfaceType {
-                name: type_name.to_string(),
+            SubgraphType::Interface(Box::new(InterfaceType {
+                name: type_name.into(),
                 fields: IndexMap::default(),
                 contexts: IndexSet::default(),
                 fields_used_as_keys: IndexSet::default(),
@@ -2949,10 +3224,10 @@ fn get_or_create_interface_type<'s>(state: &'s mut SubgraphState, type_name: &st
                 is_interface_object: false,
                 description: None,
                 ast: Ast::default(),
-            })
+            }))
         },
         |existing| match existing {
-            SubgraphType::Interface(t) => Some(t),
+            SubgraphType::Interface(t) => Some(&mut **t),
             _ => None,
         },
         || format!("Expected {type_name} to be an interface type"),
@@ -2967,8 +3242,8 @@ fn get_or_create_input_object_type<'s>(
         state,
         type_name,
         || {
-            SubgraphType::InputObject(InputObjectType {
-                name: type_name.to_string(),
+            SubgraphType::InputObject(Box::new(InputObjectType {
+                name: type_name.into(),
                 fields: IndexMap::default(),
                 extension: false,
                 inaccessible: false,
@@ -2977,10 +3252,10 @@ fn get_or_create_input_object_type<'s>(
                 description: None,
                 ast: Ast::default(),
                 is_one_of: None,
-            })
+            }))
         },
         |existing| match existing {
-            SubgraphType::InputObject(t) => Some(t),
+            SubgraphType::InputObject(t) => Some(&mut **t),
             _ => None,
         },
         || format!("Expected {type_name} to be an input object type"),
@@ -2992,8 +3267,8 @@ fn get_or_create_enum_type<'s>(state: &'s mut SubgraphState, type_name: &str) ->
         state,
         type_name,
         || {
-            SubgraphType::Enum(EnumType {
-                name: type_name.to_string(),
+            SubgraphType::Enum(Box::new(EnumType {
+                name: type_name.into(),
                 values: IndexMap::default(),
                 inaccessible: false,
                 authenticated: false,
@@ -3008,10 +3283,10 @@ fn get_or_create_enum_type<'s>(state: &'s mut SubgraphState, type_name: &str) ->
                 input_type_references: IndexSet::default(),
                 output_type_references: IndexSet::default(),
                 ast: Ast::default(),
-            })
+            }))
         },
         |existing| match existing {
-            SubgraphType::Enum(t) => Some(t),
+            SubgraphType::Enum(t) => Some(&mut **t),
             _ => None,
         },
         || format!("Expected {type_name} to be an enum type"),
@@ -3023,8 +3298,8 @@ fn get_or_create_union_type<'s>(state: &'s mut SubgraphState, type_name: &str) -
         state,
         type_name,
         || {
-            SubgraphType::Union(UnionType {
-                name: type_name.to_string(),
+            SubgraphType::Union(Box::new(UnionType {
+                name: type_name.into(),
                 members: IndexSet::default(),
                 contexts: IndexSet::default(),
                 inaccessible: false,
@@ -3032,10 +3307,10 @@ fn get_or_create_union_type<'s>(state: &'s mut SubgraphState, type_name: &str) -
                 is_definition: false,
                 description: None,
                 ast: Ast::default(),
-            })
+            }))
         },
         |existing| match existing {
-            SubgraphType::Union(t) => Some(t),
+            SubgraphType::Union(t) => Some(&mut **t),
             _ => None,
         },
         || format!("Expected {type_name} to be a union type"),
@@ -3076,16 +3351,14 @@ fn get_or_create_input_object_field<'s>(
 
     Ok(get_or_insert_with(&mut input_object_type.fields, field_name, || {
         InputField {
-            name: field_name.to_string(),
-            r#type: MISSING.to_string(),
+            name: field_name.into(),
+            r#type: MISSING.to_string().into(),
             kind: ArgumentKind::Scalar,
             inaccessible: false,
-            cost: None,
-            tags: IndexSet::default(),
             default_value: None,
             description: None,
-            deprecated: None,
             ast: Ast::default(),
+            details: None,
         }
     }))
 }
@@ -3097,16 +3370,11 @@ fn get_or_create_enum_value<'s>(
 ) -> JsResult<&'s mut EnumValue> {
     let enum_type = get_or_create_enum_type(state, type_name)?;
 
-    Ok(get_or_insert_with(&mut enum_type.values, enum_value_name, || {
-        EnumValue {
-            name: enum_value_name.to_string(),
-            inaccessible: false,
-            tags: IndexSet::default(),
-            description: None,
-            deprecated: None,
-            ast: Ast::default(),
-        }
-    }))
+    Ok(get_or_insert_with(
+        &mut enum_type.values,
+        enum_value_name,
+        EnumValue::default,
+    ))
 }
 
 fn get_or_create_object_field_argument<'s>(
@@ -3165,7 +3433,7 @@ fn is_enum_type(node: &graphql_core::Definition) -> bool {
 fn decide_on_root_type_name(schema_def: Option<&SchemaDefinition>, kind: OperationType, default_name: &str) -> String {
     schema_def
         .and_then(|s| s.operation_types.iter().find(|op| op.operation == kind))
-        .map(|op| op.ty.name.value.clone())
+        .map(|op| op.ty.name.value.to_string())
         .unwrap_or_else(|| default_name.to_string())
 }
 
@@ -3182,7 +3450,7 @@ mod tests {
     fn graph() -> GraphInput {
         GraphInput {
             id: "a".to_string(),
-            name: "A".to_string(),
+            name: "A".into(),
             url: None,
         }
     }
@@ -3304,7 +3572,6 @@ mod tests {
                 b.object_type().set_definition("Foo"),
                 "Expected Foo to be an object type",
             ),
-            (b.directive().set_repeatable("Foo"), "Expected Foo to be a directive"),
         ];
         for (result, message) in cases {
             assert_eq!(result, Err(JsError::error(message)));
@@ -3315,6 +3582,10 @@ mod tests {
             Err(JsError::error("Expected Bar to be a scalar type"))
         );
         // A failed lookup does not create or replace anything.
+        assert_eq!(b.state.types.len(), 2);
+        // Directives have their own namespace: no clash with the scalar.
+        b.directive().set_repeatable("Foo").unwrap();
+        assert!(b.state.directives["Foo"].repeatable);
         assert_eq!(b.state.types.len(), 2);
     }
 
@@ -3358,7 +3629,7 @@ mod tests {
         assert!(a.used);
         assert_eq!(a.args["x"].r#type, "Int");
         assert_eq!(a.args["x"].kind, ArgumentKind::Scalar);
-        assert_eq!(a.cost, None);
+        assert_eq!(a.details().cost, None);
     }
 
     #[test]
@@ -3378,7 +3649,7 @@ mod tests {
         b.object_type().set_shareable("Foo").unwrap();
         b.object_type().set_cost("Foo", 5.0).unwrap();
         b.object_type()
-            .set_key("Foo", "id", &IndexSet::from_iter(["id".to_string()]), true)
+            .set_key("Foo", "id", &IndexSet::from_iter([Atom::from("id")]), true)
             .unwrap();
 
         let Some(SubgraphType::Interface(foo)) = b.state.types.get("Foo") else {
@@ -3388,9 +3659,8 @@ mod tests {
         let id = &foo.fields["id"];
         assert_eq!(id.r#type, "ID!");
         assert!(id.shareable);
-        // setProvides is ignored for interface objects.
-        assert_eq!(id.provides, None);
-        assert!(id.args["arg"].tags.contains("t"));
+        assert_eq!(id.details().provides.as_deref(), Some("x"));
+        assert!(id.args["arg"].details().tags.contains("t"));
         assert_eq!(
             foo.keys,
             vec![Key {
@@ -3461,10 +3731,7 @@ mod tests {
     }
 
     fn one_of(b: &SubgraphStateBuilder) -> Option<&Directive> {
-        match b.state.types.get("oneOf") {
-            Some(SubgraphType::Directive(d)) => Some(d),
-            _ => None,
-        }
+        b.state.directives.get("oneOf")
     }
 
     fn is_one_of(b: &SubgraphStateBuilder, name: &str) -> Option<Option<bool>> {
@@ -3516,12 +3783,16 @@ mod tests {
         b.directive().arg().set_type("oneOf", "x", "Int").unwrap();
         b.input_object_type().set_one_of("I").unwrap();
         assert!(!one_of(&b).unwrap().composed);
+    }
 
-        // A type named oneOf.
+    #[test]
+    fn set_one_of_ignores_a_type_named_one_of() {
+        // Directives and types have separate namespaces.
         let mut b = builder("type Query { a: String }");
         b.scalar_type().set_definition("oneOf").unwrap();
         b.input_object_type().set_one_of("I").unwrap();
-        assert_eq!(is_one_of(&b, "I"), None);
+        assert!(one_of(&b).unwrap().composed);
+        assert_eq!(is_one_of(&b, "I"), Some(Some(true)));
     }
 
     #[test]
@@ -3554,29 +3825,26 @@ mod tests {
         let Some(SubgraphType::Object(a)) = b.state.types.get("A") else {
             panic!("A missing");
         };
-        assert_eq!(a.fields["x"].deprecated, Some(Deprecated { reason: None }));
-        assert_eq!(a.fields["x"].r#override.as_deref(), Some("other"));
-        assert_eq!(a.fields["x"].override_label, None);
+        assert_eq!(a.fields["x"].details().deprecated, Some(Deprecated { reason: None }));
+        assert_eq!(a.fields["x"].details().r#override.as_deref(), Some("other"));
+        assert_eq!(a.fields["x"].details().override_label, None);
         let Some(SubgraphType::Interface(i)) = b.state.types.get("I") else {
             panic!("I missing");
         };
         assert_eq!(
-            i.fields["x"].deprecated,
+            i.fields["x"].details().deprecated,
             Some(Deprecated {
                 reason: Some("why".to_string())
             })
         );
-        assert_eq!(i.fields["x"].override_label.as_deref(), Some("percent(5)"));
+        assert_eq!(i.fields["x"].details().override_label.as_deref(), Some("percent(5)"));
     }
 
     #[test]
     fn directive_is_executable_by_location() {
         let mut b = builder("type Query { a: String }");
         b.directive().set_location("d", "OBJECT").unwrap();
-        let exec = |b: &SubgraphStateBuilder| match b.state.types.get("d") {
-            Some(SubgraphType::Directive(d)) => d.is_executable(),
-            _ => panic!("d missing"),
-        };
+        let exec = |b: &SubgraphStateBuilder| b.state.directives["d"].is_executable();
         assert!(!exec(&b));
         b.directive().set_location("d", "FIELD").unwrap();
         assert!(exec(&b));
@@ -3592,8 +3860,11 @@ mod tests {
         for name in ["A", "_FieldSet", "link__Import", "B", "federation__Scope", "link", "C"] {
             b.scalar_type().set_definition(name).unwrap();
         }
+        b.directive().set_location("link", "SCHEMA").unwrap();
         let state = clean_subgraph_state_from_link_spec(clean_subgraph_state_from_federation_spec(b.into_state()));
-        assert_eq!(state.types.keys().collect::<Vec<_>>(), vec!["A", "B", "C"]);
+        // Only the `link` directive is removed; a type named `link` is not the spec's.
+        assert_eq!(state.types.keys().collect::<Vec<_>>(), vec!["A", "B", "link", "C"]);
+        assert!(state.directives.is_empty());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Port of `src/validate.ts`.
 
+use graphql_core::Atom;
 use std::rc::Rc;
 
 use crate::utils::collections::{IndexMap, IndexSet};
@@ -21,53 +22,51 @@ use crate::supergraph::validation::validate_supergraph::validate_supergraph;
 use crate::utils::js::{locale_compare, parse_float, JsError, JsResult};
 
 /// The `subgraph` input of `validateSubgraph`/`validate`: `{ name, url?, typeDefs }`.
-pub use crate::types::ServiceDefinition as SubgraphInputDefinition;
+pub use crate::types::ParsedService as SubgraphInputDefinition;
+use crate::types::{SubgraphSource, TypeDefs};
 
 /// `numberAtStartRegex = /^\d/`.
 fn starts_with_number(value: &str) -> bool {
     value.as_bytes().first().is_some_and(u8::is_ascii_digit)
 }
 
-/// An entry of `buildGraphList`'s `graphs`: `{ id, name, typeDefs, url? }`.
+/// An entry of `buildGraphList`'s `graphs`: `{ id, name, typeDefs, url? }`, with in
+/// `type_defs` what the first pass over the subgraphs found (see [`validate_subgraphs`]).
 #[derive(Clone, Debug, PartialEq)]
-pub struct GraphListEntry {
+pub struct GraphListEntry<T> {
     pub id: String,
     pub name: String,
-    pub type_defs: Document,
+    pub type_defs: T,
     pub url: Option<String>,
 }
 
 /// The result of `buildGraphList`: `{ success: true, graphs }` or `{ success: false, errors }`.
 #[derive(Clone, Debug, PartialEq)]
-pub enum GraphList {
-    Success { graphs: Vec<GraphListEntry> },
+pub enum GraphList<T> {
+    Success { graphs: Vec<GraphListEntry<T>> },
     Failure { errors: Vec<GraphQLError> },
 }
 
 /// `buildGraphList(subgraphs)`: assigns ids and sorts by id (`localeCompare`). Throws
-/// `A subgraph named X already exists`.
-fn build_graph_list(subgraphs: &[SubgraphInputDefinition]) -> JsResult<GraphList> {
+/// `A subgraph named X already exists`. `subgraphs` are `(name, url, typeDefs)`.
+fn build_graph_list<T>(subgraphs: Vec<(String, Option<String>, T)>) -> JsResult<GraphList<T>> {
     let errors: Vec<GraphQLError> = Vec::new();
 
-    let mut graphs: Vec<GraphListEntry> = Vec::new();
+    let mut graphs: Vec<GraphListEntry<T>> = Vec::new();
 
     // Set of visited names
-    let mut names: IndexSet<String> = IndexSet::default();
+    let mut names: IndexSet<Atom> = IndexSet::default();
     // A map of created IDs and their count
-    let mut id_counter: IndexMap<String, u64> = IndexMap::default();
+    let mut id_counter: IndexMap<Atom, u64> = IndexMap::default();
 
-    for subgraph in subgraphs {
-        let name = subgraph.name.clone();
+    for (name, url, type_defs) in subgraphs {
         let name_starts_with_number = starts_with_number(&name);
 
-        if names.contains(&name) {
+        if names.contains(name.as_str()) {
             return Err(JsError::error(format!("A subgraph named {name} already exists")));
         }
 
-        let url = subgraph.url.clone();
-        let type_defs = &subgraph.type_defs;
-
-        names.insert(name.clone());
+        names.insert(name.clone().into());
 
         // We do kind of a workaround here to make sure constantCase does not ignore special characters
         // We replace all non-alphanumeric characters with `_` and then we strip everything that is not `_` or alphanumeric
@@ -78,7 +77,7 @@ fn build_graph_list(subgraphs: &[SubgraphInputDefinition]) -> JsResult<GraphList
         }
 
         // Check if ID was already created
-        if let Some(&count) = id_counter.get(&proposed_id) {
+        if let Some(&count) = id_counter.get(proposed_id.as_str()) {
             // It was created only once so far
             if count == 1 {
                 // Let's add a `_1` suffix
@@ -94,19 +93,19 @@ fn build_graph_list(subgraphs: &[SubgraphInputDefinition]) -> JsResult<GraphList
                 name,
                 id: format!("{}_{}", proposed_id, count + 1),
                 url,
-                type_defs: move_schema_and_directive_definitions_to_top(type_defs),
+                type_defs,
             });
 
             // Increase the counter
-            id_counter.insert(proposed_id, count + 1);
+            id_counter.insert(proposed_id.into(), count + 1);
         } else {
             // It's the first time the ID was used
-            id_counter.insert(proposed_id.clone(), 1);
+            id_counter.insert(proposed_id.clone().into(), 1);
             graphs.push(GraphListEntry {
                 name,
                 id: proposed_id,
                 url,
-                type_defs: move_schema_and_directive_definitions_to_top(type_defs),
+                type_defs,
             });
         }
     }
@@ -206,36 +205,81 @@ fn constant_case(input: &str) -> String {
 /// The state both `validateSubgraph` and `validate` reach once every subgraph is validated.
 struct ValidatedSubgraphs {
     subgraph_errors: Vec<GraphQLError>,
-    detected_federation_spec: IndexMap<String, DetectedFederation>,
-    subgraph_state_builders: IndexMap<String, SubgraphStateBuilder>,
+    detected_federation_spec: IndexMap<Atom, DetectedFederation>,
+    subgraph_state_builders: IndexMap<Atom, SubgraphStateBuilder>,
+}
+
+/// What the first pass over a subgraph finds: its `@link`s and core errors, its federation
+/// version, and the document if it was given parsed (SDL is parsed again by the second pass).
+struct FirstPass<'a> {
+    type_defs: TypeDefs<'a>,
+    core: ExtractedLinks,
+    detected: JsResult<DetectedFederation>,
+}
+
+/// The subgraph's document with the schema and directive definitions first, as
+/// `buildGraphList` stores it: SDL parsed again, or the document given.
+fn document(type_defs: TypeDefs<'_>) -> JsResult<Document> {
+    Ok(move_schema_and_directive_definitions_to_top(match type_defs {
+        TypeDefs::Sdl(sdl) => graphql_core::parse(sdl).map_err(JsError::GraphQL)?,
+        TypeDefs::Document(document) => document,
+    }))
 }
 
 /// The part shared by `validateSubgraph` and `validate`: build the graph list, validate the
 /// cores, then each subgraph. `Ok(Err(errors))` is an early `errors` return.
+///
+/// PERF: SDL is parsed twice, and each document dropped right after its pass, so at most one
+/// subgraph's document is in memory: the first pass runs the core validation and the version
+/// detection (what the TS runs on every subgraph before validating any), the second builds and
+/// validates each subgraph's state. The results and the errors, thrown or returned, are the
+/// TS ones: a syntax error throws in input order before anything else can, the core errors and
+/// the detection's throw are reported in graph order once every subgraph has been through the
+/// first pass, and the state of one subgraph depends on no other's.
+///
+/// `merge` takes each subgraph's state builder as soon as the subgraph is validated, while no
+/// subgraph has errors yet (the states of a run with errors are never used); the others stay in
+/// `subgraph_state_builders`.
 fn validate_subgraphs(
-    subgraphs: &[SubgraphInputDefinition],
+    subgraphs: Vec<SubgraphSource<'_>>,
     internal: Option<&InternalOptions>,
+    merge: &mut dyn FnMut(SubgraphStateBuilder) -> JsResult<()>,
 ) -> JsResult<Result<ValidatedSubgraphs, Vec<GraphQLError>>> {
-    let graph_list = build_graph_list(subgraphs)?;
+    let mut first_pass = Vec::with_capacity(subgraphs.len());
+    for SubgraphSource { name, url, type_defs } in subgraphs {
+        let (document, type_defs) = match type_defs {
+            TypeDefs::Sdl(sdl) => (document(TypeDefs::Sdl(sdl))?, TypeDefs::Sdl(sdl)),
+            TypeDefs::Document(d) => {
+                let d = move_schema_and_directive_definitions_to_top(d);
+                (d.clone(), TypeDefs::Document(d))
+            }
+        };
+        let core = validate_subgraph_core(SubgraphCoreInput {
+            name: &name,
+            type_defs: &document,
+        });
+        let detected = detect_federation_version(&document);
+        drop(document);
+        first_pass.push((
+            name,
+            url,
+            FirstPass {
+                type_defs,
+                core,
+                detected,
+            },
+        ));
+    }
 
-    let mut graphs = match graph_list {
+    let graphs = match build_graph_list(first_pass)? {
         GraphList::Failure { errors } => return Ok(Err(errors)),
         GraphList::Success { graphs } => graphs,
     };
 
-    let core_per_subgraph: Vec<ExtractedLinks> = graphs
-        .iter()
-        .map(|subgraph| {
-            validate_subgraph_core(SubgraphCoreInput {
-                name: &subgraph.name,
-                type_defs: &subgraph.type_defs,
-            })
-        })
-        .collect();
     // Validate the basics of basics before checking subgraphs.
-    let core_errors: Vec<GraphQLError> = core_per_subgraph
+    let core_errors: Vec<GraphQLError> = graphs
         .iter()
-        .flat_map(|core| core.errors.clone().unwrap_or_default())
+        .flat_map(|graph| graph.type_defs.core.errors.clone().unwrap_or_default())
         .collect();
 
     // If core-level errors are detected, we skip validation of subgraphs.
@@ -245,47 +289,93 @@ fn validate_subgraphs(
         return Ok(Err(core_errors));
     }
 
-    let mut detected_federation_spec: IndexMap<String, DetectedFederation> = IndexMap::default();
-    let detected: Vec<DetectedFederation> = graphs
-        .iter()
-        .map(|graph| detect_federation_version(&graph.type_defs))
-        .collect::<JsResult<_>>()?;
-    for (graph, detected) in graphs.iter().zip(detected) {
-        detected_federation_spec.insert(graph.id.clone(), detected);
-    }
-
-    // NOTE(port): `new Map(entries)`: a repeated id keeps its first position and the last value.
-    let mut subgraph_state_builders: IndexMap<String, SubgraphStateBuilder> = IndexMap::default();
-    for (i, graph) in graphs.iter().enumerate() {
-        let builder = create_subgraph_state_builder(
-            &GraphInput {
-                id: graph.id.clone(),
-                name: graph.name.clone(),
-                url: graph.url.clone(),
-            },
-            &graph.type_defs,
-            detected_federation_spec[&graph.id].version,
-            core_per_subgraph[i].links.as_deref().unwrap_or(&[]),
-        );
-        subgraph_state_builders.insert(graph.id.clone(), builder);
-    }
-
-    // Validate each subgraph
-    let mut subgraph_errors: Vec<GraphQLError> = Vec::new();
-    for graph in graphs.iter_mut() {
+    let mut detected_federation_spec: IndexMap<Atom, DetectedFederation> = IndexMap::default();
+    let mut rest = Vec::with_capacity(graphs.len());
+    for graph in graphs {
         let GraphListEntry {
-            id, name, type_defs, ..
+            id,
+            name,
+            type_defs:
+                FirstPass {
+                    type_defs,
+                    core,
+                    detected,
+                },
+            url,
         } = graph;
-        let builder = subgraph_state_builders
-            .get_mut(id.as_str())
-            .expect("a state builder exists for every graph");
-        let federation = &detected_federation_spec[id.as_str()];
-        subgraph_errors.extend(internal_validate_subgraph(
-            SubgraphInput { name, id, type_defs },
-            builder,
-            federation,
-            internal,
-        )?);
+        detected_federation_spec.insert(id.clone().into(), detected?);
+        rest.push((id, name, url, type_defs, core.links.unwrap_or_default()));
+    }
+
+    let builder_of = |id: &str, name: &str, url: &Option<String>, document: &Document, links: &[Link]| {
+        create_subgraph_state_builder(
+            &GraphInput {
+                id: id.to_string(),
+                name: name.into(),
+                url: url.clone(),
+            },
+            document,
+            detected_federation_spec[id].version,
+            links,
+        )
+    };
+
+    let mut subgraph_state_builders: IndexMap<Atom, SubgraphStateBuilder> = IndexMap::default();
+    let mut subgraph_errors: Vec<GraphQLError> = Vec::new();
+    let unique_ids = {
+        let mut ids = IndexSet::<&str>::default();
+        rest.iter().all(|(id, ..)| ids.insert(id.as_str()))
+    };
+    if unique_ids {
+        // Each subgraph: its document, its state builder, its validation.
+        for (id, name, url, type_defs, links) in rest {
+            let mut document = document(type_defs)?;
+            let mut builder = builder_of(&id, &name, &url, &document, &links);
+            let federation = &detected_federation_spec[id.as_str()];
+            subgraph_errors.extend(internal_validate_subgraph(
+                SubgraphInput {
+                    name: &name,
+                    id: &id,
+                    type_defs: &mut document,
+                },
+                &mut builder,
+                federation,
+                internal,
+            )?);
+            drop(document);
+            if subgraph_errors.is_empty() {
+                merge(builder)?;
+            } else {
+                subgraph_state_builders.insert(id.into(), builder);
+            }
+        }
+    } else {
+        // NOTE(port): `new Map(entries)`: a repeated id keeps its first position and the last
+        // value, so subgraphs sharing an id share the last one's builder. Every builder is then
+        // made before any subgraph is validated, as in the TS.
+        let mut documents = Vec::with_capacity(rest.len());
+        for (id, name, url, type_defs, links) in rest {
+            let document = document(type_defs)?;
+            let builder = builder_of(&id, &name, &url, &document, &links);
+            subgraph_state_builders.insert(id.clone().into(), builder);
+            documents.push((id, name, document));
+        }
+        for (id, name, mut document) in documents {
+            let builder = subgraph_state_builders
+                .get_mut(id.as_str())
+                .expect("a state builder exists for every graph");
+            let federation = &detected_federation_spec[id.as_str()];
+            subgraph_errors.extend(internal_validate_subgraph(
+                SubgraphInput {
+                    name: &name,
+                    id: &id,
+                    type_defs: &mut document,
+                },
+                builder,
+                federation,
+                internal,
+            )?);
+        }
     }
 
     Ok(Ok(ValidatedSubgraphs {
@@ -296,9 +386,13 @@ fn validate_subgraphs(
 }
 
 /// `validateSubgraph(subgraph)` (the public one in `validate.ts`).
-pub fn validate_subgraph(subgraph: &SubgraphInputDefinition) -> JsResult<Vec<GraphQLError>> {
-    let subgraphs = std::slice::from_ref(subgraph);
-    match validate_subgraphs(subgraphs, None)? {
+pub fn validate_subgraph(subgraph: SubgraphInputDefinition) -> JsResult<Vec<GraphQLError>> {
+    validate_subgraph_source(subgraph.into())
+}
+
+/// [`validate_subgraph`] of an SDL or parsed subgraph.
+pub(crate) fn validate_subgraph_source(subgraph: SubgraphSource<'_>) -> JsResult<Vec<GraphQLError>> {
+    match validate_subgraphs(vec![subgraph], None, &mut |_| Ok(()))? {
         Err(errors) => Ok(errors),
         Ok(validated) => Ok(validated.subgraph_errors),
     }
@@ -354,51 +448,87 @@ pub enum ValidationResult {
 
 /// `validate(subgraphs, __internal?)`.
 pub fn validate(
-    subgraphs: &[SubgraphInputDefinition],
+    subgraphs: Vec<SubgraphInputDefinition>,
     internal: Option<&InternalOptions>,
 ) -> JsResult<ValidationResult> {
+    validate_sources(subgraphs.into_iter().map(SubgraphSource::from).collect(), internal)
+}
+
+/// [`validate`] of SDL or parsed subgraphs.
+pub(crate) fn validate_sources(
+    subgraphs: Vec<SubgraphSource<'_>>,
+    internal: Option<&InternalOptions>,
+) -> JsResult<ValidationResult> {
+    let ValidatedSupergraph {
+        mut state,
+        federation_version,
+    } = match validate_to_state(subgraphs, internal)? {
+        Err(errors) => return Ok(ValidationResult::Failure { errors }),
+        Ok(validated) => validated,
+    };
+
+    let nodes = state.build()?;
+
+    Ok(ValidationResult::Success(ValidationSuccess {
+        supergraph: nodes,
+        links: state.links(),
+        specs: state.get_supergraph_state().specs.clone(),
+        federation_version,
+    }))
+}
+
+/// A successful `validate` before the supergraph definitions are built from its state.
+pub(crate) struct ValidatedSupergraph {
+    pub state: crate::supergraph::state::SupergraphStateBuilder,
+    /// `federationVersion`: the highest version of the subgraphs.
+    pub federation_version: FederationVersion,
+}
+
+/// `validate` up to the supergraph state: `Ok(Err(errors))` is a failure.
+pub(crate) fn validate_to_state(
+    subgraphs: Vec<SubgraphSource<'_>>,
+    internal: Option<&InternalOptions>,
+) -> JsResult<Result<ValidatedSupergraph, Vec<GraphQLError>>> {
+    // Each subgraph's state is merged into the supergraph state as soon as it is validated, and
+    // only its metadata is kept (see `SupergraphStateBuilder::merge_subgraph`), so the subgraphs'
+    // full states are never all in memory at once.
+    let mut state = create_supergraph_state_builder();
+    let mut subgraph_states: SubgraphStates = IndexMap::default();
+    let mut merge = |builder: SubgraphStateBuilder| -> JsResult<()> {
+        let full = Rc::new(clean_subgraph_state_from_federation_spec(
+            clean_subgraph_state_from_link_spec(builder.into_state()),
+        ));
+        let without_types = state.merge_subgraph(full)?;
+        subgraph_states.insert(without_types.graph.id.clone(), without_types);
+        Ok(())
+    };
     let ValidatedSubgraphs {
         subgraph_errors,
         detected_federation_spec,
         subgraph_state_builders,
-    } = match validate_subgraphs(subgraphs, internal)? {
-        Err(errors) => return Ok(ValidationResult::Failure { errors }),
+    } = match validate_subgraphs(subgraphs, internal, &mut merge)? {
+        Err(errors) => return Ok(Err(errors)),
         Ok(validated) => validated,
     };
 
     // If subgraph-level errors are detected, we skip validation of a supergraph.
     // We do it because if a subgraph is invalid the supergraph is going to be invalid anyway.
     if !subgraph_errors.is_empty() {
-        return Ok(ValidationResult::Failure {
-            errors: subgraph_errors,
-        });
+        return Ok(Err(subgraph_errors));
     }
 
-    // We build the state of the supergraph as we validate the supergraph.
-    // We do it for better performance (less iterations and shit like that).
-    let mut state = create_supergraph_state_builder();
-    let subgraph_states: SubgraphStates = subgraph_state_builders
-        .into_iter()
-        .map(|(id, builder)| {
-            (
-                id,
-                Rc::new(clean_subgraph_state_from_federation_spec(
-                    clean_subgraph_state_from_link_spec(builder.into_state()),
-                )),
-            )
-        })
-        .collect();
+    // The subgraphs that were not merged while validating (subgraphs sharing an id, see
+    // `validate_subgraphs`), in graph order.
+    for (_, builder) in subgraph_state_builders {
+        merge(builder)?;
+    }
     let supergraph_errors = validate_supergraph(subgraph_states, &mut state, internal)?;
 
     // If supergraph-level errors are detected, we skip the generation of a supergraph.
     // It's corrupted anyway...
     if !supergraph_errors.is_empty() {
-        return Ok(ValidationResult::Failure {
-            errors: supergraph_errors,
-        });
+        return Ok(Err(supergraph_errors));
     }
-
-    let nodes = state.build()?;
 
     let mut max_federation_version = FederationVersion::V1_0;
 
@@ -408,10 +538,8 @@ pub fn validate(
         }
     }
 
-    Ok(ValidationResult::Success(ValidationSuccess {
-        supergraph: nodes,
-        links: state.links(),
-        specs: state.get_supergraph_state().specs.clone(),
+    Ok(Ok(ValidatedSupergraph {
+        state,
         federation_version: max_federation_version,
     }))
 }
@@ -429,17 +557,13 @@ fn is_version_higher(source_version: FederationVersion, target_version: Federati
 mod tests {
     use super::*;
 
-    fn subgraph(name: &str) -> SubgraphInputDefinition {
-        SubgraphInputDefinition {
-            type_defs: graphql_core::parse("type Query { a: String }").unwrap(),
-            name: name.to_string(),
-            url: None,
-        }
+    fn subgraph(name: &str) -> (String, Option<String>, ()) {
+        (name.to_string(), None, ())
     }
 
     fn graph_ids(names: &[&str]) -> Vec<(String, String)> {
         let subgraphs: Vec<_> = names.iter().map(|n| subgraph(n)).collect();
-        match build_graph_list(&subgraphs).unwrap() {
+        match build_graph_list(subgraphs).unwrap() {
             GraphList::Success { graphs } => graphs.into_iter().map(|g| (g.name, g.id)).collect(),
             GraphList::Failure { .. } => panic!("unexpected failure"),
         }
@@ -513,7 +637,7 @@ mod tests {
     fn duplicate_subgraph_name_throws() {
         let subgraphs = vec![subgraph("a"), subgraph("a")];
         assert_eq!(
-            build_graph_list(&subgraphs).unwrap_err().to_js_string(),
+            build_graph_list(subgraphs).unwrap_err().to_js_string(),
             "Error: A subgraph named a already exists"
         );
     }

@@ -137,7 +137,7 @@ pub fn ensure_access_to_selection_set(
                         let member_type = supergraph.object_types.get(member_type_name);
                         if let Some(member_type) = member_type {
                             if !provisioned_access.can_access(RequiredAccess::of_object(member_type)) {
-                                return Ok(Some(member_type_name.clone()));
+                                return Ok(Some(member_type_name.to_string()));
                             }
                         }
                     }
@@ -206,14 +206,14 @@ fn ensure_access_to_field(
 
     // `currentType.fields.get(fieldNode.name.value)`
     let found = match current_type {
-        RequiresCurrentType::Object(t) => t.fields.get(field_name).map(|f| FieldDetails {
-            r#type: f.r#type.clone(),
-            scopes: f.scopes.clone(),
-            policies: f.policies.clone(),
+        RequiresCurrentType::Object(t) => t.fields.get(field_name.as_str()).map(|f| FieldDetails {
+            r#type: f.r#type.to_string(),
+            scopes: f.details().scopes.clone(),
+            policies: f.details().policies.clone(),
             authenticated: f.authenticated,
         }),
-        RequiresCurrentType::Interface(t) => t.fields.get(field_name).map(|f| FieldDetails {
-            r#type: f.r#type.clone(),
+        RequiresCurrentType::Interface(t) => t.fields.get(field_name.as_str()).map(|f| FieldDetails {
+            r#type: f.r#type.to_string(),
             scopes: f.scopes.clone(),
             policies: f.policies.clone(),
             authenticated: f.authenticated,
@@ -244,16 +244,16 @@ fn ensure_access_to_field(
                         )));
                     };
 
-                    if let Some(interface_field_state) = interface_type.fields.get(field_name) {
+                    if let Some(interface_field_state) = interface_type.fields.get(field_name.as_str()) {
                         field_details = Some(match field_details.take() {
                             None => FieldDetails {
-                                r#type: interface_field_state.r#type.clone(),
+                                r#type: interface_field_state.r#type.to_string(),
                                 scopes: merge_scope_policies(&[], &interface_field_state.scopes),
                                 policies: merge_scope_policies(&[], &interface_field_state.policies),
                                 authenticated: interface_field_state.authenticated,
                             },
                             Some(previous) => FieldDetails {
-                                r#type: interface_field_state.r#type.clone(),
+                                r#type: interface_field_state.r#type.to_string(),
                                 scopes: merge_scope_policies(&previous.scopes, &interface_field_state.scopes),
                                 policies: merge_scope_policies(&previous.policies, &interface_field_state.policies),
                                 authenticated: if interface_field_state.authenticated {
@@ -296,15 +296,15 @@ fn ensure_access_to_field(
         return Ok(None);
     }
 
-    let output_type = if let Some(t) = supergraph.object_types.get(&output_type_name) {
+    let output_type = if let Some(t) = supergraph.object_types.get(output_type_name.as_str()) {
         OutputType::Object(t)
-    } else if let Some(t) = supergraph.interface_types.get(&output_type_name) {
+    } else if let Some(t) = supergraph.interface_types.get(output_type_name.as_str()) {
         OutputType::Interface(t)
-    } else if let Some(t) = supergraph.enum_types.get(&output_type_name) {
+    } else if let Some(t) = supergraph.enum_types.get(output_type_name.as_str()) {
         OutputType::Enum(t)
-    } else if let Some(t) = supergraph.scalar_types.get(&output_type_name) {
+    } else if let Some(t) = supergraph.scalar_types.get(output_type_name.as_str()) {
         OutputType::Scalar(t)
-    } else if let Some(t) = supergraph.union_types.get(&output_type_name) {
+    } else if let Some(t) = supergraph.union_types.get(output_type_name.as_str()) {
         OutputType::Union(t)
     } else {
         return Err(JsError::error(format!(
@@ -361,10 +361,13 @@ fn ensure_access_to_inline_fragment(
     let concrete_type = match &inline_fragment.type_condition {
         Some(type_condition) => {
             let name = &type_condition.name.value;
-            if let Some(t) = supergraph.object_types.get(name) {
+            if let Some(t) = supergraph.object_types.get(name.as_str()) {
                 Some(RequiresCurrentType::Object(t))
             } else {
-                supergraph.interface_types.get(name).map(RequiresCurrentType::Interface)
+                supergraph
+                    .interface_types
+                    .get(name.as_str())
+                    .map(RequiresCurrentType::Interface)
             }
         }
         None => Some(current_type),
@@ -474,12 +477,12 @@ impl ProvisionedAccess {
             this.authenticated = true;
         }
 
-        if !field_state.scopes.is_empty() {
-            this.scopes = merge_scope_policies(&this.scopes, &field_state.scopes);
+        if !field_state.details().scopes.is_empty() {
+            this.scopes = merge_scope_policies(&this.scopes, &field_state.details().scopes);
         }
 
-        if !field_state.policies.is_empty() {
-            this.policies = merge_scope_policies(&this.policies, &field_state.policies);
+        if !field_state.details().policies.is_empty() {
+            this.policies = merge_scope_policies(&this.policies, &field_state.details().policies);
         }
 
         this

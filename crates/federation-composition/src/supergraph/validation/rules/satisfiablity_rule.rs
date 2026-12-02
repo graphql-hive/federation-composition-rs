@@ -1,5 +1,6 @@
 //! Port of `src/supergraph/validation/rules/satisfiablity-rule.ts`.
 
+use graphql_core::Atom;
 use std::rc::Rc;
 
 use crate::utils::collections::IndexMap;
@@ -27,7 +28,9 @@ pub struct SatisfiabilityRule<'s> {
     supergraph: &'s SupergraphState,
     /// The satisfiability supergraph graph: resolves the edges of each tracker's `superPath`.
     supergraph_graph: Rc<Graph<'s>>,
-    error_by_coordinate: IndexMap<String, Vec<WalkTracker<'s>>>,
+    /// The merged graph: resolves each tracker's errors.
+    merged_graph: Rc<Graph<'s>>,
+    error_by_coordinate: IndexMap<Atom, Vec<WalkTracker<'s>>>,
 }
 
 impl<'s> SupergraphRule<'s> for SatisfiabilityRule<'s> {
@@ -38,10 +41,11 @@ impl<'s> SupergraphRule<'s> for SatisfiabilityRule<'s> {
 
         let unreachables = satisfiability_supergraph.validate()?;
         let supergraph_graph = satisfiability_supergraph.supergraph_graph().clone();
+        let merged_graph = satisfiability_supergraph.merged_graph().clone();
 
         // NOTE(port): a plain object in TS. Lookups of inherited keys (a type named `constructor`
         // or `toString`) would hit `Object.prototype` there; such type names are not handled.
-        let mut error_by_coordinate: IndexMap<String, Vec<WalkTracker<'s>>> = IndexMap::default();
+        let mut error_by_coordinate: IndexMap<Atom, Vec<WalkTracker<'s>>> = IndexMap::default();
 
         for unreachable in unreachables {
             let Some(edge) = unreachable.super_path.edge() else {
@@ -49,19 +53,23 @@ impl<'s> SupergraphRule<'s> for SatisfiabilityRule<'s> {
             };
 
             let e = supergraph_graph.edge(edge);
-            let coordinate = match &e.r#move {
+            let coordinate = match supergraph_graph.move_of(edge) {
                 Move::Field(field_move) if is_field_edge(e) => {
                     format!("{}.{}", field_move.type_name, field_move.field_name)
                 }
-                _ => supergraph_graph.node(e.head).type_name.clone(),
+                _ => supergraph_graph.node(e.head).type_name.to_string(),
             };
 
-            error_by_coordinate.entry(coordinate).or_default().push(unreachable);
+            error_by_coordinate
+                .entry(coordinate.into())
+                .or_default()
+                .push(unreachable);
         }
 
         Ok(SatisfiabilityRule {
             supergraph,
             supergraph_graph,
+            merged_graph,
             error_by_coordinate,
         })
     }
@@ -69,7 +77,7 @@ impl<'s> SupergraphRule<'s> for SatisfiabilityRule<'s> {
 
 /// The keys of a JS object in `for..in` order: integer-like keys (array indexes) first in
 /// ascending numeric order, then the other keys in insertion order.
-fn js_object_key_order<'a>(keys: impl IntoIterator<Item = &'a String>) -> Vec<&'a String> {
+fn js_object_key_order<'a, K: AsRef<str>>(keys: impl IntoIterator<Item = &'a K>) -> Vec<&'a K> {
     fn array_index(key: &str) -> Option<u32> {
         if key.is_empty() || (key.len() > 1 && key.starts_with('0')) || !key.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -81,10 +89,10 @@ fn js_object_key_order<'a>(keys: impl IntoIterator<Item = &'a String>) -> Vec<&'
             .map(|n| n as u32)
     }
 
-    let mut integer_keys: Vec<(u32, &String)> = Vec::new();
-    let mut other_keys: Vec<&String> = Vec::new();
+    let mut integer_keys: Vec<(u32, &K)> = Vec::new();
+    let mut other_keys: Vec<&K> = Vec::new();
     for key in keys {
-        match array_index(key) {
+        match array_index(key.as_ref()) {
             Some(n) => integer_keys.push((n, key)),
             None => other_keys.push(key),
         }
@@ -112,7 +120,7 @@ impl<'s> SatisfiabilityRule<'s> {
             _ => type_name.to_string(),
         };
 
-        let Some(unreachables) = self.error_by_coordinate.get(&coordinate) else {
+        let Some(unreachables) = self.error_by_coordinate.get(coordinate.as_str()) else {
             return Ok(());
         };
 
@@ -121,21 +129,7 @@ impl<'s> SatisfiabilityRule<'s> {
         }
 
         for unreachable in unreachables {
-            let query_path: QueryPath = unreachable
-                .super_path
-                .steps(&self.supergraph_graph)
-                .into_iter()
-                .map(|step| match step {
-                    Step::Field { field_name, type_name } => QueryPathEntry {
-                        type_name,
-                        field_name: Some(field_name),
-                    },
-                    Step::Abstract { type_name } => QueryPathEntry {
-                        type_name,
-                        field_name: None,
-                    },
-                })
-                .collect();
+            let query_path = unreachable.super_path.steps(&self.supergraph_graph);
             let query_string = print_query_path(self.supergraph, &query_path)?;
 
             if query_string.is_empty() {
@@ -143,21 +137,21 @@ impl<'s> SatisfiabilityRule<'s> {
             }
 
             // A plain object in TS (`Record<string, SatisfiabilityError[]>`) iterated with `for..in`.
-            let mut errors_by_source_graph: IndexMap<String, Vec<SatisfiabilityError>> = IndexMap::default();
+            let mut errors_by_source_graph: IndexMap<Atom, Vec<SatisfiabilityError>> = IndexMap::default();
             let mut reasons: Vec<(String, Vec<String>)> = Vec::new();
 
-            for error in unreachable.list_errors(&self.supergraph_graph)? {
+            for error in unreachable.list_errors(&self.supergraph_graph, &self.merged_graph)? {
                 errors_by_source_graph
-                    .entry(error.source_graph_name.clone())
+                    .entry(error.source_graph_name.clone().into())
                     .or_default()
                     .push(error);
             }
 
             // NOTE(port): subgraph names could be integer-like, so the JS key order is applied.
             for source_graph_name in js_object_key_order(errors_by_source_graph.keys()) {
-                let errors = &errors_by_source_graph[source_graph_name];
+                let errors = &errors_by_source_graph[source_graph_name.as_str()];
                 reasons.push((
-                    source_graph_name.clone(),
+                    source_graph_name.to_string(),
                     errors.iter().map(|e| e.message.clone()).collect(),
                 ));
             }
@@ -233,16 +227,6 @@ impl<'s> SupergraphVisitor<'s> for SatisfiabilityRule<'s> {
     }
 }
 
-/// An entry of `QueryPath`: `{ typeName, fieldName }` or `{ typeName }`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct QueryPathEntry {
-    pub type_name: String,
-    pub field_name: Option<String>,
-}
-
-/// `QueryPath`.
-pub type QueryPath = Vec<QueryPathEntry>;
-
 fn print_line(msg: &str, indent_level: usize) -> String {
     "  ".repeat(indent_level + 1) + msg
 }
@@ -296,17 +280,20 @@ impl<'a> PrintedField<'a> {
 }
 
 /// `printQueryPath(supergraphState, queryPath)`: the example operation in the error message.
-fn print_query_path(supergraph_state: &SupergraphState, query_path: &QueryPath) -> JsResult<String> {
+/// The query path is the walk's `steps()`: a field step is `{ typeName, fieldName }`, an
+/// abstract step `{ typeName }`.
+fn print_query_path(supergraph_state: &SupergraphState, query_path: &[Step<'_>]) -> JsResult<String> {
     let mut lines: Vec<String> = Vec::new();
 
     let mut ends_with_scalar = false;
 
     for (i, point) in query_path.iter().enumerate() {
-        if let Some(field_name) = &point.field_name {
-            let Some(type_state) = supergraph_state.object_types.get(&point.type_name) else {
+        let point_type_name = point.type_name();
+        if let Some(field_name) = point.field_name() {
+            let Some(type_state) = supergraph_state.object_types.get(point_type_name) else {
                 return Err(JsError::error(format!(
                     "Object type \"{}\" not found in Supergraph state",
-                    point.type_name
+                    point_type_name
                 )));
             };
 
@@ -331,7 +318,7 @@ fn print_query_path(supergraph_state: &SupergraphState, query_path: &QueryPath) 
             let Some(field_state) = field_state else {
                 return Err(JsError::error(format!(
                     "Field \"{}.{field_name}\" not found in Supergraph state",
-                    point.type_name
+                    point_type_name
                 )));
             };
 
@@ -356,8 +343,8 @@ fn print_query_path(supergraph_state: &SupergraphState, query_path: &QueryPath) 
 
             if i == query_path.len() - 1 {
                 let output_type_name = strip_type_modifiers(field_state.r#type);
-                ends_with_scalar = supergraph_state.scalar_types.contains_key(&output_type_name)
-                    || supergraph_state.enum_types.contains_key(&output_type_name)
+                ends_with_scalar = supergraph_state.scalar_types.contains_key(output_type_name.as_str())
+                    || supergraph_state.enum_types.contains_key(output_type_name.as_str())
                     || is_specified_scalar_type(&output_type_name);
 
                 if ends_with_scalar {
@@ -369,7 +356,7 @@ fn print_query_path(supergraph_state: &SupergraphState, query_path: &QueryPath) 
                 lines.push(print_line(&format!("{field_name}{args_printed} {{"), i));
             }
         } else {
-            lines.push(print_line(&format!("... on {} {{", point.type_name), i));
+            lines.push(print_line(&format!("... on {} {{", point_type_name), i));
         }
     }
 
@@ -389,9 +376,9 @@ fn print_query_path(supergraph_state: &SupergraphState, query_path: &QueryPath) 
             "Cannot read properties of undefined (reading 'typeName')",
         ));
     };
-    if first.type_name == "Query" {
+    if first.type_name() == "Query" {
         lines.insert(0, "{".to_string());
-    } else if first.type_name == "Mutation" {
+    } else if first.type_name() == "Mutation" {
         lines.insert(0, "mutation {".to_string());
     } else {
         lines.insert(0, "subscription {".to_string());
@@ -509,56 +496,53 @@ mod tests {
         use crate::utils::collections::{IndexMap, IndexSet};
 
         use crate::specifications::federation::FederationVersion;
-        use crate::subgraph::state::{SubgraphFederation, SubgraphGraph, SubgraphSchema, SubgraphSpecs, SubgraphState};
+        use crate::subgraph::state::{
+            Field, SubgraphFederation, SubgraphGraph, SubgraphSchema, SubgraphSpecs, SubgraphState,
+        };
         use crate::supergraph::composition::object_type::{
             FieldStateInGraph, ObjectTypeFieldState, ObjectTypeState, ObjectTypeStateInGraph,
         };
         use crate::supergraph::state::SupergraphState;
 
-        fn field_in_graph(ty: &str) -> FieldStateInGraph {
-            FieldStateInGraph {
-                r#type: ty.to_string(),
+        fn field_in_graph(name: &str, ty: &str) -> FieldStateInGraph {
+            let field: &'static Field = Box::leak(Box::new(Field {
+                name: name.to_string().into(),
+                r#type: ty.to_string().into(),
+                is_leaf: false,
+                args: IndexMap::default(),
                 external: false,
-                description: None,
                 inaccessible: false,
-                used: false,
-                r#override: None,
-                override_label: None,
-                provides: None,
-                requires: None,
-                provided: false,
-                required: false,
                 authenticated: false,
-                policies: vec![],
-                scopes: vec![],
+                extension: false,
+                required: false,
+                provided: false,
                 shareable: false,
                 used_as_key: false,
-                extension: false,
-                version: FederationVersion::V2_3,
-            }
+                used: false,
+                description: None,
+                ast: Default::default(),
+                details: None,
+            }));
+            FieldStateInGraph::new(field, false, FederationVersion::V2_3)
         }
 
-        fn field(name: &str, ty: &str, graphs: &[&str]) -> ObjectTypeFieldState {
+        fn field(name: &'static str, ty: &'static str, graphs: &[&str]) -> ObjectTypeFieldState {
             ObjectTypeFieldState {
-                name: name.to_string(),
-                r#type: ty.to_string(),
-                tags: IndexSet::default(),
+                name: name.into(),
+                r#type: ty.into(),
                 inaccessible: false,
                 is_leaf: false,
                 authenticated: false,
-                policies: vec![],
-                scopes: vec![],
-                cost: None,
-                list_size: None,
                 used_as_key: false,
-                r#override: None,
-                override_label: None,
-                by_graph: graphs.iter().map(|g| (g.to_string(), field_in_graph(ty))).collect(),
+                by_graph: graphs
+                    .iter()
+                    .map(|g| (g.to_string(), field_in_graph(name, ty)))
+                    .collect(),
                 args: IndexMap::default(),
                 description: None,
-                deprecated: None,
                 ast: Default::default(),
                 internal_seen_non_external: true,
+                details: None,
             }
         }
 
@@ -569,10 +553,10 @@ mod tests {
                 extension_type: None,
                 external: false,
                 authenticated: false,
-                policies: vec![],
-                scopes: vec![],
-                keys: vec![],
-                interfaces: IndexSet::default(),
+                policies: Vec::new(),
+                scopes: Vec::new(),
+                keys: Vec::new(),
+                interfaces: IndexSet::default().into(),
                 inaccessible: false,
                 shareable: false,
                 version: FederationVersion::V2_3,
@@ -581,17 +565,17 @@ mod tests {
 
         fn object(name: &str, graphs: &[&str], fields: Vec<ObjectTypeFieldState>) -> ObjectTypeState {
             ObjectTypeState {
-                name: name.to_string(),
-                tags: IndexSet::default(),
+                name: name.to_string().into(),
+                tags: IndexSet::default().into(),
                 inaccessible: false,
                 authenticated: false,
                 policies: vec![],
                 scopes: vec![],
-                contexts: IndexSet::default(),
+                contexts: IndexSet::default().into(),
                 cost: None,
                 has_definition: true,
                 by_graph: graphs.iter().map(|g| (g.to_string(), type_in_graph())).collect(),
-                interfaces: IndexSet::default(),
+                interfaces: IndexSet::default().into(),
                 fields: fields.into_iter().map(|f| (f.name.clone(), f)).collect(),
                 is_entity: false,
                 description: None,
@@ -602,12 +586,13 @@ mod tests {
         fn subgraph(id: &str) -> Rc<SubgraphState> {
             Rc::new(SubgraphState {
                 graph: SubgraphGraph {
-                    id: id.to_string(),
-                    name: id.to_string(),
+                    id: id.into(),
+                    name: id.to_string().into(),
                     version: FederationVersion::V2_3,
                     url: None,
                 },
                 types: IndexMap::default(),
+                directives: IndexMap::default(),
                 schema: SubgraphSchema::default(),
                 links: vec![],
                 specs: SubgraphSpecs::default(),
@@ -615,6 +600,7 @@ mod tests {
                     version: FederationVersion::V2_3,
                     imports: vec![],
                 },
+                type_kinds: Vec::new(),
             })
         }
 
@@ -670,12 +656,12 @@ mod tests {
                 graphql_core::OperationType::Query,
                 &[
                     Step::Field {
-                        field_name: "user".into(),
-                        type_name: "Query".into(),
+                        field_name: "user",
+                        type_name: "Query",
                     },
                     Step::Field {
-                        field_name: "name".into(),
-                        type_name: "User".into(),
+                        field_name: "name",
+                        type_name: "User",
                     },
                 ],
             )
@@ -692,28 +678,14 @@ mod tests {
 
         let graph = supergraph.supergraph_graph();
         let unreachable = &unreachables[0];
-        let query_path: QueryPath = unreachable
-            .super_path
-            .steps(graph)
-            .into_iter()
-            .map(|step| match step {
-                Step::Field { field_name, type_name } => QueryPathEntry {
-                    type_name,
-                    field_name: Some(field_name),
-                },
-                Step::Abstract { type_name } => QueryPathEntry {
-                    type_name,
-                    field_name: None,
-                },
-            })
-            .collect();
+        let query_path = unreachable.super_path.steps(graph);
         assert_eq!(
             print_query_path(&state, &query_path).unwrap(),
             "{\n  user {\n    name\n  }\n}"
         );
 
         let messages: Vec<String> = unreachable
-            .list_errors(graph)
+            .list_errors(graph, supergraph.merged_graph())
             .unwrap()
             .into_iter()
             .map(|e| format!("{}: {}", e.source_graph_name, e.message))

@@ -6,6 +6,7 @@ pub mod link;
 pub mod link_import;
 pub mod link_url;
 
+use graphql_core::Atom;
 use graphql_core::Document;
 
 pub use link::FederatedLink;
@@ -47,7 +48,7 @@ pub struct LinkImplementations {
     /// `Object.fromEntries(links.map((l) => [l.identity, l]))`: the last link per identity wins,
     /// at the position of the first.
     /// NOTE(port): plain object; identities are URLs, never integer-like.
-    link_by_identity: crate::utils::collections::IndexMap<String, FederatedLink>,
+    link_by_identity: crate::utils::collections::IndexMap<Atom, FederatedLink>,
     supports_federation_v2: bool,
 }
 
@@ -105,9 +106,9 @@ impl LinkImplementations {
     /// Not part of the stable API.
     #[doc(hidden)]
     pub fn from_links(links: Vec<FederatedLink>) -> LinkImplementations {
-        let mut link_by_identity: IndexMap<String, FederatedLink> = IndexMap::default();
+        let mut link_by_identity: IndexMap<Atom, FederatedLink> = IndexMap::default();
         for l in &links {
-            link_by_identity.insert(l.identity().to_string(), l.clone());
+            link_by_identity.insert(l.identity().to_string().into(), l.clone());
         }
         // Any schema with a `@link` directive present is considered federation 2
         // although according to federation docs, schemas require linking specifically

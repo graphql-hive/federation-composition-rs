@@ -24,7 +24,7 @@ impl KnownDirectivesRule {
         for def in &context.get_document().definitions {
             if let Definition::DirectiveDefinition(def) = def {
                 locations_map.insert(
-                    def.name.value.clone(),
+                    def.name.value.to_string(),
                     def.locations
                         .iter()
                         // NOTE(port): graphql-js compares the names as strings. The parser
@@ -54,7 +54,7 @@ impl<'a> Visitor<'a, SDLValidationContext<'a>> for KnownDirectivesRule {
             return VisitAction::Continue;
         };
         let name = &node.name.value;
-        let Some(locations) = self.locations_map.get(name) else {
+        let Some(locations) = self.locations_map.get(name.as_str()) else {
             context.report_error(GraphQLError::new(format!("Unknown directive \"@{name}\".")));
             return VisitAction::Continue;
         };

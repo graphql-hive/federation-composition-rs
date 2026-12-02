@@ -159,7 +159,7 @@ pub fn coerce_input_literal(
             let has_undefined_field = object
                 .fields
                 .iter()
-                .any(|field| !field_defs.contains_key(&field.name.value));
+                .any(|field| !field_defs.contains_key(field.name.value.as_str()));
             if has_undefined_field {
                 return Ok(None);
             }

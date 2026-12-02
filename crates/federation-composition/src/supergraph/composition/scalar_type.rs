@@ -1,6 +1,8 @@
 //! Port of `src/supergraph/composition/scalar-type.ts`.
 
-use crate::utils::collections::{IndexMap, IndexSet};
+use crate::supergraph::composition::common::AtomSet;
+use crate::utils::collections::IndexMap;
+use graphql_core::Atom;
 use graphql_core::Definition;
 
 use super::ast::{create_scalar_type_node, CostAst, JoinAst, JoinTypeAst, ScalarTypeAst};
@@ -21,18 +23,18 @@ pub fn scalar_type_builder() -> ScalarTypeBuilder {
     ScalarTypeBuilder
 }
 
-impl TypeBuilder<ScalarType, ScalarTypeState> for ScalarTypeBuilder {
+impl<'a> TypeBuilder<'a, ScalarType, ScalarTypeState> for ScalarTypeBuilder {
     fn visit_subgraph_state(
         &mut self,
-        graph: &Graph,
-        state: &mut IndexMap<String, ScalarTypeState>,
-        type_name: &str,
-        ty: &ScalarType,
+        graph: &'a Graph,
+        state: &mut IndexMap<Atom, ScalarTypeState>,
+        type_name: &'a str,
+        ty: &'a ScalarType,
     ) {
         let scalar_type_state = get_or_create_scalar_type(state, type_name);
 
         for tag in &ty.tags {
-            scalar_type_state.tags.insert(tag.clone());
+            scalar_type_state.tags.insert(tag.to_string().into());
         }
 
         if ty.inaccessible {
@@ -53,7 +55,7 @@ impl TypeBuilder<ScalarType, ScalarTypeState> for ScalarTypeBuilder {
         }
 
         if ty.description.is_some() && scalar_type_state.description.is_none() {
-            scalar_type_state.description = ty.description.clone();
+            scalar_type_state.description = ty.description.clone().map(Box::new);
         }
 
         // `type.specifiedBy && !scalarTypeState.specifiedBy`: strings, so `""` is falsy.
@@ -97,13 +99,13 @@ impl TypeBuilder<ScalarType, ScalarTypeState> for ScalarTypeBuilder {
         Ok(Definition::ScalarTypeDefinition(create_scalar_type_node(
             ScalarTypeAst {
                 name: scalar_type.name.clone(),
-                tags: scalar_type.tags.iter().cloned().collect(),
+                tags: scalar_type.tags.iter().map(|s| s.to_string()).collect(),
                 inaccessible: scalar_type.inaccessible,
                 authenticated: scalar_type.authenticated,
                 policies: scalar_type.policies.clone(),
                 scopes: scalar_type.scopes.clone(),
                 cost,
-                description: scalar_type.description.clone(),
+                description: scalar_type.description.clone().map(|b| *b),
                 specified_by: scalar_type.specified_by.clone(),
                 join: JoinAst {
                     r#type: scalar_type
@@ -125,15 +127,15 @@ impl TypeBuilder<ScalarType, ScalarTypeState> for ScalarTypeBuilder {
 /// `ScalarTypeState` (`kind: "scalar"`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScalarTypeState {
-    pub name: String,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub tags: AtomSet,
     pub inaccessible: bool,
     pub authenticated: bool,
     pub policies: Vec<Vec<String>>,
     pub scopes: Vec<Vec<String>>,
     pub cost: Option<f64>,
     pub by_graph: MapByGraph<ScalarTypeStateInGraph>,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub specified_by: Option<String>,
     pub ast: Ast,
 }
@@ -146,20 +148,20 @@ pub struct ScalarTypeStateInGraph {
 }
 
 fn get_or_create_scalar_type<'s>(
-    state: &'s mut IndexMap<String, ScalarTypeState>,
+    state: &'s mut IndexMap<Atom, ScalarTypeState>,
     type_name: &str,
 ) -> &'s mut ScalarTypeState {
     get_or_insert_with(state, type_name, || ScalarTypeState {
-        name: type_name.to_string(),
-        tags: IndexSet::default(),
+        name: type_name.to_string().into(),
+        tags: AtomSet::default(),
         inaccessible: false,
         authenticated: false,
         policies: vec![],
         scopes: vec![],
         cost: None,
-        by_graph: IndexMap::default(),
+        by_graph: MapByGraph::default(),
         description: None,
         specified_by: None,
-        ast: Ast { directives: vec![] },
+        ast: Ast::default(),
     })
 }

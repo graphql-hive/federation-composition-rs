@@ -7,10 +7,10 @@
 //! the same way under any `RUST_MIN_STACK`.
 
 use federation_composition::graphql_core::{
-    parse, parse_with_options, Definition, Directive, Document, ListType, NamedType, ParseOptions, Type, Value,
-    Variable, MAX_NESTING_DEPTH,
+    check_nesting_depth, parse, parse_with_options, Definition, Directive, Document, ListType, NamedType, ParseOptions,
+    Type, Value, Variable, MAX_NESTING_DEPTH,
 };
-use federation_composition::{compose_services, CompositionResult, Error, ServiceDefinition};
+use federation_composition::{CompositionResult, Error, ServiceDefinition};
 
 const HEADER: &str =
     "extend schema @link(url: \"https://specs.apollo.dev/federation/v2.3\", import: [\"@key\", \"@shareable\", \"@tag\"])\n";
@@ -25,13 +25,24 @@ fn on_small_stack(test: impl FnOnce() + Send + 'static) {
         .expect("the test passes");
 }
 
+/// Composes documents built in code, as the WebAssembly bindings' `composeServices` does with
+/// graphql-js documents: the nesting limit is checked first, then the documents are composed.
 fn compose_documents(documents: Vec<Document>) -> Result<CompositionResult, Error> {
-    let services: Vec<ServiceDefinition> = documents
+    use federation_composition::__internal::compose::{compose_services, ParsedService};
+    use federation_composition::__internal::utils::js::JsError;
+    let services = documents
         .into_iter()
         .zip(["a", "b", "c", "d"])
-        .map(|(document, name)| ServiceDefinition::new(name, document))
-        .collect();
-    compose_services(&services)
+        .map(|(type_defs, name)| {
+            check_nesting_depth(&type_defs, MAX_NESTING_DEPTH).map_err(|e| Error::from(JsError::GraphQL(e)))?;
+            Ok(ParsedService {
+                type_defs,
+                name: name.to_string(),
+                url: None,
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(compose_services(services, None)?)
 }
 
 fn compose(subgraphs: &[&str]) -> Result<CompositionResult, Error> {
@@ -269,7 +280,7 @@ fn long_chain_of_object_types_composes() {
         let result = compose(&[&sdl]).expect("a composition result");
         assert!(result.is_success(), "{:?}", messages(&result));
         let filter = federation_composition::SchemaContractFilter::new(["public"], Vec::<String>::new());
-        let services = [ServiceDefinition::new("a", parse(&sdl).unwrap())];
+        let services = [ServiceDefinition::new("a", sdl.clone())];
         let contract = federation_composition::compose_schema_contract(&services, &filter, true).unwrap();
         assert!(contract.is_success(), "{:?}", messages(&contract));
     });

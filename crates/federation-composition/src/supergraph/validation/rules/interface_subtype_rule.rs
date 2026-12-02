@@ -11,28 +11,29 @@ use crate::supergraph::validation::validation_context::{SupergraphRule, Supergra
 use crate::utils::collections::{IndexMap, IndexSet};
 use crate::utils::js::JsResult;
 use crate::utils::state::{is_list, is_non_null, strip_list, strip_non_null};
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 /// `InterfaceSubtypeRule(context, supergraph)`. Fields: `implementations_map` (built in `new`).
 /// Visitor callbacks: `ObjectTypeField`.
 pub struct InterfaceSubtypeRule<'s> {
     supergraph: &'s SupergraphState,
-    implementations_map: IndexMap<String, IndexSet<String>>,
+    implementations_map: IndexMap<Atom, IndexSet<Atom>>,
 }
 
 /// Store implementations of `iface` by `type_name` if `iface` is an interface.
 fn store_implementation(
     supergraph: &SupergraphState,
-    implementations_map: &mut IndexMap<String, IndexSet<String>>,
+    implementations_map: &mut IndexMap<Atom, IndexSet<Atom>>,
     iface: &str,
     type_name: &str,
 ) {
     let interface_type = get_type_from_supergraph(supergraph, iface);
     if interface_type.is_some_and(is_interface_type) {
         implementations_map
-            .entry(iface.to_string())
+            .entry(iface.to_string().into())
             .or_default()
-            .insert(type_name.to_string());
+            .insert(type_name.to_string().into());
     }
 }
 
@@ -40,7 +41,7 @@ impl<'s> SupergraphRule<'s> for InterfaceSubtypeRule<'s> {
     const NAME: &'static str = "InterfaceSubtypeRule";
 
     fn new(_context: &mut SupergraphValidationContext, supergraph: &'s SupergraphState) -> JsResult<Self> {
-        let mut implementations_map: IndexMap<String, IndexSet<String>> = IndexMap::default();
+        let mut implementations_map: IndexMap<Atom, IndexSet<Atom>> = IndexMap::default();
 
         for ty in supergraph.interface_types.values() {
             // Store implementations by interface.
@@ -111,7 +112,7 @@ impl<'s> SupergraphVisitor<'s> for InterfaceSubtypeRule<'s> {
 /// equal or a subset of the second super type (covariant).
 fn is_type_sub_type_of(
     state: &SupergraphState,
-    implementations_map: &IndexMap<String, IndexSet<String>>,
+    implementations_map: &IndexMap<Atom, IndexSet<Atom>>,
     maybe_sub_type_name: &str,
     super_type_name: &str,
 ) -> bool {
@@ -191,7 +192,7 @@ fn get_type_from_supergraph<'s>(state: &'s SupergraphState, name: &str) -> Optio
 
 /// `abstract_type` is an interface or union, `maybe_sub_type` an object or interface.
 fn is_sub_type(
-    implementations_map: &IndexMap<String, IndexSet<String>>,
+    implementations_map: &IndexMap<Atom, IndexSet<Atom>>,
     abstract_type: SupergraphType<'_>,
     maybe_sub_type: SupergraphType<'_>,
 ) -> bool {

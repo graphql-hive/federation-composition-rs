@@ -3,7 +3,7 @@
 use std::cell::OnceCell;
 use std::fmt;
 
-use graphql_core::{parse, Definition, Document, GraphQLError};
+use graphql_core::{parse, Definition, Document, FieldDefinition, GraphQLError, StringValue};
 
 use crate::graphql::printer::print;
 use crate::graphql::transform_supergraph_to_public_schema::transform_supergraph_to_public_schema;
@@ -12,44 +12,61 @@ use crate::specifications::federation::FederationVersion;
 use crate::specifications::link::print_link;
 use crate::specifications::{authenticated, context, cost, inaccessible, join, link, policy, requires_scopes, tag};
 use crate::subgraph::validation::validate_subgraph::InternalOptions;
-use crate::types::ServiceDefinition;
+use crate::types::{ParsedService, SubgraphSource};
 use crate::utils::js::{JsError, JsResult};
-use crate::validate::{validate, ValidationResult};
+use crate::validate::{validate_to_state, ValidatedSupergraph};
 use crate::Error;
 
 /// `composeServices(services, __internal?)`.
 /// `Err` is a throw escaping the TS (`validate` and the parse of the core schema).
 pub fn compose_services(
-    services: &[ServiceDefinition],
+    services: Vec<ParsedService>,
     internal: Option<&InternalOptions>,
 ) -> JsResult<CompositionResult> {
-    let validation_result = match validate(services, internal)? {
-        ValidationResult::Failure { errors } => {
+    compose_sources(services.into_iter().map(SubgraphSource::from).collect(), internal)
+}
+
+/// [`compose_services`] of SDL subgraphs, each parsed when read and dropped right after (see
+/// `validate_subgraphs`), with the `__internal` options.
+pub fn compose_services_sdl(
+    services: &[crate::types::ServiceDefinition],
+    internal: Option<&InternalOptions>,
+) -> JsResult<CompositionResult> {
+    compose_sources(crate::types::sources(services), internal)
+}
+
+/// [`compose_services`] of SDL or parsed subgraphs.
+pub(crate) fn compose_sources(
+    services: Vec<SubgraphSource<'_>>,
+    internal: Option<&InternalOptions>,
+) -> JsResult<CompositionResult> {
+    // Equal names share one allocation across the subgraphs, the states and the supergraph.
+    let _scope = graphql_core::InternScope::enter();
+    let ValidatedSupergraph {
+        mut state,
+        federation_version,
+    } = match validate_to_state(services, internal)? {
+        Err(errors) => {
             return Ok(CompositionResult::Failure(CompositionFailure { errors }));
         }
-        ValidationResult::Success(success) => success,
+        Ok(validated) => validated,
     };
+    // PERF: the supergraph's definitions are printed as they are built, and each dropped right
+    // after (see the end), so the supergraph document is never in memory with the state.
+    state.prepare_build();
 
-    let mut root_types_query = false;
-    let mut root_types_mutation = false;
-    let mut root_types_subscription = false;
+    // NOTE(port): the TS looks for definitions named `Query`, `Mutation` and `Subscription`
+    // among the supergraph definitions (`def.name.value`; each is a named type or directive
+    // definition): those of the state.
+    let root_types_query = state.has_definition_named("Query");
+    let root_types_mutation = state.has_definition_named("Mutation");
+    let root_types_subscription = state.has_definition_named("Subscription");
 
-    for def in &validation_result.supergraph {
-        // NOTE(port): `def.name.value`; every supergraph definition is a named type or
-        // directive definition.
-        let name = def.as_node_ref().name().map(|n| n.value.as_str());
-        if name == Some("Query") {
-            root_types_query = true;
-        } else if name == Some("Mutation") {
-            root_types_mutation = true;
-        } else if name == Some("Subscription") {
-            root_types_subscription = true;
-        }
-
-        if root_types_query && root_types_mutation && root_types_subscription {
-            break;
-        }
-    }
+    let validation_result = ValidationSummary {
+        links: state.links(),
+        specs: state.get_supergraph_state().specs.clone(),
+        federation_version,
+    };
 
     let used_tag_spec = validation_result.specs.tag;
     let used_context_spec = validation_result.specs.context;
@@ -210,13 +227,117 @@ pub fn compose_services(
     );
     let core = parse(&core_sdl)?;
 
-    let mut definitions: Vec<Definition> = core.definitions;
-    definitions.extend(validation_result.supergraph);
-    let supergraph_document = Document { definitions };
+    // `print(supergraphDocument)`: the definitions joined with blank lines.
+    let mut supergraph_sdl = String::new();
+    let mut block_descriptions = BlockDescriptions::default();
+    let mut push = |mut definition: Definition| {
+        if !supergraph_sdl.is_empty() {
+            supergraph_sdl.push_str("\n\n");
+        }
+        supergraph_sdl.push_str(&print(&definition));
+        block_descriptions.record(&mut definition);
+    };
+    for definition in core.definitions {
+        push(definition);
+    }
+    state.emit_nodes(&mut |definition| {
+        push(definition);
+        Ok(())
+    })?;
+    drop(state);
+    supergraph_sdl.shrink_to_fit();
 
-    Ok(CompositionResult::Success(
-        create_composition_success_read_cache_container(supergraph_document),
-    ))
+    Ok(CompositionResult::Success(CompositionSuccess::from_sdl(
+        supergraph_sdl,
+        block_descriptions,
+    )))
+}
+
+/// The block-string descriptions of a printed supergraph, with their position among the
+/// description slots of its definitions ([`for_each_description`]). Parsing a block string
+/// dedents it, so a value with leading indentation does not survive printing and parsing; the
+/// document parsed from the SDL gets these values back.
+#[derive(Debug, Default)]
+struct BlockDescriptions {
+    /// The description slots seen so far.
+    slots: u32,
+    values: Vec<(u32, StringValue)>,
+}
+
+impl BlockDescriptions {
+    fn record(&mut self, definition: &mut Definition) {
+        for_each_description(definition, &mut |description| {
+            if let Some(description) = description.take().filter(|d| d.block) {
+                self.values.push((self.slots, description));
+            }
+            self.slots += 1;
+        });
+    }
+
+    /// Puts the recorded values back into `document`, parsed from the SDL.
+    fn restore(&self, document: &mut Document) {
+        let mut slot = 0;
+        let mut values = self.values.iter().peekable();
+        for definition in &mut document.definitions {
+            for_each_description(definition, &mut |description| {
+                if let Some((_, value)) = values.next_if(|(at, _)| *at == slot) {
+                    *description = Some(value.clone());
+                }
+                slot += 1;
+            });
+        }
+    }
+}
+
+/// Calls `f` with each description of `definition`, in document order.
+fn for_each_description(definition: &mut Definition, f: &mut dyn FnMut(&mut Option<StringValue>)) {
+    let fields = |fields: &mut [FieldDefinition], f: &mut dyn FnMut(&mut Option<StringValue>)| {
+        for field in fields {
+            f(&mut field.description);
+            for argument in &mut field.arguments {
+                f(&mut argument.description);
+            }
+        }
+    };
+    match definition {
+        Definition::SchemaDefinition(d) => f(&mut d.description),
+        Definition::ScalarTypeDefinition(d) => f(&mut d.description),
+        Definition::ObjectTypeDefinition(d) => {
+            f(&mut d.description);
+            fields(&mut d.fields, f);
+        }
+        Definition::InterfaceTypeDefinition(d) => {
+            f(&mut d.description);
+            fields(&mut d.fields, f);
+        }
+        Definition::UnionTypeDefinition(d) => f(&mut d.description),
+        Definition::EnumTypeDefinition(d) => {
+            f(&mut d.description);
+            for value in &mut d.values {
+                f(&mut value.description);
+            }
+        }
+        Definition::InputObjectTypeDefinition(d) => {
+            f(&mut d.description);
+            for field in &mut d.fields {
+                f(&mut field.description);
+            }
+        }
+        Definition::DirectiveDefinition(d) => {
+            f(&mut d.description);
+            for argument in &mut d.arguments {
+                f(&mut argument.description);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the composition reads of a successful `validate`.
+struct ValidationSummary {
+    links: Vec<crate::specifications::link::Link>,
+    specs: crate::supergraph::state::SupergraphSpecs,
+    federation_version: FederationVersion,
 }
 
 /// `createLinkImportValue(name, alias)`.
@@ -319,10 +440,16 @@ impl std::error::Error for CompositionFailure {}
 /// A composed supergraph: upstream's `CompositionSuccess`, as built by
 /// `createCompositionSuccessReadCacheContainer`. The SDL and the public schema are computed on
 /// first access and cached.
+///
+/// PERF: a composition gives the SDL, and the document is parsed from it when first read (the
+/// document of a large supergraph is several times its SDL); one made from a document prints
+/// the SDL when first read. At least one of the two is always set.
 #[derive(Debug)]
 pub struct CompositionSuccess {
-    supergraph_document_node: Document,
+    supergraph_document_node: OnceCell<Document>,
     supergraph_sdl: OnceCell<String>,
+    /// What parsing the SDL loses, for a success made from the SDL.
+    block_descriptions: BlockDescriptions,
     public_document_node: OnceCell<Document>,
     public_sdl: OnceCell<String>,
 }
@@ -330,12 +457,35 @@ pub struct CompositionSuccess {
 impl CompositionSuccess {
     /// The supergraph document (`supergraphDocumentNode`).
     pub fn supergraph_document_node(&self) -> &Document {
-        &self.supergraph_document_node
+        self.supergraph_document_node.get_or_init(|| self.parse_sdl())
     }
 
     /// The supergraph document, owned.
     pub fn into_supergraph_document_node(self) -> Document {
-        self.supergraph_document_node
+        match self.supergraph_document_node.get() {
+            Some(_) => self.supergraph_document_node.into_inner().expect("set"),
+            None => self.parse_sdl(),
+        }
+    }
+
+    /// The document of the SDL a composition printed (which parses within the parser's
+    /// limits), with the descriptions parsing changes put back.
+    fn parse_sdl(&self) -> Document {
+        let sdl = self.supergraph_sdl.get().expect("the SDL or the document is set");
+        let mut document = parse(sdl).expect("a printed supergraph parses");
+        self.block_descriptions.restore(&mut document);
+        document
+    }
+
+    /// A success for the supergraph SDL a composition printed.
+    fn from_sdl(supergraph_sdl: String, block_descriptions: BlockDescriptions) -> Self {
+        CompositionSuccess {
+            supergraph_document_node: OnceCell::new(),
+            supergraph_sdl: OnceCell::from(supergraph_sdl),
+            block_descriptions,
+            public_document_node: OnceCell::new(),
+            public_sdl: OnceCell::new(),
+        }
     }
 
     /// The supergraph SDL (the `supergraphSdl` getter): the supergraph document printed with
@@ -346,7 +496,7 @@ impl CompositionSuccess {
     /// should be checked with [`graphql_core::check_nesting_depth`] first.
     pub fn supergraph_sdl(&self) -> &str {
         self.supergraph_sdl
-            .get_or_init(|| print(&self.supergraph_document_node))
+            .get_or_init(|| print(self.supergraph_document_node()))
     }
 
     /// The public schema (the `publicDocumentNode` getter): the supergraph without the
@@ -359,8 +509,8 @@ impl CompositionSuccess {
             return Ok(public_document_node);
         }
         // Not in upstream: a supergraph built in code may nest too deeply (see SECURITY.md).
-        crate::check_nesting_depth(&self.supergraph_document_node)?;
-        let public_document_node = transform_supergraph_to_public_schema(&self.supergraph_document_node)?;
+        crate::check_nesting_depth(self.supergraph_document_node())?;
+        let public_document_node = transform_supergraph_to_public_schema(self.supergraph_document_node())?;
         Ok(self.public_document_node.get_or_init(|| public_document_node))
     }
 
@@ -409,8 +559,9 @@ pub fn composition_has_errors(composition_result: &CompositionResult) -> bool {
 /// schema only when they are requested.
 pub fn create_composition_success_read_cache_container(supergraph_document_node: Document) -> CompositionSuccess {
     CompositionSuccess {
-        supergraph_document_node,
+        supergraph_document_node: OnceCell::from(supergraph_document_node),
         supergraph_sdl: OnceCell::new(),
+        block_descriptions: BlockDescriptions::default(),
         public_document_node: OnceCell::new(),
         public_sdl: OnceCell::new(),
     }

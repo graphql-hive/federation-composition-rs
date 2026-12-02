@@ -381,8 +381,8 @@ mod add_directive_on_types {
 
         let mut excluded_type_names = get_reachable_types(&document_node).unwrap();
 
-        excluded_type_names.insert("join__Graph".to_string());
-        excluded_type_names.insert("join__FieldSet".to_string());
+        excluded_type_names.insert("join__Graph".to_string().into());
+        excluded_type_names.insert("join__FieldSet".to_string().into());
 
         let document = add_directive_on_types(AddDirectiveOnTypesArgs {
             document_node: &document_node,

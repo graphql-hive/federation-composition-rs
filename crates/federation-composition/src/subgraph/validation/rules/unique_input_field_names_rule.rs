@@ -1,6 +1,7 @@
 //! Port of `src/subgraph/validation/rules/unique-input-field-names-rule.ts`.
 
 use crate::utils::collections::IndexSet;
+use graphql_core::Atom;
 use graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
@@ -9,8 +10,8 @@ use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidati
 /// Visitor callbacks: `ObjectValue: { enter, leave }`, `ObjectField`.
 /// Fields: the locals of the TS factory.
 pub struct UniqueInputFieldNamesRule {
-    known_name_stack: Vec<IndexSet<String>>,
-    known_names: IndexSet<String>,
+    known_name_stack: Vec<IndexSet<Atom>>,
+    known_names: IndexSet<Atom>,
 }
 
 impl<'a> SimpleRule<'a> for UniqueInputFieldNamesRule {
@@ -44,13 +45,13 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for UniqueInputFieldNamesRule 
             }
             NodeRef::ObjectField(node) => {
                 let field_name = &node.name.value;
-                if self.known_names.contains(field_name) {
+                if self.known_names.contains(field_name.as_str()) {
                     cx.report_error(GraphQLError::with_code(
                         format!("There can be only one input field named \"{field_name}\"."),
                         "INVALID_GRAPHQL",
                     ));
                 } else {
-                    self.known_names.insert(field_name.clone());
+                    self.known_names.insert(field_name.to_string().into());
                 }
             }
             _ => {}

@@ -207,8 +207,8 @@ fn join(j: Option<JoinIn>) -> core::JoinAst {
                 context_arguments: f.context_arguments.map(|args| {
                     args.into_iter()
                         .map(|a| core::JoinFieldContextArgumentAst {
-                            name: a.name,
-                            r#type: a.ty,
+                            name: a.name.into(),
+                            r#type: a.ty.into(),
                             context: a.context,
                             selection: a.selection,
                         })
@@ -277,8 +277,8 @@ impl From<FieldArgumentIn> for core::FieldArgumentAst {
     fn from(a: FieldArgumentIn) -> Self {
         let c = a.common;
         core::FieldArgumentAst {
-            name: a.name,
-            r#type: a.ty,
+            name: a.name.into(),
+            r#type: a.ty.into(),
             kind: match a.kind {
                 ArgumentKindIn::Scalar => ArgumentKind::Scalar,
                 ArgumentKindIn::Object => ArgumentKind::Object,
@@ -310,8 +310,8 @@ impl From<FieldIn> for core::FieldAst {
     fn from(f: FieldIn) -> Self {
         let c = f.common;
         core::FieldAst {
-            name: f.name,
-            r#type: f.ty,
+            name: f.name.into(),
+            r#type: f.ty.into(),
             arguments: f.arguments.unwrap_or_default().into_iter().map(Into::into).collect(),
             join: join(c.join),
             inaccessible: c.inaccessible.unwrap_or(false),
@@ -344,8 +344,8 @@ impl From<InputFieldIn> for core::InputFieldAst {
     fn from(f: InputFieldIn) -> Self {
         let c = f.common;
         core::InputFieldAst {
-            name: f.name,
-            r#type: f.ty,
+            name: f.name.into(),
+            r#type: f.ty.into(),
             default_value: f.default_value,
             tags: c.tags.unwrap_or_default(),
             inaccessible: c.inaccessible.unwrap_or(false),
@@ -369,7 +369,7 @@ impl From<EnumValueIn> for core::EnumValueAst {
     fn from(v: EnumValueIn) -> Self {
         let c = v.common;
         core::EnumValueAst {
-            name: v.name,
+            name: v.name.into(),
             join: join(c.join),
             tags: c.tags.unwrap_or_default(),
             inaccessible: c.inaccessible.unwrap_or(false),
@@ -425,7 +425,7 @@ impl From<SchemaIn> for core::SchemaAst {
                         imports
                             .into_iter()
                             .map(|i| core::LinkImportAst {
-                                name: i.name,
+                                name: i.name.into(),
                                 alias: i.alias,
                             })
                             .collect()
@@ -452,7 +452,7 @@ impl From<ObjectLikeIn> for core::ObjectTypeAst {
     fn from(o: ObjectLikeIn) -> Self {
         let c = o.common;
         core::ObjectTypeAst {
-            name: o.name,
+            name: o.name.into(),
             fields: o.fields.into_iter().map(Into::into).collect(),
             interfaces: o.interfaces.unwrap_or_default(),
             join: join(c.join),
@@ -473,7 +473,7 @@ impl From<ObjectLikeIn> for core::InterfaceTypeAst {
     fn from(o: ObjectLikeIn) -> Self {
         let c = o.common;
         core::InterfaceTypeAst {
-            name: o.name,
+            name: o.name.into(),
             fields: o.fields.into_iter().map(Into::into).collect(),
             interfaces: o.interfaces.unwrap_or_default(),
             join: join(c.join),
@@ -504,7 +504,7 @@ impl From<InputObjectIn> for core::InputObjectTypeAst {
     fn from(o: InputObjectIn) -> Self {
         let c = o.common;
         core::InputObjectTypeAst {
-            name: o.name,
+            name: o.name.into(),
             fields: o.fields.into_iter().map(Into::into).collect(),
             join: join(c.join),
             tags: c.tags.unwrap_or_default(),
@@ -528,7 +528,7 @@ impl From<UnionIn> for core::UnionTypeAst {
     fn from(u: UnionIn) -> Self {
         let c = u.common;
         core::UnionTypeAst {
-            name: u.name,
+            name: u.name.into(),
             join: join(c.join),
             members: u.members,
             inaccessible: c.inaccessible.unwrap_or(false),
@@ -552,7 +552,7 @@ impl From<EnumIn> for core::EnumTypeAst {
     fn from(e: EnumIn) -> Self {
         let c = e.common;
         core::EnumTypeAst {
-            name: e.name,
+            name: e.name.into(),
             join: join(c.join),
             tags: c.tags.unwrap_or_default(),
             inaccessible: c.inaccessible.unwrap_or(false),
@@ -581,7 +581,7 @@ impl From<ScalarIn> for core::ScalarTypeAst {
     fn from(s: ScalarIn) -> Self {
         let c = s.common;
         core::ScalarTypeAst {
-            name: s.name,
+            name: s.name.into(),
             join: join(c.join),
             tags: c.tags.unwrap_or_default(),
             inaccessible: c.inaccessible.unwrap_or(false),
@@ -608,7 +608,7 @@ pub(crate) struct JoinGraphIn {
 impl From<JoinGraphIn> for core::JoinGraphAst {
     fn from(g: JoinGraphIn) -> Self {
         core::JoinGraphAst {
-            name: g.name,
+            name: g.name.into(),
             enum_value: g.enum_value,
             url: g.url,
         }

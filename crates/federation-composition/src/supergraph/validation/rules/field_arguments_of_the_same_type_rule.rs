@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/validation/rules/field-arguments-of-the-same-type-rule.ts`.
 
 use crate::utils::collections::{IndexMap, IndexSet};
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 use crate::supergraph::composition::directive::{DirectiveArgState, DirectiveState};
@@ -36,7 +37,7 @@ impl<'s> SupergraphVisitor<'s> for FieldArgumentsOfTheSameTypeRule {
             return Ok(());
         }
 
-        let mut type_to_graphs: IndexMap<String, Vec<String>> = IndexMap::default();
+        let mut type_to_graphs: IndexMap<Atom, Vec<String>> = IndexMap::default();
 
         for (graph_name, arg) in &arg_state.by_graph {
             // We normalize the type to remove the non-null modifier
@@ -55,21 +56,21 @@ impl<'s> SupergraphVisitor<'s> for FieldArgumentsOfTheSameTypeRule {
             let normalized_output_type = if is_matching_non_nullable_part {
                 if is_non_nullable_in_supergraph {
                     if is_non_nullable {
-                        arg.r#type.clone()
+                        arg.r#type.to_string()
                     } else {
                         format!("{}!", arg.r#type)
                     }
                 } else {
-                    arg.r#type.clone()
+                    arg.r#type.to_string()
                 }
             } else {
-                arg.r#type.clone()
+                arg.r#type.to_string()
             };
 
             type_to_graphs
-                .entry(normalized_output_type)
+                .entry(normalized_output_type.into())
                 .or_default()
-                .push(graph_name.clone());
+                .push(graph_name.to_string());
         }
 
         if type_to_graphs.len() > 1 {
@@ -119,14 +120,14 @@ impl<'s> SupergraphVisitor<'s> for FieldArgumentsOfTheSameTypeRule {
             return Ok(());
         }
 
-        let mut types_per_subgraph: IndexMap<String, IndexSet<String>> = IndexMap::default();
+        let mut types_per_subgraph: IndexMap<Atom, IndexSet<Atom>> = IndexMap::default();
 
         for (graph_name, arg) in &arg_state.by_graph {
             // `collectSubgraphType(arg.type, graphName)`
             types_per_subgraph
                 .entry(arg.r#type.clone())
                 .or_default()
-                .insert(graph_name.clone());
+                .insert(graph_name.to_string().into());
         }
 
         if types_per_subgraph.len() == 1 {

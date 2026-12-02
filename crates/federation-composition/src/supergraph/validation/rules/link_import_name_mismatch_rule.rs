@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/validation/rules/link-import-name-mismatch-rule.ts`.
 
 use crate::utils::collections::IndexMap;
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 use crate::supergraph::validation::validation_context::SupergraphValidationContext;
@@ -9,7 +10,7 @@ use crate::utils::format::and_list;
 /// `LinkImportNameMismatchRule(context)`: a pre-supergraph rule (runs before the subgraphs are merged).
 pub fn link_import_name_mismatch_rule(context: &mut SupergraphValidationContext) {
     // "<originalName>": { "<name>": ["<subgraphName>"] }
-    let mut names_to_subgraphs: IndexMap<String, IndexMap<String, Vec<String>>> = IndexMap::default();
+    let mut names_to_subgraphs: IndexMap<Atom, IndexMap<Atom, Vec<String>>> = IndexMap::default();
 
     let names_to_check = ["@cost", "@listSize"];
 
@@ -19,12 +20,12 @@ pub fn link_import_name_mismatch_rule(context: &mut SupergraphValidationContext)
                 continue;
             }
 
-            let existing = names_to_subgraphs.entry(imp.name.clone()).or_default();
+            let existing = names_to_subgraphs.entry(imp.name.clone().into()).or_default();
 
             let name = imp.alias.clone().unwrap_or_else(|| imp.name.clone());
-            let existing_name = existing.entry(name).or_default();
+            let existing_name = existing.entry(name.into()).or_default();
 
-            existing_name.push(subgraph_id.clone());
+            existing_name.push(subgraph_id.to_string());
         }
     }
 
@@ -41,7 +42,7 @@ pub fn link_import_name_mismatch_rule(context: &mut SupergraphValidationContext)
                 // `subgraphStates`, so the lookup cannot throw.
                 let names: Vec<String> = subgraph_ids
                     .iter()
-                    .map(|id| context.subgraph_states[id].graph.name.clone())
+                    .map(|id| context.subgraph_states[id.as_str()].graph.name.to_string())
                     .collect();
                 format!(
                     " \"{name}\" in subgraph{} {}",

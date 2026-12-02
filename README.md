@@ -23,27 +23,23 @@ order) as the TypeScript library at the upstream release recorded in [`UPSTREAM`
 ```toml
 [dependencies]
 federation-composition = "0.1"
-graphql-core = "0.1"
 ```
 
-The subgraph schemas are parsed with `graphql-core` (re-exported as
-`federation_composition::graphql_core`); `compose_services` returns the supergraph or the
-composition errors.
+The subgraph schemas are SDL strings, parsed during composition; `compose_services` returns the
+supergraph or the composition errors.
 
 ```rust
 // README example: compose
-use federation_composition::{compose_services, graphql_core, CompositionResult, ServiceDefinition};
+use federation_composition::{compose_services, CompositionResult, ServiceDefinition};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let services = vec![ServiceDefinition::new(
         "users",
-        graphql_core::parse(
-            r#"
+        r#"
             extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
             type User @key(fields: "id") { id: ID! name: String! }
             type Query { users: [User] }
             "#,
-        )?,
     )];
     match compose_services(&services)? {
         CompositionResult::Success(success) => println!("{}", success.supergraph_sdl()),

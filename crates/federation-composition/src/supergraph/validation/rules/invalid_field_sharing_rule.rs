@@ -8,6 +8,7 @@ use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::format::and_list;
 use crate::utils::js::JsResult;
+use graphql_core::Atom;
 use graphql_core::GraphQLError;
 
 /// `InvalidFieldSharingRule(context, supergraphState)`.
@@ -93,27 +94,25 @@ impl<'s> SupergraphVisitor<'s> for InvalidFieldSharingRule<'s> {
             return Ok(());
         }
 
-        let mut non_sharable_in: Vec<&String> = Vec::new();
-        let mut resolvable_in: Vec<&String> = Vec::new();
+        let mut non_sharable_in: Vec<&str> = Vec::new();
+        let mut resolvable_in: Vec<&str> = Vec::new();
 
         for (graph_id, field) in &field_state.by_graph {
-            let field_is_shareable = field.shareable;
-            let field_is_external = field.external;
+            let field_is_shareable = field.shareable();
+            let field_is_external = field.external();
             let field_is_used_as_key = field.used_as_key;
 
             if field_is_external {
                 continue;
             }
 
-            if is_effective_override(cx, field.r#override.as_deref(), |id| {
-                field_state.by_graph.contains_key(id)
-            }) {
+            if is_effective_override(cx, field.r#override(), |id| field_state.by_graph.contains_key(id)) {
                 // if a field tries to override some graph, check if it actually exists there.
                 // if it does, exclude it from invalid-field-sharing rule as override is effective.
                 continue;
             }
 
-            let fed_v1_field_in_extension = field.version == FederationVersion::V1_0 && field.extension;
+            let fed_v1_field_in_extension = field.version == FederationVersion::V1_0 && field.extension();
 
             if field_is_shareable || field_is_used_as_key || (object_type_state.is_entity && fed_v1_field_in_extension)
             {
@@ -126,7 +125,7 @@ impl<'s> SupergraphVisitor<'s> for InvalidFieldSharingRule<'s> {
         }
 
         // [Graph ID, Interface name]
-        let mut interface_object_field_in: Vec<(&String, &String)> = Vec::new();
+        let mut interface_object_field_in: Vec<(&str, &Atom)> = Vec::new();
 
         if !non_sharable_in.is_empty() {
             // Check if there are any @interfaceObject types that implement the field
@@ -240,9 +239,9 @@ impl<'s> SupergraphVisitor<'s> for InvalidFieldSharingRule<'s> {
 
         // detect a non-shareable field in a type with @interfaceObject and implementations of the interface
 
-        let mut non_sharable_in: Vec<&String> = Vec::new();
-        let mut resolvable_in: Vec<&String> = Vec::new();
-        let mut interface_object_field_in: Vec<&String> = Vec::new();
+        let mut non_sharable_in: Vec<&str> = Vec::new();
+        let mut resolvable_in: Vec<&str> = Vec::new();
+        let mut interface_object_field_in: Vec<&str> = Vec::new();
 
         for (graph_id, field) in &field_state.by_graph {
             let is_interface_object = interface_type_state

@@ -1,5 +1,6 @@
 //! Port of `src/specifications/federation.ts`.
 
+use graphql_core::Atom;
 use graphql_core::{
     is_specified_directive, is_specified_scalar_type, parse, Definition, Directive, DirectiveDefinition, Document,
     GraphQLError, Name, Type, TypeDefinition, Value,
@@ -524,10 +525,10 @@ fn prefixed_spec_definitions(version: FederationVersion, prefix: &str) -> &'stat
 /// `createTypeDefinitions(doc, prefix, imports?)`; `doc` is the spec SDL of `version`.
 fn create_type_definitions(version: FederationVersion, prefix: &str, imports: Option<&[LinkImport]>) -> SpecSchema {
     let should_filter = imports.is_some();
-    let mut to_include: IndexSet<String> = imports
+    let mut to_include: IndexSet<Atom> = imports
         .unwrap_or_default()
         .iter()
-        .map(|i| i.name.strip_prefix('@').unwrap_or(&i.name).to_string())
+        .map(|i| i.name.strip_prefix('@').unwrap_or(&i.name).to_string().into())
         .collect();
     // TODO: this is a hack to make sure we include FieldSet if we include any of the other directives
     // we do it differently, but only in next iterations.
@@ -536,16 +537,16 @@ fn create_type_definitions(version: FederationVersion, prefix: &str, imports: Op
         || to_include.contains("requires")
         || to_include.contains("provides")
     {
-        to_include.insert("FieldSet".to_string());
-        to_include.insert("federation__FieldSet".to_string());
+        to_include.insert("FieldSet".to_string().into());
+        to_include.insert("federation__FieldSet".to_string().into());
     }
 
     if to_include.contains("requiresScopes") {
-        to_include.insert("federation__Scope".to_string());
+        to_include.insert("federation__Scope".to_string().into());
     }
 
     if to_include.contains("policy") {
-        to_include.insert("federation__Policy".to_string());
+        to_include.insert("federation__Policy".to_string().into());
     }
 
     let SpecSchema { directives, types } = prefixed_spec_definitions(version, prefix);
@@ -554,13 +555,13 @@ fn create_type_definitions(version: FederationVersion, prefix: &str, imports: Op
         directives: directives
             .iter()
             .filter(|d| {
-                !is_specified_directive(&d.name.value) && (!should_filter || to_include.contains(&d.name.value))
+                !is_specified_directive(&d.name.value) && (!should_filter || to_include.contains(d.name.value.as_str()))
             })
             .cloned()
             .collect(),
         types: types
             .iter()
-            .filter(|t| to_include.contains(&t.name().value))
+            .filter(|t| to_include.contains(t.name().value.as_str()))
             .cloned()
             .collect(),
     }
@@ -573,14 +574,14 @@ fn apply_prefix_to_directive(mut node: DirectiveDefinition, prefix: &str) -> Dir
         return node;
     }
 
-    node.name.value = format!("{prefix}{}", node.name.value);
+    node.name.value = format!("{prefix}{}", node.name.value).into();
 
     for arg in &mut node.arguments {
         let name_node = resolve_named_type(&mut arg.ty);
 
         // apply prefix to arguments with non-standard scalars (FieldSet -> PrefixFieldSet but not String -> PrefixString)
         if !is_specified_scalar_type(&name_node.value) {
-            name_node.value = format!("{prefix}{}", name_node.value);
+            name_node.value = format!("{prefix}{}", name_node.value).into();
         }
     }
 
@@ -601,7 +602,7 @@ fn apply_prefix_to_type(mut node: TypeDefinition, prefix: &str) -> TypeDefinitio
         TypeDefinition::EnumTypeDefinition(x) => &mut x.name,
         TypeDefinition::InputObjectTypeDefinition(x) => &mut x.name,
     };
-    name.value = format!("{prefix}{}", name.value);
+    name.value = format!("{prefix}{}", name.value).into();
 
     node
 }
@@ -652,7 +653,7 @@ pub fn detect_federation_version(type_defs: &Document) -> JsResult<DetectedFeder
                 Value::String(v) => v.value.clone(),
                 Value::Int(v) => v.value.clone(),
                 Value::Float(v) => v.value.clone(),
-                Value::Enum(v) => v.value.clone(),
+                Value::Enum(v) => v.value.to_string(),
                 Value::Boolean(v) => v.value.to_string(),
                 _ => "undefined".to_string(),
             };
@@ -694,8 +695,8 @@ mod tests {
 
     fn names(spec: &SpecSchema) -> (Vec<String>, Vec<String>) {
         (
-            spec.directives.iter().map(|d| d.name.value.clone()).collect(),
-            spec.types.iter().map(|t| t.name().value.clone()).collect(),
+            spec.directives.iter().map(|d| d.name.value.to_string()).collect(),
+            spec.types.iter().map(|t| t.name().value.to_string()).collect(),
         )
     }
 

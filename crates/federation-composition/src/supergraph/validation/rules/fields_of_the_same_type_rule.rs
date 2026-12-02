@@ -1,11 +1,11 @@
 //! Port of `src/supergraph/validation/rules/fields-of-the-same-type-rule.ts`.
 
+use graphql_core::Atom;
 use std::borrow::Cow;
 
 use crate::utils::collections::{IndexMap, IndexSet};
 use graphql_core::GraphQLError;
 
-use crate::subgraph::state::SubgraphType;
 use crate::supergraph::composition::input_object_type::{InputObjectTypeFieldState, InputObjectTypeState};
 use crate::supergraph::composition::object_type::{ObjectTypeFieldState, ObjectTypeState};
 use crate::supergraph::composition::visitor::SupergraphVisitor;
@@ -15,13 +15,15 @@ use crate::utils::js::JsResult;
 
 /// `FieldsOfTheSameTypeRule(context, supergraph)`.
 /// Visitor callbacks: `ObjectTypeField`, `InputObjectTypeField`.
-pub struct FieldsOfTheSameTypeRule;
+pub struct FieldsOfTheSameTypeRule<'s> {
+    supergraph: &'s SupergraphState,
+}
 
-impl<'s> SupergraphRule<'s> for FieldsOfTheSameTypeRule {
+impl<'s> SupergraphRule<'s> for FieldsOfTheSameTypeRule<'s> {
     const NAME: &'static str = "FieldsOfTheSameTypeRule";
 
-    fn new(_context: &mut SupergraphValidationContext, _supergraph: &'s SupergraphState) -> JsResult<Self> {
-        Ok(FieldsOfTheSameTypeRule)
+    fn new(_context: &mut SupergraphValidationContext, supergraph: &'s SupergraphState) -> JsResult<Self> {
+        Ok(FieldsOfTheSameTypeRule { supergraph })
     }
 }
 
@@ -45,7 +47,7 @@ pub(super) fn strip_all_modifiers(ty: &str) -> Cow<'_, str> {
 /// The `groups` of the error message: `type "<outputType>" in subgraph(s) "<a>", "<b>"`.
 fn type_groups<K: AsRef<str>>(
     cx: &SupergraphValidationContext,
-    type_to_graphs: &IndexMap<K, Vec<&String>>,
+    type_to_graphs: &IndexMap<K, Vec<&str>>,
 ) -> JsResult<Vec<String>> {
     type_to_graphs
         .iter()
@@ -130,7 +132,7 @@ fn has_one_output_type<'s>(mut output_types: impl Iterator<Item = Cow<'s, str>>)
     }
 }
 
-impl<'s> SupergraphVisitor<'s> for FieldsOfTheSameTypeRule {
+impl<'s> SupergraphVisitor<'s> for FieldsOfTheSameTypeRule<'s> {
     fn object_type_field(
         &mut self,
         cx: &mut SupergraphValidationContext,
@@ -144,39 +146,38 @@ impl<'s> SupergraphVisitor<'s> for FieldsOfTheSameTypeRule {
             field_state
                 .by_graph
                 .values()
-                .map(|field| object_field_output_type(&field_state.r#type, &field.r#type)),
+                .map(|field| object_field_output_type(&field_state.r#type, field.r#type())),
         ) {
             return Ok(());
         }
 
         // PERF: the keys and graph names borrow from the state instead of being cloned.
-        let mut type_to_graphs: IndexMap<Cow<'s, str>, Vec<&'s String>> = IndexMap::default();
-        let mut type_name_to_possible_type_names: IndexMap<Cow<'s, str>, IndexSet<String>> = IndexMap::default();
+        let mut type_to_graphs: IndexMap<Cow<'s, str>, Vec<&'s str>> = IndexMap::default();
+        let mut type_name_to_possible_type_names: IndexMap<Cow<'s, str>, IndexSet<Atom>> = IndexMap::default();
 
         for (graph_name, field) in &field_state.by_graph {
-            let type_name = strip_all_modifiers(&field.r#type);
-            let type_state = cx
-                .subgraph_states
-                .get(graph_name)
-                .and_then(|s| s.types.get(type_name.as_ref()));
-
-            match type_state {
-                Some(SubgraphType::Union(union_type)) => {
-                    let list = type_name_to_possible_type_names.entry(type_name.clone()).or_default();
-                    for member in &union_type.members {
-                        list.insert(member.clone());
-                    }
+            let type_name = strip_all_modifiers(field.r#type());
+            // The subgraph's union members or interface implementations, as the supergraph state
+            // keeps them per graph (a subgraph has one type per name).
+            let possible_types = match self.supergraph.union_types.get(type_name.as_ref()) {
+                Some(union_type) => union_type.by_graph.get(graph_name).map(|u| &u.members),
+                None => None,
+            }
+            .or_else(|| {
+                self.supergraph
+                    .interface_types
+                    .get(type_name.as_ref())
+                    .and_then(|i| i.by_graph.get(graph_name))
+                    .map(|i| &i.implemented_by)
+            });
+            if let Some(possible_types) = possible_types {
+                let list = type_name_to_possible_type_names.entry(type_name.clone()).or_default();
+                for member in possible_types {
+                    list.insert(member.clone());
                 }
-                Some(SubgraphType::Interface(interface_type)) => {
-                    let list = type_name_to_possible_type_names.entry(type_name.clone()).or_default();
-                    for member in &interface_type.implemented_by {
-                        list.insert(member.clone());
-                    }
-                }
-                _ => {}
             }
 
-            let field_output_type = object_field_output_type(&field_state.r#type, &field.r#type);
+            let field_output_type = object_field_output_type(&field_state.r#type, field.r#type());
 
             type_to_graphs.entry(field_output_type).or_default().push(graph_name);
         }
@@ -236,7 +237,7 @@ impl<'s> SupergraphVisitor<'s> for FieldsOfTheSameTypeRule {
         }
 
         // PERF: the keys and graph names borrow from the state instead of being cloned.
-        let mut type_to_graphs: IndexMap<Cow<'s, str>, Vec<&'s String>> = IndexMap::default();
+        let mut type_to_graphs: IndexMap<Cow<'s, str>, Vec<&'s str>> = IndexMap::default();
 
         for (graph_name, field) in &field_state.by_graph {
             let normalized_output_type = input_field_output_type(&field_state.r#type, &field.r#type);

@@ -61,11 +61,9 @@ pub fn validate_supergraph(
     state: &mut SupergraphStateBuilder,
     internal: Option<&InternalOptions>,
 ) -> JsResult<Vec<GraphQLError>> {
-    let mut context = create_supergraph_validation_context(subgraph_states.clone());
-
-    for subgraph_state in subgraph_states.values() {
-        state.add_subgraph(subgraph_state.clone())?;
-    }
+    // The subgraphs are already merged into `state` (`SupergraphStateBuilder::merge_subgraph`),
+    // and `subgraph_states` are their states without types.
+    let mut context = create_supergraph_validation_context(subgraph_states);
 
     let rules_to_skip: Vec<String> = internal
         .and_then(|i| i.disable_validation_rules.clone())
@@ -78,11 +76,8 @@ pub fn validate_supergraph(
         rule(&mut context);
     }
 
-    for subgraph_state in subgraph_states.values() {
-        state.visit_subgraph_state(subgraph_state.clone());
-    }
-
     state.compose_supergraph_state()?;
+    state.shrink_to_fit();
 
     // `runRules(postSupergraphRules)`.
     {

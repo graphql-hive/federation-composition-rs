@@ -69,11 +69,11 @@ fn compute_supergraph_spec_nodes() -> Vec<SupergraphSpecNode> {
             .into_iter()
             .filter_map(|d| match &d {
                 Definition::DirectiveDefinition(x) => Some(SupergraphSpecNode {
-                    name: x.name.value.clone(),
+                    name: x.name.value.to_string(),
                     kind: d.kind(),
                 }),
                 _ if is_type_definition_node(&d) => d.name().map(|name| SupergraphSpecNode {
-                    name: name.value.clone(),
+                    name: name.value.to_string(),
                     kind: d.kind(),
                 }),
                 _ => None,

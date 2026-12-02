@@ -1,6 +1,7 @@
 //! Port of `src/subgraph/validation/rules/known-federation-directive-rule.ts`.
 
 use crate::utils::collections::IndexSet;
+use graphql_core::Atom;
 use graphql_core::{Definition, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
@@ -9,16 +10,16 @@ use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphVali
 /// Visitor callbacks: `Directive`.
 /// Fields: the locals of the TS factory.
 pub struct KnownFederationDirectivesRule {
-    available_directives_set: IndexSet<String>,
-    known_directives_set: IndexSet<String>,
+    available_directives_set: IndexSet<Atom>,
+    known_directives_set: IndexSet<Atom>,
 }
 
 impl<'a> SubgraphRule<'a> for KnownFederationDirectivesRule {
     const NAME: &'static str = "KnownFederationDirectivesRule";
 
     fn new(context: &mut SubgraphValidationContext<'a>) -> Self {
-        let mut available_directives_set: IndexSet<String> = IndexSet::default();
-        let mut known_directives_set: IndexSet<String> = IndexSet::default();
+        let mut available_directives_set: IndexSet<Atom> = IndexSet::default();
+        let mut known_directives_set: IndexSet<Atom> = IndexSet::default();
 
         let known_directives = context.get_known_federation_directives();
         for directive in known_directives {
@@ -63,7 +64,7 @@ impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for KnownFederationDirective
 
         let name = &node.name.value;
 
-        if !self.available_directives_set.contains(name) && name == "interfaceObject" {
+        if !self.available_directives_set.contains(name.as_str()) && name == "interfaceObject" {
             cx.report_error(GraphQLError::with_code(
                 "Unknown directive \"@interfaceObject\". If you meant the \"@interfaceObject\" federation 2 directive, note that this schema is a federation 1 schema. To be a federation 2 schema, it needs to @link to the federation specification v2.",
                 "INVALID_GRAPHQL",
@@ -71,8 +72,8 @@ impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for KnownFederationDirective
             return VisitAction::Continue;
         }
 
-        if !self.available_directives_set.contains(name)
-            && self.known_directives_set.contains(name)
+        if !self.available_directives_set.contains(name.as_str())
+            && self.known_directives_set.contains(name.as_str())
             && !name.starts_with("federation__")
         {
             cx.report_error(GraphQLError::with_code(

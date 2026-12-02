@@ -5,6 +5,7 @@
 //! replacement node or `false`; the port maps or iterates `document.definitions` in order,
 //! which visits the same nodes in the same order.
 
+use graphql_core::Atom;
 use std::rc::Rc;
 
 use crate::utils::collections::{IndexMap, IndexSet};
@@ -13,7 +14,7 @@ use graphql_core::{
     InputValueDefinition, Name, OperationType, Value,
 };
 
-use crate::types::ServiceDefinition;
+use crate::types::ParsedService;
 use crate::utils::js::{JsError, JsResult};
 use crate::utils::link::extract_link_implementations;
 
@@ -80,11 +81,11 @@ impl TransformTagDirectives {
 /// `makeTypesFromSetInaccessible(documentNode, types, transformTagDirectives)`.
 fn make_types_from_set_inaccessible(
     document_node: &Document,
-    types: &IndexSet<String>,
+    types: &IndexSet<Atom>,
     transform_tag_directives: &TransformTagDirectives,
 ) -> Document {
     // We can only apply `@inaccessible` once on each unique typename, otherwise we get a composition error
-    let mut already_applied_on_type_names: IndexSet<String> = IndexSet::default();
+    let mut already_applied_on_type_names: IndexSet<Atom> = IndexSet::default();
 
     // `typeHandler` on object, interface, input object and enum definitions and extensions.
     let definitions = document_node
@@ -105,7 +106,7 @@ fn make_types_from_set_inaccessible(
             };
             if let Some((name, directives)) = parts {
                 if types.contains(name.as_str()) && !already_applied_on_type_names.contains(name.as_str()) {
-                    already_applied_on_type_names.insert(name.clone());
+                    already_applied_on_type_names.insert(name.to_string().into());
                     *directives = transform_tag_directives.call(directives, true);
                 }
             }
@@ -190,8 +191,8 @@ fn collect_tags_by_schema_coordinate_from_subgraph(
     let tag_directive_name = link_implementations.resolve_import_name("https://specs.apollo.dev/federation", "@tag");
     let extract_tag = create_tag_directive_name_extraction_strategy(&tag_directive_name);
 
-    fn add_type_fields(subcoordinates_per_type: &mut SubcoordinatesPerType, type_name: &str, fields: IndexSet<String>) {
-        let type_fields = subcoordinates_per_type.entry(type_name.to_string()).or_default();
+    fn add_type_fields(subcoordinates_per_type: &mut SubcoordinatesPerType, type_name: &str, fields: IndexSet<Atom>) {
+        let type_fields = subcoordinates_per_type.entry(type_name.to_string().into()).or_default();
         for value in fields {
             type_fields.insert(value);
         }
@@ -200,25 +201,25 @@ fn collect_tags_by_schema_coordinate_from_subgraph(
     fn add_tags_per_schema_coordinate(
         map: &mut SchemaCoordinateToTagsRegistry,
         schema_coordinate: &str,
-        tag_values: Option<IndexSet<String>>,
+        tag_values: Option<IndexSet<Atom>>,
     ) {
         let Some(tag_values) = tag_values else {
             return;
         };
 
-        let values = map.entry(schema_coordinate.to_string()).or_default();
+        let values = map.entry(schema_coordinate.to_string().into()).or_default();
         for tag_value in tag_values {
             values.insert(tag_value);
         }
     }
 
-    let get_tags_for_node = |directives: &[ConstDirective]| -> Option<IndexSet<String>> {
+    let get_tags_for_node = |directives: &[ConstDirective]| -> Option<IndexSet<Atom>> {
         let mut tags = IndexSet::default();
         for directive_node in directives {
             let Some(tag_value) = extract_tag(directive_node) else {
                 continue;
             };
-            tags.insert(tag_value);
+            tags.insert(tag_value.into());
         }
         if tags.is_empty() {
             return None;
@@ -234,12 +235,12 @@ fn collect_tags_by_schema_coordinate_from_subgraph(
         let tag_values = get_tags_for_node(node.directives);
         add_tags_per_schema_coordinate(map, node.name, tag_values);
 
-        let mut sub_coordinates: IndexSet<String> = IndexSet::default();
+        let mut sub_coordinates: IndexSet<Atom> = IndexSet::default();
 
         // `node.fields?.forEach(...)`, with `"arguments" in fieldNode` for field definitions.
         for field_node in node.field_definitions {
             let schema_coordinate = format!("{}.{}", node.name, field_node.name.value);
-            sub_coordinates.insert(schema_coordinate.clone());
+            sub_coordinates.insert(schema_coordinate.clone().into());
 
             let tag_values = get_tags_for_node(&field_node.directives);
             add_tags_per_schema_coordinate(map, &schema_coordinate, tag_values);
@@ -247,7 +248,7 @@ fn collect_tags_by_schema_coordinate_from_subgraph(
             for argument_node in &field_node.arguments {
                 let schema_coordinate =
                     format!("{}.{}({}:)", node.name, field_node.name.value, argument_node.name.value);
-                sub_coordinates.insert(schema_coordinate.clone());
+                sub_coordinates.insert(schema_coordinate.clone().into());
 
                 let tag_values = get_tags_for_node(&argument_node.directives);
                 add_tags_per_schema_coordinate(map, &schema_coordinate, tag_values);
@@ -255,14 +256,14 @@ fn collect_tags_by_schema_coordinate_from_subgraph(
         }
         for field_node in node.input_fields {
             let schema_coordinate = format!("{}.{}", node.name, field_node.name.value);
-            sub_coordinates.insert(schema_coordinate.clone());
+            sub_coordinates.insert(schema_coordinate.clone().into());
 
             let tag_values = get_tags_for_node(&field_node.directives);
             add_tags_per_schema_coordinate(map, &schema_coordinate, tag_values);
         }
         for value_node in node.values {
             let schema_coordinate = format!("{}.{}", node.name, value_node.name.value);
-            sub_coordinates.insert(schema_coordinate.clone());
+            sub_coordinates.insert(schema_coordinate.clone().into());
 
             let tag_values = get_tags_for_node(&value_node.directives);
             add_tags_per_schema_coordinate(map, &schema_coordinate, tag_values);
@@ -274,10 +275,10 @@ fn collect_tags_by_schema_coordinate_from_subgraph(
 }
 
 /// `SchemaCoordinateToTagsRegistry`: schema coordinate to tags.
-pub type SchemaCoordinateToTagsRegistry = IndexMap<String, IndexSet<String>>;
+pub type SchemaCoordinateToTagsRegistry = IndexMap<Atom, IndexSet<Atom>>;
 
 /// `SubcoordinatesPerType`: type name to schema coordinates.
-pub type SubcoordinatesPerType = IndexMap<String, IndexSet<String>>;
+pub type SubcoordinatesPerType = IndexMap<Atom, IndexSet<Atom>>;
 
 /// `buildSchemaCoordinateTagRegister(documentNodes)`: tags per schema coordinate in all
 /// subgraphs (fields and arguments inherit their type's tags).
@@ -324,7 +325,7 @@ fn get_root_query_type_name_from_document_node(document: &Document) -> Option<St
         };
         for operation_type_definition in operation_types {
             if operation_type_definition.operation == OperationType::Query {
-                query_name = Some(operation_type_definition.ty.name.value.clone());
+                query_name = Some(operation_type_definition.ty.name.value.to_string());
             }
         }
     }
@@ -351,16 +352,16 @@ pub struct TagFilterTransformResult {
     /// The transformed subgraph (`typeDefs`).
     pub type_defs: Document,
     /// Types within this subgraph where all fields are inaccessible.
-    pub types_with_all_fields_inaccessible: IndexMap<String, bool>,
+    pub types_with_all_fields_inaccessible: IndexMap<Atom, bool>,
     /// `transformTagDirectives` for the subgraph's directive names.
     pub transform_tag_directives: TransformTagDirectives,
     /// Types in this subgraph that have the inaccessible directive applied.
-    pub types_with_inaccessible_applied: IndexSet<String>,
+    pub types_with_inaccessible_applied: IndexSet<Atom>,
 }
 
 /// `(filter.include.size && !hasIntersection(tagsOnNode, filter.include)) ||
 /// (filter.exclude.size && hasIntersection(tagsOnNode, filter.exclude))`.
-fn is_excluded_by_filter(filter: &SchemaContractFilter, tags_on_node: &IndexSet<String>) -> bool {
+fn is_excluded_by_filter(filter: &SchemaContractFilter, tags_on_node: &IndexSet<Atom>) -> bool {
     (!filter.include.is_empty() && !has_intersection(tags_on_node, &filter.include))
         || (!filter.exclude.is_empty() && has_intersection(tags_on_node, &filter.exclude))
 }
@@ -438,23 +439,23 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
     let external_directive_name =
         link_implementations.resolve_import_name("https://specs.apollo.dev/federation", "@external");
 
-    let empty_tags: IndexSet<String> = IndexSet::default();
+    let empty_tags: IndexSet<Atom> = IndexSet::default();
     let get_tags_for_schema_coordinate =
-        |coordinate: &str| -> &IndexSet<String> { tag_register.get(coordinate).unwrap_or(&empty_tags) };
+        |coordinate: &str| -> &IndexSet<Atom> { tag_register.get(coordinate).unwrap_or(&empty_tags) };
 
     let transform_tag_directives = create_transform_tag_directives(&tag_directive_name, &inaccessible_directive_name);
     let root_query_type_name = get_root_query_type_name_from_document_node(document_node);
 
-    let mut types_with_all_fields_inaccessible_tracker: IndexMap<String, bool> = IndexMap::default();
+    let mut types_with_all_fields_inaccessible_tracker: IndexMap<Atom, bool> = IndexMap::default();
 
-    fn on_all_fields_inaccessible(tracker: &mut IndexMap<String, bool>, name: &str) {
+    fn on_all_fields_inaccessible(tracker: &mut IndexMap<Atom, bool>, name: &str) {
         if !tracker.contains_key(name) {
-            tracker.insert(name.to_string(), true);
+            tracker.insert(name.to_string().into(), true);
         }
     }
 
-    fn on_some_fields_accessible(tracker: &mut IndexMap<String, bool>, name: &str) {
-        tracker.insert(name.to_string(), false);
+    fn on_some_fields_accessible(tracker: &mut IndexMap<Atom, bool>, name: &str) {
+        tracker.insert(name.to_string().into(), false);
     }
 
     let has_external =
@@ -472,7 +473,20 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
                 object_like_name, field_like_name, node.name.value
             ));
 
-            if is_excluded_by_filter(filter, tags_on_node) {
+            // For the include filter, an argument without its own `@tag` (in any subgraph)
+            // inherits the tags of its field. Otherwise, including a field would hide all of its
+            // untagged arguments (failing composition with REQUIRED_INACCESSIBLE for required ones).
+            // This matches the behavior of Apollo contracts.
+            // For the exclude filter no inheritance is needed, as an excluded field is already hidden.
+            let tags_for_include = if !tags_on_node.is_empty() {
+                tags_on_node
+            } else {
+                get_tags_for_schema_coordinate(&format!("{}.{}", object_like_name, field_like_name))
+            };
+
+            if (!filter.include.is_empty() && !has_intersection(tags_for_include, &filter.include))
+                || (!filter.exclude.is_empty() && has_intersection(tags_on_node, &filter.exclude))
+            {
                 return InputValueDefinition {
                     directives: transform_tag_directives.call(&node.directives, true),
                     ..node.clone()
@@ -490,18 +504,18 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
     // for determining whether the full type, or only some fields are part of the public contract schema
     // (the port keeps indexes into `document_node.definitions`).
     //
-    let mut definitions_by_schema_coordinate: IndexMap<String, Vec<usize>> = IndexMap::default();
+    let mut definitions_by_schema_coordinate: IndexMap<Atom, Vec<usize>> = IndexMap::default();
     for (index, definition) in document_node.definitions.iter().enumerate() {
         if is_object_like_node(definition) {
             definitions_by_schema_coordinate
-                .entry(definition_name(definition).to_string())
+                .entry(definition_name(definition).to_string().into())
                 .or_default()
                 .push(index);
         }
     }
 
     // Tracking for which type already has `@inaccessible` applied (can only occur once)
-    let mut types_with_inaccessible_applied: IndexSet<String> = IndexSet::default();
+    let mut types_with_inaccessible_applied: IndexSet<Atom> = IndexSet::default();
     // These are later used within the visitor to actually replace the nodes (keyed by index).
     let mut replacement_type_nodes: IndexMap<usize, Definition> = IndexMap::default();
 
@@ -717,7 +731,7 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
     let type_defs = Document { definitions };
 
     if let Some(root_query_type_name) = &root_query_type_name {
-        types_with_all_fields_inaccessible_tracker.shift_remove(root_query_type_name);
+        types_with_all_fields_inaccessible_tracker.shift_remove(root_query_type_name.as_str());
     }
 
     Ok(TagFilterTransformResult {
@@ -732,16 +746,16 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
 /// transforming `@tag` to `@inaccessible`.
 /// NOTE(port): the TS is generic over `{ typeDefs }` and returns each subgraph spread with the
 /// transform's extra properties (`typesWithAllFieldsInaccessible`, ...); here the subgraphs are
-/// `ServiceDefinition`s and only `type_defs` changes. The bindings own any JS-visible extras.
+/// `ParsedService`s and only `type_defs` changes. The bindings own any JS-visible extras.
 pub fn apply_tag_filter_on_subgraphs(
-    subgraphs: &[ServiceDefinition],
+    subgraphs: &[ParsedService],
     filter: &SchemaContractFilter,
-) -> JsResult<Vec<ServiceDefinition>> {
+) -> JsResult<Vec<ParsedService>> {
     let type_defs: Vec<&Document> = subgraphs.iter().map(|s| &s.type_defs).collect();
     Ok(apply_tag_filter_on_subgraph_type_defs(&type_defs, filter)?
         .into_iter()
         .zip(subgraphs)
-        .map(|(result, subgraph)| ServiceDefinition {
+        .map(|(result, subgraph)| ParsedService {
             type_defs: result.type_defs,
             name: subgraph.name.clone(),
             url: subgraph.url.clone(),
@@ -765,14 +779,14 @@ pub fn apply_tag_filter_on_subgraph_type_defs(
         filtered_subgraphs.push(((), result));
     }
 
-    let mut intersection_of_types_where_all_fields_are_inaccessible: IndexSet<String> = IndexSet::default();
+    let mut intersection_of_types_where_all_fields_are_inaccessible: IndexSet<Atom> = IndexSet::default();
     // We need to traverse all subgraphs to find the intersection of types where all fields are inaccessible.
     // If a type is not present in any other subgraph, we can safely mark it as inaccessible.
     for index in 0..filtered_subgraphs.len() {
         // `otherSubgraphs` are all the others (identity comparison, so by index).
         // NOTE(port): the loop only deletes from the other subgraphs' maps, so this subgraph's
         // map does not change while it is iterated; iterating a snapshot is equivalent.
-        let entries: Vec<(String, bool)> = filtered_subgraphs[index]
+        let entries: Vec<(Atom, bool)> = filtered_subgraphs[index]
             .1
             .types_with_all_fields_inaccessible
             .iter()
@@ -785,8 +799,8 @@ pub fn apply_tag_filter_on_subgraph_type_defs(
                     .enumerate()
                     .filter(|(other, _)| *other != index)
                     .all(|(_, (_, sub))| {
-                        !sub.types_with_all_fields_inaccessible.contains_key(&r#type)
-                            || sub.types_with_all_fields_inaccessible.get(&r#type) == Some(&true)
+                        !sub.types_with_all_fields_inaccessible.contains_key(r#type.as_str())
+                            || sub.types_with_all_fields_inaccessible.get(r#type.as_str()) == Some(&true)
                     })
             {
                 intersection_of_types_where_all_fields_are_inaccessible.insert(r#type.clone());
@@ -794,7 +808,7 @@ pub fn apply_tag_filter_on_subgraph_type_defs(
             // let's not visit this type a second time...
             for (other, (_, sub)) in filtered_subgraphs.iter_mut().enumerate() {
                 if other != index {
-                    sub.types_with_all_fields_inaccessible.shift_remove(&r#type);
+                    sub.types_with_all_fields_inaccessible.shift_remove(r#type.as_str());
                 }
             }
         }
@@ -848,8 +862,8 @@ pub fn create_tag_directive_name_extraction_strategy(directive_name: &str) -> Ta
 /// accessible; elements tagged with one of `exclude`'s tags become `@inaccessible`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SchemaContractFilter {
-    pub(crate) include: IndexSet<String>,
-    pub(crate) exclude: IndexSet<String>,
+    pub(crate) include: IndexSet<Atom>,
+    pub(crate) exclude: IndexSet<Atom>,
 }
 
 impl SchemaContractFilter {
@@ -862,19 +876,19 @@ impl SchemaContractFilter {
         E::Item: Into<String>,
     {
         SchemaContractFilter {
-            include: include.into_iter().map(Into::into).collect(),
-            exclude: exclude.into_iter().map(Into::into).collect(),
+            include: include.into_iter().map(|s| Atom::from(s.into())).collect(),
+            exclude: exclude.into_iter().map(|s| Atom::from(s.into())).collect(),
         }
     }
 
     /// The `include` tags, in the order given.
     pub fn include(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.include.iter().map(String::as_str)
+        self.include.iter().map(Atom::as_str)
     }
 
     /// The `exclude` tags, in the order given.
     pub fn exclude(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.exclude.iter().map(String::as_str)
+        self.exclude.iter().map(Atom::as_str)
     }
 }
 
@@ -923,9 +937,9 @@ mod tests {
 
     #[test]
     fn set_helpers() {
-        let a: IndexSet<String> = ["x", "y"].iter().map(|s| s.to_string()).collect();
-        let b: IndexSet<String> = ["y"].iter().map(|s| s.to_string()).collect();
-        let empty: IndexSet<String> = IndexSet::default();
+        let a: IndexSet<Atom> = ["x", "y"].iter().map(|s| Atom::from(&**s)).collect();
+        let b: IndexSet<Atom> = ["y"].iter().map(|s| Atom::from(&**s)).collect();
+        let empty: IndexSet<Atom> = IndexSet::default();
         assert!(has_intersection(&a, &b));
         assert!(!has_intersection(&a, &empty));
         assert_eq!(
@@ -948,7 +962,7 @@ mod tests {
             "type A @tag(name: \"x\") { a: Int } extend type A { b: Int } enum E { V } type B { c: Int } union U = B",
         )
         .unwrap();
-        let types: IndexSet<String> = ["A", "E", "U"].iter().map(|s| s.to_string()).collect();
+        let types: IndexSet<Atom> = ["A", "E", "U"].iter().map(|s| Atom::from(&**s)).collect();
         let result =
             make_types_from_set_inaccessible(&doc, &types, &create_transform_tag_directives("tag", "inaccessible"));
         assert_eq!(

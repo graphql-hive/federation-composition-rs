@@ -9,6 +9,7 @@
 // they are reachable only through the unstable `__internal` module.
 #![allow(missing_docs)]
 
+use graphql_core::Atom;
 use std::sync::LazyLock;
 
 use crate::utils::collections::IndexSet;
@@ -38,7 +39,7 @@ pub struct LinkAst {
 /// An entry of `LinkAst::import`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LinkImportAst {
-    pub name: String,
+    pub name: Atom,
     pub alias: Option<String>,
 }
 
@@ -83,7 +84,7 @@ pub struct SchemaAst {
 /// `DirectiveAST`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DirectiveAst {
-    pub name: String,
+    pub name: Atom,
     pub tags: Vec<String>,
     pub arguments: Vec<FieldArgumentAst>,
     pub locations: Vec<String>,
@@ -93,7 +94,7 @@ pub struct DirectiveAst {
 /// `ObjectTypeAST`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ObjectTypeAst {
-    pub name: String,
+    pub name: Atom,
     pub fields: Vec<FieldAst>,
     pub interfaces: Vec<String>,
     pub join: JoinAst,
@@ -112,7 +113,7 @@ pub struct ObjectTypeAst {
 /// The argument of `createInterfaceTypeNode`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InterfaceTypeAst {
-    pub name: String,
+    pub name: Atom,
     pub fields: Vec<FieldAst>,
     pub interfaces: Vec<String>,
     pub join: JoinAst,
@@ -129,7 +130,7 @@ pub struct InterfaceTypeAst {
 /// The argument of `createInputObjectTypeNode`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputObjectTypeAst {
-    pub name: String,
+    pub name: Atom,
     pub fields: Vec<InputFieldAst>,
     pub join: JoinAst,
     pub tags: Vec<String>,
@@ -142,7 +143,7 @@ pub struct InputObjectTypeAst {
 /// The argument of `createUnionTypeNode`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnionTypeAst {
-    pub name: String,
+    pub name: Atom,
     pub join: JoinAst,
     pub members: Vec<String>,
     pub inaccessible: bool,
@@ -155,7 +156,7 @@ pub struct UnionTypeAst {
 /// The argument of `createEnumTypeNode`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EnumTypeAst {
-    pub name: String,
+    pub name: Atom,
     pub join: JoinAst,
     pub tags: Vec<String>,
     pub inaccessible: bool,
@@ -171,7 +172,7 @@ pub struct EnumTypeAst {
 /// The argument of `createScalarTypeNode`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScalarTypeAst {
-    pub name: String,
+    pub name: Atom,
     pub join: JoinAst,
     pub tags: Vec<String>,
     pub inaccessible: bool,
@@ -187,7 +188,7 @@ pub struct ScalarTypeAst {
 /// An entry of the argument of `createJoinGraphEnumTypeNode`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JoinGraphAst {
-    pub name: String,
+    pub name: Atom,
     pub enum_value: String,
     pub url: Option<String>,
 }
@@ -195,8 +196,8 @@ pub struct JoinGraphAst {
 /// `FieldAST`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FieldAst {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub arguments: Vec<FieldArgumentAst>,
     pub join: JoinAst,
     pub inaccessible: bool,
@@ -218,8 +219,8 @@ pub struct FieldAst {
 /// `InputFieldAST`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputFieldAst {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub default_value: Option<String>,
     pub tags: Vec<String>,
     pub inaccessible: bool,
@@ -235,7 +236,7 @@ pub struct InputFieldAst {
 /// `EnumValueAST`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EnumValueAst {
-    pub name: String,
+    pub name: Atom,
     pub join: JoinAst,
     pub tags: Vec<String>,
     pub inaccessible: bool,
@@ -247,8 +248,8 @@ pub struct EnumValueAst {
 /// `FieldArgumentAST`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FieldArgumentAst {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub kind: ArgumentKind,
     pub default_value: Option<String>,
     pub inaccessible: bool,
@@ -279,8 +280,8 @@ pub struct JoinImplementsAst {
 /// An entry of `JoinFieldAST.contextArguments`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JoinFieldContextArgumentAst {
-    pub name: String,
-    pub r#type: String,
+    pub name: Atom,
+    pub r#type: Atom,
     pub context: String,
     pub selection: String,
 }
@@ -534,12 +535,12 @@ pub fn create_scalar_type_node(scalar_type: impl AstArg<ScalarTypeAst>) -> Scala
 /// `createJoinGraphEnumTypeNode(graphs)`: the `join__Graph` enum.
 pub fn create_join_graph_enum_type_node(graphs: &[JoinGraphAst]) -> EnumTypeDefinition {
     create_enum_type_node(EnumTypeAst {
-        name: "join__Graph".to_string(),
+        name: "join__Graph".to_string().into(),
         cost: None,
         values: graphs
             .iter()
             .map(|graph| EnumValueAst {
-                name: graph.enum_value.clone(),
+                name: graph.enum_value.clone().into(),
                 ast: vec![create_join_graph_directive_node(&graph.name, graph.url.as_deref())],
                 ..Default::default()
             })
@@ -794,8 +795,8 @@ fn create_join_field_directive_node(join: impl AstArg<JoinFieldAst>) -> ConstDir
                     .map(|argument| {
                         ConstValue::object(vec![
                             create_string_object_field_node("context", argument.context),
-                            create_string_object_field_node("name", argument.name),
-                            create_string_object_field_node("type", argument.r#type),
+                            create_string_object_field_node("name", argument.name.to_string()),
+                            create_string_object_field_node("type", argument.r#type.to_string()),
                             create_string_object_field_node("selection", argument.selection),
                         ])
                     })
@@ -995,7 +996,7 @@ fn create_link_directive_node(link: &LinkAst) -> ConstDirective {
     ConstDirective::new("link", arguments)
 }
 
-fn create_named_type_node(name: impl Into<String>) -> NamedType {
+fn create_named_type_node(name: impl Into<graphql_core::Atom>) -> NamedType {
     NamedType::new(name)
 }
 
@@ -1060,10 +1061,10 @@ fn apply_directives(common: CommonDirectivesAst<'_>) -> Vec<ConstDirective> {
 }
 
 /// `buildInDirectives`: the specified directive names.
-static BUILD_IN_DIRECTIVES: LazyLock<IndexSet<String>> = LazyLock::new(|| {
+static BUILD_IN_DIRECTIVES: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
     graphql_core::specified_directives()
         .iter()
-        .map(|d| d.name.value.clone())
+        .map(|d| d.name.value.to_string().into())
         .collect()
 });
 
@@ -1102,7 +1103,7 @@ pub fn schema_coordinate(paths: &[PathKey], nodes: &[Ancestor<'_>]) -> String {
             if !coordinate.is_empty() {
                 coordinate = coordinate + "." + &name.value;
             } else {
-                coordinate = name.value.clone();
+                coordinate = name.value.to_string();
             }
         }
     }
@@ -1144,14 +1145,15 @@ impl EditVisitor for StripFederationVisitor {
 /// The second visitor of `stripFederation`'s `visitInParallel`: collects the schema coordinates
 /// annotated with `@inaccessible`.
 struct CollectInaccessibleVisitor<'i> {
-    inaccessible: &'i mut IndexSet<String>,
+    inaccessible: &'i mut IndexSet<Atom>,
 }
 
 impl EditVisitor for CollectInaccessibleVisitor<'_> {
     fn enter(&mut self, node: NodeRef<'_>, info: &VisitInfo<'_, '_>) -> EditAction {
         if let NodeRef::Directive(directive) = node {
             if directive.name.value == "inaccessible" {
-                self.inaccessible.insert(schema_coordinate(info.path, info.ancestors));
+                self.inaccessible
+                    .insert(schema_coordinate(info.path, info.ancestors).into());
             }
         }
         EditAction::Continue
@@ -1161,13 +1163,13 @@ impl EditVisitor for CollectInaccessibleVisitor<'_> {
 /// The visitor of `stripFederation`'s second phase (`hideByNodeName`, `hideObjectOrInterface`,
 /// `hideField`, `EnumValueDefinition`).
 struct HideInaccessibleVisitor<'i> {
-    inaccessible: &'i IndexSet<String>,
+    inaccessible: &'i IndexSet<Atom>,
 }
 
 impl HideInaccessibleVisitor<'_> {
     /// `hideByNodeName(node)`.
     fn hide_by_node_name(&self, name: &Name) -> EditAction {
-        if self.inaccessible.contains(&name.value) {
+        if self.inaccessible.contains(name.value.as_str()) {
             return EditAction::Delete;
         }
         EditAction::Continue
@@ -1175,17 +1177,19 @@ impl HideInaccessibleVisitor<'_> {
 
     /// `hideObjectOrInterface(node)`: `None` when the interfaces are left as they are.
     fn hide_object_or_interface(&self, name: &Name, interfaces: &[NamedType]) -> Result<Option<Vec<NamedType>>, ()> {
-        if self.inaccessible.contains(&name.value) {
+        if self.inaccessible.contains(name.value.as_str()) {
             return Err(());
         }
 
-        let has_inaccessible_interfaces = interfaces.iter().any(|i| self.inaccessible.contains(&i.name.value));
+        let has_inaccessible_interfaces = interfaces
+            .iter()
+            .any(|i| self.inaccessible.contains(i.name.value.as_str()));
 
         if has_inaccessible_interfaces {
             return Ok(Some(
                 interfaces
                     .iter()
-                    .filter(|i| !self.inaccessible.contains(&i.name.value))
+                    .filter(|i| !self.inaccessible.contains(i.name.value.as_str()))
                     .cloned()
                     .collect(),
             ));
@@ -1199,12 +1203,15 @@ impl HideInaccessibleVisitor<'_> {
         // TODO (from the TS): check why we need to add `node.name.value` here
         if self
             .inaccessible
-            .contains(&(schema_coordinate(info.path, info.ancestors) + "." + &name.value))
+            .contains((schema_coordinate(info.path, info.ancestors) + "." + &name.value).as_str())
         {
             return EditAction::Delete;
         }
 
-        if self.inaccessible.contains(&named_type_from_type_node(ty).name.value) {
+        if self
+            .inaccessible
+            .contains(named_type_from_type_node(ty).name.value.as_str())
+        {
             return EditAction::Delete;
         }
 
@@ -1241,7 +1248,7 @@ impl EditVisitor for HideInaccessibleVisitor<'_> {
             NodeRef::EnumValueDefinition(node) => {
                 if self
                     .inaccessible
-                    .contains(&(schema_coordinate(info.path, info.ancestors) + "." + &node.name.value))
+                    .contains((schema_coordinate(info.path, info.ancestors) + "." + &node.name.value).as_str())
                 {
                     return EditAction::Delete;
                 }
@@ -1257,7 +1264,7 @@ impl EditVisitor for HideInaccessibleVisitor<'_> {
 /// It's safe to look for `link__` and `join__` prefixes as Federation v2 does not allow to
 /// define type names that start with these prefixes.
 pub fn strip_federation(supergraph: &Document) -> Document {
-    let mut inaccessible: IndexSet<String> = IndexSet::default();
+    let mut inaccessible: IndexSet<Atom> = IndexSet::default();
     let document_without_federation = {
         let mut visitor = visit_in_parallel_edit(vec![
             Box::new(StripFederationVisitor),

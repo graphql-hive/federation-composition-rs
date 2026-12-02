@@ -1,6 +1,8 @@
 //! Port of `src/supergraph/composition/union-type.ts`.
 
+use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::{IndexMap, IndexSet};
+use graphql_core::Atom;
 use graphql_core::Definition;
 
 use super::ast::{create_union_type_node, JoinAst, JoinTypeAst, JoinUnionMemberAst, UnionTypeAst};
@@ -19,23 +21,23 @@ pub fn union_type_builder() -> UnionTypeBuilder {
     UnionTypeBuilder
 }
 
-impl TypeBuilder<UnionType, UnionTypeState> for UnionTypeBuilder {
+impl<'a> TypeBuilder<'a, UnionType, UnionTypeState> for UnionTypeBuilder {
     fn visit_subgraph_state(
         &mut self,
-        graph: &Graph,
-        state: &mut IndexMap<String, UnionTypeState>,
-        type_name: &str,
-        ty: &UnionType,
+        graph: &'a Graph,
+        state: &mut IndexMap<Atom, UnionTypeState>,
+        type_name: &'a str,
+        ty: &'a UnionType,
     ) {
         let union_type_state = get_or_create_union_type(state, type_name);
 
         for tag in &ty.tags {
-            union_type_state.tags.insert(tag.clone());
+            union_type_state.tags.insert(tag.to_string().into());
         }
         for context_name in &ty.contexts {
             union_type_state
                 .contexts
-                .insert(format!("{}__{}", graph.name, context_name));
+                .insert(format!("{}__{}", graph.name, context_name).into());
         }
 
         if ty.inaccessible {
@@ -48,7 +50,7 @@ impl TypeBuilder<UnionType, UnionTypeState> for UnionTypeBuilder {
 
         // First description wins
         if ty.description.is_some() && union_type_state.description.is_none() {
-            union_type_state.description = ty.description.clone();
+            union_type_state.description = ty.description.clone().map(Box::new);
         }
 
         for directive in &ty.ast.directives {
@@ -59,13 +61,13 @@ impl TypeBuilder<UnionType, UnionTypeState> for UnionTypeBuilder {
         union_type_state.by_graph.insert(
             graph.id.clone(),
             UnionTypeInGraph {
-                members: ty.members.clone(),
+                members: ty.members.clone().into(),
                 version: graph.version,
             },
         );
 
         for member in &ty.members {
-            union_type_state.members.insert(member.clone());
+            union_type_state.members.insert(member.to_string().into());
         }
     }
 
@@ -77,10 +79,10 @@ impl TypeBuilder<UnionType, UnionTypeState> for UnionTypeBuilder {
     ) -> JsResult<Definition> {
         Ok(Definition::UnionTypeDefinition(create_union_type_node(UnionTypeAst {
             name: union_type.name.clone(),
-            members: union_type.members.iter().cloned().collect(),
-            tags: union_type.tags.iter().cloned().collect(),
+            members: union_type.members.iter().map(|s| s.to_string()).collect(),
+            tags: union_type.tags.iter().map(|s| s.to_string()).collect(),
             inaccessible: union_type.inaccessible,
-            description: union_type.description.clone(),
+            description: union_type.description.clone().map(|b| *b),
             join: JoinAst {
                 r#type: union_type
                     .by_graph
@@ -99,7 +101,7 @@ impl TypeBuilder<UnionType, UnionTypeState> for UnionTypeBuilder {
                             .iter()
                             .map(|member| JoinUnionMemberAst {
                                 graph: graph.clone(),
-                                member: member.clone(),
+                                member: member.to_string(),
                             })
                             .collect::<Vec<_>>()
                     })
@@ -107,7 +109,7 @@ impl TypeBuilder<UnionType, UnionTypeState> for UnionTypeBuilder {
                 ..Default::default()
             },
             ast: convert_to_const(&union_type.ast.directives),
-            contexts: union_type.contexts.iter().cloned().collect(),
+            contexts: union_type.contexts.iter().map(|s| s.to_string()).collect(),
         })))
     }
 }
@@ -115,38 +117,38 @@ impl TypeBuilder<UnionType, UnionTypeState> for UnionTypeBuilder {
 /// `UnionTypeState` (`kind: "union"`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnionTypeState {
-    pub name: String,
-    pub tags: IndexSet<String>,
+    pub name: Atom,
+    pub tags: AtomSet,
     pub has_definition: bool,
-    pub description: Option<Description>,
+    pub description: Option<Box<Description>>,
     pub inaccessible: bool,
-    pub contexts: IndexSet<String>,
+    pub contexts: AtomSet,
     pub by_graph: MapByGraph<UnionTypeInGraph>,
-    pub members: IndexSet<String>,
+    pub members: AtomSet,
     pub ast: Ast,
 }
 
 /// `UnionTypeInGraph`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnionTypeInGraph {
-    pub members: IndexSet<String>,
+    pub members: AtomSet,
     pub version: FederationVersion,
 }
 
 fn get_or_create_union_type<'s>(
-    state: &'s mut IndexMap<String, UnionTypeState>,
+    state: &'s mut IndexMap<Atom, UnionTypeState>,
     type_name: &str,
 ) -> &'s mut UnionTypeState {
     get_or_insert_with(state, type_name, || UnionTypeState {
-        name: type_name.to_string(),
-        members: IndexSet::default(),
-        tags: IndexSet::default(),
+        name: type_name.to_string().into(),
+        members: AtomSet::default(),
+        tags: IndexSet::default().into(),
         inaccessible: false,
-        contexts: IndexSet::default(),
+        contexts: IndexSet::default().into(),
         has_definition: false,
         description: None,
-        by_graph: IndexMap::default(),
-        ast: Ast { directives: vec![] },
+        by_graph: MapByGraph::default(),
+        ast: Ast::default(),
     })
 }
 
@@ -167,8 +169,8 @@ mod tests {
     fn union(members: &[&str], contexts: &[&str], description: Option<&str>) -> UnionType {
         UnionType {
             name: "U".into(),
-            members: members.iter().map(|m| m.to_string()).collect(),
-            contexts: contexts.iter().map(|m| m.to_string()).collect(),
+            members: members.iter().map(|m| Atom::from(&**m)).collect(),
+            contexts: contexts.iter().map(|m| Atom::from(&**m)).collect(),
             tags: IndexSet::default(),
             inaccessible: false,
             is_definition: true,

@@ -1,6 +1,7 @@
 //! Port of `src/subgraph/validation/validate-state.ts`: graphql-js-like schema validation run on
 //! the built `SubgraphState` (root types, directives, types, fields, interfaces, ...).
 
+use graphql_core::Atom;
 use std::sync::LazyLock;
 
 use crate::utils::collections::{IndexMap, IndexSet};
@@ -16,10 +17,10 @@ use crate::utils::js::{JsError, JsResult};
 use crate::utils::state::{is_list, is_non_null, strip_list, strip_non_null, strip_type_modifiers};
 
 /// `specifiedScalars`.
-static SPECIFIED_SCALARS: LazyLock<IndexSet<String>> = LazyLock::new(|| {
+static SPECIFIED_SCALARS: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
     graphql_core::specified_scalar_types()
         .iter()
-        .map(|t| t.name.to_string())
+        .map(|t| t.name.to_string().into())
         .collect()
 });
 
@@ -67,7 +68,7 @@ pub fn validate_subgraph_state(
 }
 
 fn validate_root_types(state: &SubgraphState, report_error: ReportErrorFn<'_>) {
-    let mut root_types_map: IndexMap<String, IndexSet<&'static str>> = IndexMap::default();
+    let mut root_types_map: IndexMap<Atom, IndexSet<&'static str>> = IndexMap::default();
 
     for (root_type_kind, root_type_name) in state.schema.iter() {
         let root_type_kind = root_type_kind.as_str();
@@ -91,7 +92,7 @@ fn validate_root_types(state: &SubgraphState, report_error: ReportErrorFn<'_>) {
             } else if let Some(existing) = root_types_map.get_mut(root_type_name) {
                 existing.insert(root_type_kind);
             } else {
-                root_types_map.insert(root_type_name.to_string(), IndexSet::from_iter([root_type_kind]));
+                root_types_map.insert(root_type_name.to_string().into(), IndexSet::from_iter([root_type_kind]));
             }
         }
     }
@@ -127,11 +128,7 @@ fn validate_directives(
     report_error: ReportErrorFn<'_>,
     context: &SubgraphValidationContext<'_>,
 ) {
-    for directive in state.types.values() {
-        let SubgraphType::Directive(directive) = directive else {
-            continue;
-        };
-
+    for directive in state.directives.values() {
         if context.is_link_spec_directive(&directive.name) {
             continue;
         }
@@ -164,7 +161,7 @@ fn validate_directives(
                 ));
             }
 
-            if is_required_argument(arg) && arg.deprecated.is_some() {
+            if is_required_argument(arg) && arg.details().deprecated.is_some() {
                 report_error(format!(
                     "Required argument @{}({}:) cannot be deprecated.",
                     directive.name, arg.name
@@ -176,7 +173,7 @@ fn validate_directives(
 
 fn validate_types(state: &SubgraphState, report_error: ReportErrorFn<'_>) -> JsResult<()> {
     let mut validate_input_object_circular_refs = create_input_object_circular_refs_validator(state);
-    let mut implementations_map: IndexMap<String, IndexSet<String>> = IndexMap::default();
+    let mut implementations_map: IndexMap<Atom, IndexSet<Atom>> = IndexMap::default();
 
     for ty in state.types.values() {
         // Store implementations by interface (for interfaces) and by objects (for objects).
@@ -188,12 +185,12 @@ fn validate_types(state: &SubgraphState, report_error: ReportErrorFn<'_>) -> JsR
         for iface in interfaces {
             if let Some(interface_type) = state.types.get(iface) {
                 if is_interface_type(interface_type) {
-                    match implementations_map.get_mut(iface) {
+                    match implementations_map.get_mut(iface.as_str()) {
                         None => {
                             implementations_map.insert(iface.clone(), IndexSet::from_iter([type_name.clone()]));
                         }
                         Some(implementations) => {
-                            implementations.insert(type_name.clone());
+                            implementations.insert(type_name.to_string().into());
                         }
                     }
                 }
@@ -253,7 +250,7 @@ fn validate_name(report_error: ReportErrorFn<'_>, name: &str) {
 }
 
 /// `type.name`, `type.fields` and `type.interfaces` of an object or interface type.
-fn object_or_interface_parts(ty: &SubgraphType) -> (&str, &IndexMap<String, Field>, &IndexSet<String>) {
+fn object_or_interface_parts(ty: &SubgraphType) -> (&str, &IndexMap<Atom, Field>, &IndexSet<Atom>) {
     match ty {
         SubgraphType::Object(t) => (&t.name, &t.fields, &t.interfaces),
         SubgraphType::Interface(t) => (&t.name, &t.fields, &t.interfaces),
@@ -340,7 +337,7 @@ fn validate_fields(state: &SubgraphState, report_error: ReportErrorFn<'_>, ty: &
                 ));
             }
 
-            if is_required_argument(arg) && arg.deprecated.is_some() {
+            if is_required_argument(arg) && arg.details().deprecated.is_some() {
                 report_error(format!(
                     "Required argument {type_name}.{}({arg_name}:) cannot be deprecated.",
                     field.name
@@ -391,7 +388,7 @@ fn is_validate_default_value(
     }
 
     let input_type_name = strip_type_modifiers(input_type_printed);
-    let input_type = state.types.get(&input_type_name);
+    let input_type = state.types.get(input_type_name.as_str());
 
     if let Some(input_type) = input_type {
         if is_scalar_type(input_type) {
@@ -410,7 +407,7 @@ fn is_validate_default_value(
         return is_validate_default_value(state, report_error, &strip_list(input_type_printed), value);
     }
 
-    if SPECIFIED_SCALARS.contains(&input_type_name) {
+    if SPECIFIED_SCALARS.contains(input_type_name.as_str()) {
         let specified_scalar =
             graphql_core::specified_scalar_type(&input_type_name).expect("specifiedScalarTypes contains the name");
 
@@ -436,7 +433,7 @@ fn is_validate_default_value(
         let fields = &input_type.fields;
 
         for ast_field in &object.fields {
-            let Some(field) = fields.get(&ast_field.name.value) else {
+            let Some(field) = fields.get(ast_field.name.value.as_str()) else {
                 return false;
             };
 
@@ -450,8 +447,8 @@ fn is_validate_default_value(
 
     if let SubgraphType::Enum(input_type) = input_type {
         let enum_value = match value {
-            Value::Enum(v) => &v.value,
-            Value::String(v) => &v.value,
+            Value::Enum(v) => v.value.as_str(),
+            Value::String(v) => v.value.as_str(),
             _ => return false,
         };
 
@@ -557,7 +554,7 @@ fn validate_input_fields(
             ));
         }
 
-        if is_required_input_field(field) && field.deprecated.is_some() {
+        if is_required_input_field(field) && field.details().deprecated.is_some() {
             report_error(format!(
                 "Required input field {}.{} cannot be deprecated.",
                 input_obj.name, field.name
@@ -582,14 +579,14 @@ fn validate_input_fields(
 /// interface type.
 fn validate_interfaces(
     state: &SubgraphState,
-    implementations_map: &mut IndexMap<String, IndexSet<String>>,
+    implementations_map: &mut IndexMap<Atom, IndexSet<Atom>>,
     report_error: ReportErrorFn<'_>,
     ty: &SubgraphType,
 ) {
     let (type_name, _, interfaces) = object_or_interface_parts(ty);
     let mut iface_type_names: IndexSet<&str> = IndexSet::default();
     for iface in interfaces {
-        let Some(interface_type) = state.types.get(iface) else {
+        let Some(interface_type) = state.types.get(iface.as_str()) else {
             // The existence of the type was already validated.
             // If it doesn't exist, it means it's been reported by KnownTypeNamesRule.
             continue;
@@ -629,7 +626,7 @@ fn validate_type_implements_ancestors(
 ) {
     let (type_name, _, iface_interfaces) = object_or_interface_parts(ty);
     for transitive in &interface_type.interfaces {
-        if !iface_interfaces.contains(transitive) {
+        if !iface_interfaces.contains(transitive.as_str()) {
             report_error(if transitive == type_name {
                 format!(
                     "Type {type_name} cannot implement {} because it would create a circular reference.",
@@ -647,7 +644,7 @@ fn validate_type_implements_ancestors(
 
 fn validate_type_implements_interface(
     state: &SubgraphState,
-    implementations_map: &mut IndexMap<String, IndexSet<String>>,
+    implementations_map: &mut IndexMap<Atom, IndexSet<Atom>>,
     report_error: ReportErrorFn<'_>,
     ty: &SubgraphType,
     interface_type: &InterfaceType,
@@ -659,7 +656,7 @@ fn validate_type_implements_interface(
         let field_name = &iface_field.name;
 
         // Assert interface field exists on type.
-        let Some(type_field) = type_field_map.get(field_name) else {
+        let Some(type_field) = type_field_map.get(field_name.as_str()) else {
             report_error(format!(
                 "Interface field {}.{field_name} expected but {type_name} does not provide it.",
                 interface_type.name
@@ -717,7 +714,7 @@ fn validate_type_implements_interface(
 /// equal or a subset of the second super type (covariant).
 pub fn is_type_sub_type_of(
     state: &SubgraphState,
-    implementations_map: &IndexMap<String, IndexSet<String>>,
+    implementations_map: &IndexMap<Atom, IndexSet<Atom>>,
     maybe_sub_type_name: &str,
     super_type_name: &str,
 ) -> bool {
@@ -784,7 +781,7 @@ pub fn is_type_sub_type_of(
 /// `isSubType(implementationsMap, abstractType, maybeSubType)`: `abstract_type` is an interface
 /// or union, `maybe_sub_type` an object or interface.
 fn is_sub_type(
-    implementations_map: &IndexMap<String, IndexSet<String>>,
+    implementations_map: &IndexMap<Atom, IndexSet<Atom>>,
     abstract_type: &SubgraphType,
     maybe_sub_type: &SubgraphType,
 ) -> bool {
@@ -803,10 +800,10 @@ fn is_sub_type(
 /// TS; input object names are unique in `state.types`, so names identify them.
 struct InputObjectCircularRefsValidator<'s> {
     state: &'s SubgraphState,
-    visited_types: IndexSet<String>,
+    visited_types: IndexSet<Atom>,
     field_path: Vec<String>,
     /// `fieldPathIndexByTypeName` (`undefined` entries are removed).
-    field_path_index_by_type_name: IndexMap<String, usize>,
+    field_path_index_by_type_name: IndexMap<Atom, usize>,
 }
 
 fn create_input_object_circular_refs_validator(state: &SubgraphState) -> InputObjectCircularRefsValidator<'_> {
@@ -836,7 +833,7 @@ impl<'s> InputObjectCircularRefsValidator<'s> {
         let state = self.state;
         while let Some(&mut (input_obj, ref mut next_field, _)) = stack.last_mut() {
             let Some((_, field)) = input_obj.fields.get_index(*next_field) else {
-                self.field_path_index_by_type_name.shift_remove(&input_obj.name);
+                self.field_path_index_by_type_name.shift_remove(input_obj.name.as_str());
                 if let Some((_, _, pushed_field_path)) = stack.pop() {
                     if pushed_field_path {
                         self.field_path.pop();
@@ -846,10 +843,15 @@ impl<'s> InputObjectCircularRefsValidator<'s> {
             };
             *next_field += 1;
             if is_non_null(&field.r#type) {
-                if let Some(SubgraphType::InputObject(field_type)) = state.types.get(&strip_non_null(&field.r#type)) {
-                    let cycle_index = self.field_path_index_by_type_name.get(&field_type.name).copied();
+                if let Some(SubgraphType::InputObject(field_type)) =
+                    state.types.get(strip_non_null(&field.r#type).as_str())
+                {
+                    let cycle_index = self
+                        .field_path_index_by_type_name
+                        .get(field_type.name.as_str())
+                        .copied();
 
-                    self.field_path.push(field.name.clone());
+                    self.field_path.push(field.name.to_string());
                     match cycle_index {
                         None => {
                             if self.enter(field_type) {
@@ -875,7 +877,7 @@ impl<'s> InputObjectCircularRefsValidator<'s> {
     /// The start of a `detectCycleRecursive(inputObj)` call, before its loop: `false` when it
     /// returns right away (the input object was visited).
     fn enter(&mut self, input_obj: &InputObjectType) -> bool {
-        if self.visited_types.contains(&input_obj.name) {
+        if self.visited_types.contains(input_obj.name.as_str()) {
             return false;
         }
 
@@ -961,12 +963,6 @@ pub fn is_interface_type(ty: &SubgraphType) -> bool {
 
 pub fn is_union_type(ty: &SubgraphType) -> bool {
     ty.kind() == TypeKind::Union
-}
-
-// TS: used by `validate-state.ts`; the ported callers do not need it.
-#[allow(dead_code)]
-pub fn is_directive(ty: &SubgraphType) -> bool {
-    ty.kind() == TypeKind::Directive
 }
 
 #[cfg(test)]

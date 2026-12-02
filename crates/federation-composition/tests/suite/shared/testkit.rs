@@ -7,11 +7,10 @@
 //! the federation-specific part and the `console.warn` about unported error codes are dropped.
 
 use federation_composition::__internal::compose::compose_services as library_compose_services;
+use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
 use federation_composition::__internal::utils::js::{parse_float, JsError, JsResult};
-use federation_composition::{
-    CompositionFailure, CompositionResult, CompositionSuccess, SchemaContractFilter, ServiceDefinition,
-};
+use federation_composition::{CompositionFailure, CompositionResult, CompositionSuccess, SchemaContractFilter};
 use graphql_core::{assert_valid_schema, build_schema, Document, GraphQLError};
 
 /// `versions`.
@@ -95,7 +94,7 @@ pub fn try_compose_services(
     services: &[ServiceDefinition],
     internal: Option<InternalOptions>,
 ) -> JsResult<CompositionResult> {
-    let result = library_compose_services(services, internal.as_ref())?;
+    let result = library_compose_services(services.to_vec(), internal.as_ref())?;
     if let CompositionResult::Success(success) = &result {
         let validation = build_schema(success.supergraph_sdl())
             .map_err(|error| error.message)

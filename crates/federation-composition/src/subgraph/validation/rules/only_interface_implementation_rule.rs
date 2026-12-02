@@ -1,6 +1,7 @@
 //! Port of `src/subgraph/validation/rules/only-interface-implementation-rule.ts`.
 
 use crate::utils::collections::IndexMap;
+use graphql_core::Atom;
 use graphql_core::{Definition, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
@@ -12,7 +13,7 @@ use graphql_core::NamedType;
 pub struct OnlyInterfaceImplementationRule {
     filled: bool,
     /// `"ObjectType" | "InterfaceType" | "UnionType" | "EnumType" | "InputObjectType" | "ScalarType"`.
-    type_name_to_kind: IndexMap<String, &'static str>,
+    type_name_to_kind: IndexMap<Atom, &'static str>,
 }
 
 impl<'a> SimpleRule<'a> for OnlyInterfaceImplementationRule {

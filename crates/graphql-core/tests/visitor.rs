@@ -110,7 +110,7 @@ impl<'a> Visitor<'a, Context<'a>> for DirectiveCoordinates {
             let mut coordinate = ti
                 .ty
                 .and_then(|t| t.name())
-                .map(|n| n.value.clone())
+                .map(|n| n.value.to_string())
                 .unwrap_or_default();
             if let Some(field) = ti.field.and_then(|f| f.name()) {
                 coordinate = format!("{coordinate}.{}", field.value);
@@ -187,7 +187,7 @@ fn ancestors_give_schema_coordinates() {
             if let (Some(PathKey::Index(index)), Some(Ancestor::List(list))) = (path.get(i), ancestors.get(i)) {
                 let name = list.get(*index).unwrap().name().unwrap().value.clone();
                 if coordinate.is_empty() {
-                    coordinate = name;
+                    coordinate = name.to_string();
                 } else {
                     coordinate = format!("{coordinate}.{name}");
                 }
