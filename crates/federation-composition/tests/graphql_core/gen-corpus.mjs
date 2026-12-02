@@ -22,7 +22,6 @@ const {
   parseValue,
   parseConstValue,
   parseType,
-  parseSchemaCoordinate,
   print,
   stripIgnoredCharacters,
   visit,
@@ -575,23 +574,6 @@ const types = typeTexts.map((text) => {
   return out;
 });
 
-const coordinateTexts = [
-  "Type", "Type.field", "Type.field(arg:)", "@dir", "@dir(arg:)", "Type.", "Type.field(", "Type.field(arg",
-  "Type.field(arg:", "@", "@dir.", "@dir(", " Type", "Type ", "Type.field(arg: )", "1", "Type#", "Type(arg:)",
-  "@dir(arg:).x", "", "é",
-];
-const coordinates = coordinateTexts.map((text) => {
-  const out = { text };
-  try {
-    const c = parseSchemaCoordinate(text);
-    out.json = JSON.stringify(c, (k, v) => (k === "loc" ? undefined : v));
-    out.printed = print(c);
-  } catch (e) {
-    out.error = msg(e);
-  }
-  return out;
-});
-
 // ---------------------------------------------- hand-built ASTs for print()
 
 const N = (value) => ({ kind: "Name", value });
@@ -626,7 +608,6 @@ const printAsts = [
   { kind: "NonNullType", type: { kind: "ListType", type: { kind: "NamedType", name: N("A") } } },
   { kind: "FragmentDefinition", name: N("F"), typeCondition: { kind: "NamedType", name: N("A") }, variableDefinitions: [{ kind: "VariableDefinition", variable: { kind: "Variable", name: N("v") }, type: { kind: "NamedType", name: N("Int") } }], selectionSet: { kind: "SelectionSet", selections: [{ kind: "Field", name: N("a") }] } },
   { kind: "FragmentSpread", name: N("F"), arguments: [{ kind: "FragmentArgument", name: N("a"), value: { kind: "IntValue", value: "1" } }] },
-  { kind: "MemberCoordinate", name: N("A"), memberName: N("") },
 ];
 const printAstCases = printAsts.map((ast) => ({ json: JSON.stringify(ast), printed: print(ast) }));
 
@@ -707,39 +688,6 @@ const scenarios = {
     });
     return { result, log };
   },
-  skipOnEnter(ast) {
-    const log = [];
-    const result = visit(ast, {
-      enter(node) {
-        log.push(`enter ${node.kind}`);
-        if (nameOf(node).length % 2 === 1 && node.kind !== Kind.NAME) return false;
-      },
-      leave(node) {
-        log.push(`leave ${node.kind}`);
-      },
-    });
-    return { result, log };
-  },
-  leaveSkipDropsEdits(ast) {
-    const log = [];
-    const result = visit(ast, {
-      Directive() {
-        return null;
-      },
-      InputValueDefinition: {
-        leave(node) {
-          log.push(`${node.name.value}:${(node.directives ?? []).length}`);
-          return false;
-        },
-      },
-      FieldDefinition: {
-        leave(node) {
-          log.push(`field ${node.name.value}`);
-        },
-      },
-    });
-    return { result, log };
-  },
   deleteOptional(ast) {
     const log = [];
     const result = visit(ast, {
@@ -813,7 +761,7 @@ const scenarios = {
     const result = visit(
       ast,
       visitInParallel([
-        mk("A", { enter: (node) => (node.kind === Kind.OBJECT_TYPE_DEFINITION || node.kind === Kind.FIELD ? false : undefined) }),
+        mk("A"),
         mk("B", { enter: (node) => (node.kind === Kind.DIRECTIVE && node.name.value.length % 2 === 0 ? null : undefined) }),
         mk("C", {
           enter: (node) => (node.kind === Kind.ENUM_VALUE_DEFINITION ? { ...node, name: N("REPLACED") } : undefined),
@@ -966,7 +914,6 @@ for (const doc of scenarioDocs) {
 
 const specified = {
   directives: g.specifiedDirectives.map((d) => g.printDirective(d)),
-  scalars: g.specifiedScalarTypes.map((t) => g.printType(t)),
   scalarNames: g.specifiedScalarTypes.map((t) => t.name),
   introspectionTypes: g.introspectionTypes.map((t) => t.name),
   version: g.versionInfo,
@@ -1008,11 +955,11 @@ const iterations = 30;
 for (let i = 0; i < iterations; i++) for (const t of parseable) parse(t, { noLocation: true });
 const jsParseMs = (performance.now() - t0) / iterations;
 
-const corpus = { richDocs, documents, maxTokens, values, types, coordinates, printAsts: printAstCases, traces, edits, specified, coercion, timing: { jsParseMs, documents: parseable.length } };
+const corpus = { richDocs, documents, maxTokens, values, types, printAsts: printAstCases, traces, edits, specified, coercion, timing: { jsParseMs, documents: parseable.length } };
 fs.writeFileSync(path.join(here, "corpus.json"), JSON.stringify(corpus));
 console.log(
   `${documents.length} documents (${documents.filter((d) => d.error !== undefined).length} errors), ` +
-    `${values.length} values, ${types.length} types, ${coordinates.length} coordinates, ` +
+    `${values.length} values, ${types.length} types, ` +
     `${traces.length} traces, ${edits.length} edit cases, ${coercion.length} coercions; ` +
     `graphql-js parse: ${jsParseMs.toFixed(2)} ms per pass over ${parseable.length} documents`,
 );

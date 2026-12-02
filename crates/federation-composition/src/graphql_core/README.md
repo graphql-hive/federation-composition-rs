@@ -1,4 +1,4 @@
-A Rust port of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2: the language layer (AST, lexer, parser, printer, visitor, `stripIgnoredCharacters`, `concatAST`) and schema building and validation (`buildSchema`, `buildASTSchema`, `validateSchema`, `assertValidSchema`, `validateSDL`). Parse results, error messages and printed output match graphql-js byte for byte; the tests in `tests/graphql_core/` compare the two directly.
+A Rust port of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2: the parts composition uses: the language layer (AST, lexer, parser, printer, visitor, `stripIgnoredCharacters`) and schema building and validation (`buildSchema`, `validateSchema`, `assertValidSchema`). Parse results, error messages and printed output match graphql-js byte for byte; the tests in `tests/graphql_core/` compare the two directly.
 
 Parse a document, inspect it and print it back:
 
@@ -120,7 +120,7 @@ assert_eq!(names.0, ["a", "b", "c"]);
 # Ok::<(), federation_composition::graphql_core::GraphQLError>(())
 ```
 
-`visit_edit` is graphql-js `visit` with callbacks that replace or delete nodes; it returns the edited copy. `visit_in_parallel` and `visit_in_parallel_edit` run several visitors in one traversal.
+`visit_edit` is graphql-js `visit` with callbacks that replace or delete nodes; it returns the edited copy.
 
 ## The AST
 

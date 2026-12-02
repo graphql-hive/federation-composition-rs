@@ -17,7 +17,7 @@
 //!
 //! The `fields`, `interfaces`, `types` and `values` thunks graphql-js
 //! resolves on first access are [`Lazy`] values: building a schema with
-//! [`crate::graphql_core::build_ast_schema`] resolves them in graphql-js order, so a thunk
+//! [`crate::graphql_core::build_schema`] resolves them in graphql-js order, so a thunk
 //! that throws makes the same call fail.
 
 use std::borrow::Cow;

@@ -1,4 +1,4 @@
-//! Port of graphql-js `language/lexer` (and `schemaCoordinateLexer`).
+//! Port of graphql-js `language/lexer`.
 //!
 //! graphql-js lexes UTF-16 code units; this lexer works on UTF-8 bytes. All
 //! token delimiters are ASCII, so token boundaries are the same; token
@@ -24,7 +24,6 @@ pub enum TokenKind {
     Amp,
     ParenL,
     ParenR,
-    Dot,
     Spread,
     Colon,
     Equals,
@@ -53,7 +52,6 @@ impl TokenKind {
             TokenKind::Amp => "&",
             TokenKind::ParenL => "(",
             TokenKind::ParenR => ")",
-            TokenKind::Dot => ".",
             TokenKind::Spread => "...",
             TokenKind::Colon => ":",
             TokenKind::Equals => "=",
@@ -81,7 +79,6 @@ impl TokenKind {
                 | TokenKind::Amp
                 | TokenKind::ParenL
                 | TokenKind::ParenR
-                | TokenKind::Dot
                 | TokenKind::Spread
                 | TokenKind::Colon
                 | TokenKind::Equals
@@ -139,15 +136,13 @@ pub(crate) fn token_desc(kind: TokenKind, value: Option<&str>) -> String {
     }
 }
 
-/// graphql-js `Lexer`. With `coordinate` set it is graphql-js
-/// `SchemaCoordinateLexer`.
+/// graphql-js `Lexer`.
 pub struct Lexer<'s> {
     source: &'s str,
     /// The current token.
     pub token: Token<'s>,
     /// The token after `token`, when `lookahead` has read it.
     peeked: Option<Token<'s>>,
-    coordinate: bool,
 }
 
 impl<'s> Lexer<'s> {
@@ -156,21 +151,7 @@ impl<'s> Lexer<'s> {
             source,
             token: Token::new(TokenKind::Sof, 0, 0, None),
             peeked: None,
-            coordinate: false,
         }
-    }
-
-    pub(crate) fn new_coordinate(source: &'s str) -> Self {
-        Lexer {
-            coordinate: true,
-            ..Lexer::new(source)
-        }
-    }
-
-    // graphql-js: the lexer's `source` property; nothing in the port reads it.
-    #[allow(dead_code)]
-    pub fn source(&self) -> &'s str {
-        self.source
     }
 
     /// graphql-js `advance`: moves to the next non-comment token and returns
@@ -200,11 +181,7 @@ impl<'s> Lexer<'s> {
         }
         let mut pos = self.token.end;
         loop {
-            let token = if self.coordinate {
-                self.read_next_coordinate_token(pos)?
-            } else {
-                self.read_next_token(pos)?
-            };
+            let token = self.read_next_token(pos)?;
             if token.kind != TokenKind::Comment {
                 return Ok(token);
             }
@@ -300,29 +277,6 @@ impl<'s> Lexer<'s> {
             }));
         }
         Ok(Token::new(TokenKind::Eof, body_length, body_length, None))
-    }
-
-    fn read_next_coordinate_token(&self, position: usize) -> Result<Token<'s>, Box<GraphQLError>> {
-        let body = self.source.as_bytes();
-        if position < body.len() {
-            let code = body[position];
-            match code {
-                b'.' => return Ok(self.punct(TokenKind::Dot, position, 1)),
-                b'(' => return Ok(self.punct(TokenKind::ParenL, position, 1)),
-                b')' => return Ok(self.punct(TokenKind::ParenR, position, 1)),
-                b':' => return Ok(self.punct(TokenKind::Colon, position, 1)),
-                b'@' => return Ok(self.punct(TokenKind::At, position, 1)),
-                _ => {}
-            }
-            if is_name_start(code) {
-                return Ok(self.read_name(position));
-            }
-            return Err(GraphQLError::syntax(format!(
-                "Invalid character: {}.",
-                self.print_code_point_at(position)
-            )));
-        }
-        Ok(Token::new(TokenKind::Eof, body.len(), body.len(), None))
     }
 
     /// graphql-js `printCodePointAt`.

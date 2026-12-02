@@ -1,6 +1,5 @@
-//! Ports of graphql-js `utilities`: `stripIgnoredCharacters` and
-//! `concatAST` here, and in submodules what building and validating a
-//! schema uses.
+//! Ports of graphql-js `utilities`: `stripIgnoredCharacters` here, and in
+//! submodules what building and validating a schema uses.
 
 pub mod build_ast_schema;
 pub mod coerce_input_value;
@@ -10,7 +9,6 @@ pub mod validate_input_value;
 pub mod value_from_ast_untyped;
 pub mod value_to_literal;
 
-use crate::graphql_core::ast::Document;
 use crate::graphql_core::block_string::print_block_string;
 use crate::graphql_core::error::GraphQLError;
 use crate::graphql_core::lexer::{Lexer, TokenKind};
@@ -38,13 +36,4 @@ pub fn strip_ignored_characters(source: &str) -> Result<String, GraphQLError> {
         was_last_added_token_non_punctuator = is_non_punctuator;
     }
     Ok(stripped_body)
-}
-
-/// graphql-js `concatAST`: one document with the definitions of all of them.
-pub fn concat_ast<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Document {
-    let mut definitions = Vec::new();
-    for doc in documents {
-        definitions.extend(doc.definitions.iter().cloned());
-    }
-    Document { definitions }
 }

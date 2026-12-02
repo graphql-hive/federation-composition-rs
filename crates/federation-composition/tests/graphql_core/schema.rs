@@ -3,10 +3,11 @@
 //! deprecation. (`schema_differential.rs` compares the same accessors with graphql-js over the
 //! schema corpus.)
 
+use federation_composition::graphql_core::__internal::DEFAULT_DEPRECATION_REASON;
 use federation_composition::graphql_core::{
     build_schema, print, validate_schema, DirectiveLocation, GraphQLArgument, GraphQLEnumType, GraphQLInputObjectType,
     GraphQLInterfaceType, GraphQLNamedType, GraphQLObjectType, GraphQLSchema, GraphQLType, GraphQLUnionType,
-    OperationType, DEFAULT_DEPRECATION_REASON,
+    OperationType,
 };
 
 const SDL: &str = r#"

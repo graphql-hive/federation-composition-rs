@@ -164,7 +164,7 @@ port it in `crates/federation-composition`, do not substitute graphql-js `print`
   `node.name()` on `NodeRef` returns the name of any node that has one.
 - `parse`, `parse_value`, `parse_const_value`, `parse_type` return `Result<_, GraphQLError>`
   with graphql-js's exact messages. `print(impl Into<NodeRef>)` is graphql-js `print`.
-  `strip_ignored_characters`, `concat_ast`, predicates (`is_type_definition_node`...).
+  `strip_ignored_characters`, predicates (`is_type_definition_node`...).
 - `GraphQLError { message, extensions: IndexMap<String, serde_json::Value> }` with
   `new`, `with_code`, `code()`.
 - Read-only visit: `visit(root, &mut v, &mut cx) -> bool`, where

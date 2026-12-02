@@ -31,10 +31,8 @@ pub use directive_location::DirectiveLocation;
 pub use error::GraphQLError;
 pub use nesting::check_nesting_depth;
 pub use parser::{
-    parse, parse_const_value, parse_schema_coordinate, parse_type, parse_value, parse_with_options, ParseOptions,
-    MAX_NESTING_DEPTH,
+    parse, parse_const_value, parse_type, parse_value, parse_with_options, ParseOptions, MAX_NESTING_DEPTH,
 };
-pub use predicates::*;
 pub use printer::{print, print_to, print_to_writer};
 pub use r#type::definition::{
     GraphQLArgument, GraphQLEnumType, GraphQLEnumValue, GraphQLField, GraphQLInputField, GraphQLInputObjectType,
@@ -43,23 +41,36 @@ pub use r#type::definition::{
 pub use r#type::directives::GraphQLDirective;
 pub use r#type::schema::{GraphQLSchema, Implementations};
 pub use r#type::validate::{assert_valid_schema, validate_schema};
-pub use specified::{
-    is_introspection_type, is_specified_directive, is_specified_scalar_type, specified_directives,
-    specified_scalar_type, specified_scalar_types, CoercedLiteral, SpecifiedScalarType, VersionInfo,
-    DEFAULT_DEPRECATION_REASON, GRAPHQL_MAX_INT, GRAPHQL_MIN_INT, INTROSPECTION_TYPE_NAMES, VERSION, VERSION_INFO,
-};
-pub use utilities::build_ast_schema::{build_ast_schema, build_schema};
-pub use utilities::{concat_ast, strip_ignored_characters};
-pub use validation::validate::{assert_valid_sdl, validate_sdl};
+pub use utilities::build_ast_schema::build_schema;
+pub use utilities::strip_ignored_characters;
 pub use visitor::{
-    visit, visit_edit, visit_in_parallel, visit_in_parallel_edit, Ancestor, EditAction, EditResult, EditVisitor,
-    KindSet, ParallelEditVisitor, ParallelVisitor, PathKey, VisitAction, VisitInfo, VisitKinds, Visitor,
+    visit, visit_edit, Ancestor, EditAction, EditResult, EditVisitor, PathKey, VisitAction, VisitInfo, VisitKinds,
+    Visitor,
 };
+
+pub(crate) use predicates::*;
+pub(crate) use specified::{
+    is_introspection_type, is_specified_directive, is_specified_scalar_type, specified_directives,
+    specified_scalar_type, specified_scalar_types, INTROSPECTION_TYPE_NAMES, VERSION_INFO,
+};
+pub(crate) use visitor::{visit_in_parallel, visit_in_parallel_edit};
 
 /// Internals for this repository's differential tests. **Not part of the public API**:
 /// anything here can change or disappear in any release.
 #[doc(hidden)]
 pub mod __internal {
+    pub use crate::graphql_core::predicates::{
+        is_type_definition_node, is_type_extension_node, is_type_system_definition_node, is_type_system_extension_node,
+    };
+    pub use crate::graphql_core::specified::{
+        is_introspection_type, is_specified_directive, is_specified_scalar_type, specified_directives,
+        specified_scalar_type, specified_scalar_types, CoercedLiteral, DEFAULT_DEPRECATION_REASON,
+        INTROSPECTION_TYPE_NAMES, VERSION_INFO,
+    };
+    pub use crate::graphql_core::utilities::build_ast_schema::build_ast_schema;
+    pub use crate::graphql_core::validation::validate::{assert_valid_sdl, validate_sdl};
+    pub use crate::graphql_core::visitor::{visit_in_parallel, visit_in_parallel_edit};
+
     /// graphql-js `jsutils`.
     pub mod jsutils {
         pub use crate::graphql_core::jsutils::JsValue;

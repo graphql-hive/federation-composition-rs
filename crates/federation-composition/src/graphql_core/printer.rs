@@ -106,11 +106,6 @@ impl Print for Printer {
             NodeRef::EnumTypeExtension(n) => print_enum_type_extension(self, n),
             NodeRef::InputObjectTypeExtension(n) => print_input_object_type_extension(self, n),
             NodeRef::DirectiveExtension(n) => print_directive_extension(self, n),
-            NodeRef::TypeCoordinate(n) => self.node(&n.name),
-            NodeRef::MemberCoordinate(n) => print_member_coordinate(self, n),
-            NodeRef::ArgumentCoordinate(n) => print_argument_coordinate(self, n),
-            NodeRef::DirectiveCoordinate(n) => print_directive_coordinate(self, n),
-            NodeRef::DirectiveArgumentCoordinate(n) => print_directive_argument_coordinate(self, n),
         }
     }
 }
@@ -513,28 +508,6 @@ fn print_directive_extension(p: &mut Printer, n: &DirectiveExtension) {
         p.node(&n.name);
     });
     p.part(&mut any, " ", |p| p.join(&n.directives, " "));
-}
-
-fn print_member_coordinate(p: &mut Printer, n: &MemberCoordinate) {
-    p.node(&n.name);
-    p.wrap(".", |p| p.node(&n.member_name), "");
-}
-
-fn print_argument_coordinate(p: &mut Printer, n: &ArgumentCoordinate) {
-    p.node(&n.name);
-    p.wrap(".", |p| p.node(&n.field_name), "");
-    p.wrap("(", |p| p.node(&n.argument_name), ":)");
-}
-
-fn print_directive_coordinate(p: &mut Printer, n: &DirectiveCoordinate) {
-    p.push("@");
-    p.node(&n.name);
-}
-
-fn print_directive_argument_coordinate(p: &mut Printer, n: &DirectiveArgumentCoordinate) {
-    p.push("@");
-    p.node(&n.name);
-    p.wrap("(", |p| p.node(&n.argument_name), ":)");
 }
 
 /// graphql-js `printString`: a double-quoted string with JSON-style escapes.

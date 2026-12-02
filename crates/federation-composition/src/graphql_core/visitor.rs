@@ -55,12 +55,10 @@ impl<'a> Ancestor<'a> {
     }
 }
 
-/// The graphql-js visit function arguments besides the node:
+/// The graphql-js visit function arguments besides the node and its key (the last of `path`):
 /// `(node, key, parent, path, ancestors)`.
 #[derive(Clone, Copy, Debug)]
 pub struct VisitInfo<'a, 'v> {
-    /// The key of the node in `parent`; `None` for the root.
-    pub key: Option<PathKey>,
     /// The node or list holding the node; `None` for the root.
     pub parent: Option<Ancestor<'a>>,
     /// Keys from the root to the node, including `key`.
@@ -68,15 +66,6 @@ pub struct VisitInfo<'a, 'v> {
     /// Nodes and lists from the root down to, but excluding, `parent`.
     pub ancestors: &'v [Ancestor<'a>],
     node_id: u64,
-}
-
-impl VisitInfo<'_, '_> {
-    /// Identity of the visited node object. A leave callback sees the same id
-    /// as the matching enter callback unless the node was replaced or its
-    /// children were edited, in which case graphql-js passes a different object.
-    pub fn node_id(&self) -> u64 {
-        self.node_id
-    }
 }
 
 /// What a read-only visit callback asks for.
@@ -222,7 +211,7 @@ pub fn visit<'a, C: ?Sized, V: Visitor<'a, C> + ?Sized>(
         ancestors: Vec::new(),
         next_id: 0,
     };
-    walker.walk(root.into(), None, None)
+    walker.walk(root.into(), None)
 }
 
 struct Walker<'a, 'w, V: ?Sized, C: ?Sized> {
@@ -235,11 +224,10 @@ struct Walker<'a, 'w, V: ?Sized, C: ?Sized> {
 
 impl<'a, V: Visitor<'a, C> + ?Sized, C: ?Sized> Walker<'a, '_, V, C> {
     /// Returns `true` on break.
-    fn walk(&mut self, node: NodeRef<'a>, key: Option<PathKey>, parent: Option<Ancestor<'a>>) -> bool {
+    fn walk(&mut self, node: NodeRef<'a>, parent: Option<Ancestor<'a>>) -> bool {
         let node_id = self.next_id;
         self.next_id += 1;
         let info = VisitInfo {
-            key,
             parent,
             path: &self.path,
             ancestors: &self.ancestors,
@@ -259,7 +247,7 @@ impl<'a, V: Visitor<'a, C> + ?Sized, C: ?Sized> Walker<'a, '_, V, C> {
                 SlotRef::Absent => {}
                 SlotRef::One(child) => {
                     self.path.push(PathKey::Key(name));
-                    if self.walk(child, Some(PathKey::Key(name)), Some(Ancestor::Node(node))) {
+                    if self.walk(child, Some(Ancestor::Node(node))) {
                         return true;
                     }
                     self.path.pop();
@@ -269,11 +257,7 @@ impl<'a, V: Visitor<'a, C> + ?Sized, C: ?Sized> Walker<'a, '_, V, C> {
                     self.ancestors.push(Ancestor::Node(node));
                     for i in 0..list.len() {
                         self.path.push(PathKey::Index(i));
-                        if self.walk(
-                            list.get(i).unwrap(),
-                            Some(PathKey::Index(i)),
-                            Some(Ancestor::List(list)),
-                        ) {
+                        if self.walk(list.get(i).unwrap(), Some(Ancestor::List(list))) {
                             return true;
                         }
                         self.path.pop();
@@ -287,7 +271,6 @@ impl<'a, V: Visitor<'a, C> + ?Sized, C: ?Sized> Walker<'a, '_, V, C> {
             self.ancestors.pop();
         }
         let info = VisitInfo {
-            key,
             parent,
             path: &self.path,
             ancestors: &self.ancestors,
@@ -413,9 +396,6 @@ pub enum EditAction {
     /// JS `undefined`.
     #[default]
     Continue,
-    /// JS `false`. From `enter`: skip the node's children and its `leave`.
-    /// From `leave`: like graphql-js, edits made inside the node are dropped.
-    Skip,
     /// JS `BREAK`.
     Break,
     /// A replacement node. From `enter`, the replacement's children are
@@ -518,7 +498,7 @@ pub fn visit_edit<'a, V: EditVisitor + ?Sized>(root: impl Into<NodeRef<'a>>, vis
         next_id: 0,
     };
     let mut ancestors = Vec::new();
-    let last = match walker.walk(root, None, None, &mut ancestors) {
+    let last = match walker.walk(root, None, &mut ancestors) {
         Ok(mut edits) => edits.pop(),
         Err(Break::Fresh(mut edits)) => edits.pop(),
         Err(Break::Resolved(last)) => last.map(|b| *b),
@@ -559,18 +539,16 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
     fn walk<'b>(
         &mut self,
         node: NodeRef<'b>,
-        key: Option<PathKey>,
         parent: Option<Ancestor<'b>>,
         ancestors: &mut Vec<Ancestor<'b>>,
     ) -> Result<Vec<EditVal>, Break> {
         let node_id = self.next_id;
         self.next_id += 1;
-        match self.enter(node, key, parent, ancestors, node_id) {
+        match self.enter(node, parent, ancestors, node_id) {
             EditAction::Break => Err(Break::Fresh(Vec::new())),
-            EditAction::Skip => Ok(Vec::new()),
             EditAction::Delete => Ok(vec![EditVal::Null]),
-            EditAction::Continue => self.walk_children_and_leave(node, key, parent, ancestors, node_id),
-            EditAction::Replace(replacement) => self.walk_replacement(replacement, key, parent, ancestors, node_id),
+            EditAction::Continue => self.walk_children_and_leave(node, parent, ancestors, node_id),
+            EditAction::Replace(replacement) => self.walk_replacement(replacement, parent, ancestors, node_id),
         }
     }
 
@@ -584,13 +562,11 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
     fn enter<'b>(
         &mut self,
         node: NodeRef<'b>,
-        key: Option<PathKey>,
         parent: Option<Ancestor<'b>>,
         ancestors: &[Ancestor<'b>],
         node_id: u64,
     ) -> EditAction {
         let info = VisitInfo {
-            key,
             parent,
             path: &self.path,
             ancestors,
@@ -604,7 +580,6 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
     fn walk_replacement<'b>(
         &mut self,
         replacement: Node,
-        key: Option<PathKey>,
         parent: Option<Ancestor<'b>>,
         ancestors: &[Ancestor<'b>],
         node_id: u64,
@@ -612,7 +587,7 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
         // The replacement lives only in this frame, so its subtree is
         // walked with a copy of the ancestor list of shorter lifetime.
         let mut inner: Vec<Ancestor<'_>> = ancestors.to_vec();
-        let result = self.walk_children_and_leave(replacement.as_ref(), key, parent, &mut inner, node_id);
+        let result = self.walk_children_and_leave(replacement.as_ref(), parent, &mut inner, node_id);
         match result {
             Ok(rest) => {
                 drop(inner);
@@ -633,7 +608,6 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
     fn walk_children_and_leave<'c>(
         &mut self,
         node: NodeRef<'c>,
-        key: Option<PathKey>,
         parent: Option<Ancestor<'c>>,
         ancestors: &mut Vec<Ancestor<'c>>,
         node_id: u64,
@@ -648,7 +622,7 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
                 SlotRef::Absent => {}
                 SlotRef::One(child) => {
                     self.path.push(PathKey::Key(name));
-                    let result = self.walk(child, Some(PathKey::Key(name)), Some(Ancestor::Node(node)), ancestors);
+                    let result = self.walk(child, Some(Ancestor::Node(node)), ancestors);
                     self.path.pop();
                     match result {
                         Ok(child_edits) => edits.extend(child_edits.into_iter().map(|e| (index, e))),
@@ -674,7 +648,7 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
         if parent.is_some() {
             ancestors.pop();
         }
-        self.leave(node, key, parent, ancestors, node_id, edits)
+        self.leave(node, parent, ancestors, node_id, edits)
     }
 
     /// The items of a list field: the edits recorded for them, by index.
@@ -686,7 +660,7 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
         let mut list_edits: Vec<(usize, EditVal)> = Vec::new();
         for (i, item) in list.iter().enumerate() {
             self.path.push(PathKey::Index(i));
-            let result = self.walk(item, Some(PathKey::Index(i)), Some(Ancestor::List(list)), ancestors);
+            let result = self.walk(item, Some(Ancestor::List(list)), ancestors);
             self.path.pop();
             match result {
                 Ok(item_edits) => list_edits.extend(item_edits.into_iter().map(|e| (i, e))),
@@ -706,7 +680,6 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
     fn leave<'c>(
         &mut self,
         node: NodeRef<'c>,
-        key: Option<PathKey>,
         parent: Option<Ancestor<'c>>,
         ancestors: &[Ancestor<'c>],
         node_id: u64,
@@ -725,7 +698,6 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
             node_id
         };
         let info = VisitInfo {
-            key,
             parent,
             path: &self.path,
             ancestors,
@@ -734,9 +706,6 @@ impl<V: EditVisitor + ?Sized> EditWalker<'_, V> {
         let leave_node = rebuilt.as_ref().map_or(node, |n| n.as_ref());
         match self.visitor.leave(leave_node, &info) {
             EditAction::Break => Err(Break::Fresh(Vec::new())),
-            // graphql-js records nothing when leave returns `false`, which
-            // drops the edited copy.
-            EditAction::Skip => Ok(Vec::new()),
             EditAction::Delete => Ok(vec![EditVal::Null]),
             EditAction::Replace(replacement) => Ok(vec![EditVal::Node(replacement)]),
             EditAction::Continue => Ok(rebuilt.map(EditVal::Node).into_iter().collect()),
@@ -821,7 +790,6 @@ impl EditVisitor for ParallelEditVisitor<'_> {
         for (visitor, state) in self.visitors.iter_mut().zip(self.skipping.iter_mut()) {
             if *state == SkipState::Active {
                 match visitor.enter(node, info) {
-                    EditAction::Skip => *state = SkipState::Skipping(info.node_id),
                     EditAction::Break => *state = SkipState::Broken,
                     EditAction::Continue => {}
                     edit => return edit,
@@ -836,7 +804,7 @@ impl EditVisitor for ParallelEditVisitor<'_> {
             match *state {
                 SkipState::Active => match visitor.leave(node, info) {
                     EditAction::Break => *state = SkipState::Broken,
-                    EditAction::Continue | EditAction::Skip => {}
+                    EditAction::Continue => {}
                     edit => return edit,
                 },
                 SkipState::Skipping(id) if id == info.node_id => *state = SkipState::Active,

@@ -2,6 +2,7 @@
 //! references into the document (as the library's `TypeNodeInfo` does), and
 //! how a context is shared by visitors running in parallel.
 
+use federation_composition::graphql_core::__internal::*;
 use federation_composition::graphql_core::*;
 
 /// A port of the library's `src/graphql/type-node-info.ts`, as a design check
@@ -262,21 +263,13 @@ fn deleting_a_required_field_panics() {
 }
 
 #[test]
-fn concat_ast_and_predicates() {
-    let a = parse("type A { a: Int }").unwrap();
-    let b = parse("extend type A { b: Int } query { a }").unwrap();
-    let both = concat_ast([&a, &b]);
-    assert_eq!(both.definitions.len(), 3);
-    assert!(is_type_definition_node(&both.definitions[0]));
-    assert!(is_type_extension_node(&both.definitions[1]));
-    assert!(is_type_system_extension_node(&both.definitions[1]));
-    assert!(is_executable_definition_node(&both.definitions[2]));
-    assert!(both.definitions.iter().all(is_definition_node));
-    assert!(!is_type_system_definition_node(&both.definitions[2]));
-    assert!(is_const_value_node(&parse_value("[1, $a]").unwrap()));
-    assert!(!is_const_value_node(&parse_value("[]").unwrap()));
-    assert!(!is_const_value_node(&parse_value("{ a: $b }").unwrap()));
-    assert!(is_type_node(&parse_type("[A!]").unwrap()));
+fn predicates() {
+    let doc = parse("type A { a: Int } extend type A { b: Int } query { a }").unwrap();
+    assert!(is_type_definition_node(&doc.definitions[0]));
+    assert!(is_type_extension_node(&doc.definitions[1]));
+    assert!(is_type_system_extension_node(&doc.definitions[1]));
+    assert!(is_type_system_definition_node(&doc.definitions[0]));
+    assert!(!is_type_system_definition_node(&doc.definitions[2]));
 }
 
 #[test]

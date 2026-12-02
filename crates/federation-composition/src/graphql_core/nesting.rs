@@ -11,8 +11,8 @@ use crate::graphql_core::error::GraphQLError;
 /// of nested nodes is counted.
 ///
 /// A document the parser accepted (with the same limit) always passes. Use this on documents built
-/// in code or deserialized before passing them to [`print`](crate::graphql_core::print), [`visit`](crate::graphql_core::visit)
-/// or [`build_ast_schema`](crate::graphql_core::build_ast_schema), which recurse once per level. The functions of
+/// in code or deserialized before passing them to [`print`](crate::graphql_core::print) or
+/// [`visit`](crate::graphql_core::visit), which recurse once per level. The functions of
 /// this repository's crates that take a document and return a `Result` run this check themselves
 /// with [`MAX_NESTING_DEPTH`](crate::graphql_core::MAX_NESTING_DEPTH).
 ///

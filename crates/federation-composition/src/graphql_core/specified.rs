@@ -6,13 +6,10 @@
 
 use std::sync::OnceLock;
 
-use crate::graphql_core::ast::{Definition, DirectiveDefinition, ScalarTypeDefinition, Value};
+use crate::graphql_core::ast::{Definition, DirectiveDefinition, Value};
 use crate::graphql_core::error::GraphQLError;
 use crate::graphql_core::parser::parse;
 use crate::graphql_core::printer::print;
-
-/// graphql-js `version`.
-pub const VERSION: &str = "17.0.2";
 
 /// graphql-js `versionInfo`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,16 +103,6 @@ pub fn specified_scalar_type(name: &str) -> Option<&'static SpecifiedScalarType>
 }
 
 impl SpecifiedScalarType {
-    /// The scalar as an AST definition, with its description as a block
-    /// string the way graphql-js `printType` prints it.
-    pub fn definition(&self) -> ScalarTypeDefinition {
-        ScalarTypeDefinition {
-            description: Some(crate::graphql_core::ast::StringValue::new(self.description, true)),
-            name: crate::graphql_core::ast::Name::new(self.name),
-            directives: Vec::new(),
-        }
-    }
-
     /// The scalar's graphql-js `coerceInputLiteral`.
     pub fn coerce_input_literal(&self, value_node: &Value) -> Result<CoercedLiteral, GraphQLError> {
         match self.name {

@@ -4,6 +4,7 @@
 
 use std::sync::OnceLock;
 
+use federation_composition::graphql_core::__internal::*;
 use federation_composition::graphql_core::*;
 use serde_json::Value as Json;
 
@@ -304,7 +305,7 @@ fn compare_parse<T: serde::Serialize + serde::de::DeserializeOwned + PartialEq +
 }
 
 #[test]
-fn values_types_and_coordinates() {
+fn values_and_types() {
     let mut failures = Vec::new();
     let mut total = 0;
     for case in corpus()["values"].as_array().unwrap() {
@@ -321,17 +322,7 @@ fn values_types_and_coordinates() {
         total += 1;
         compare_parse(&mut failures, case, "type", parse_type(s(&case["text"])), |v| print(v));
     }
-    for case in corpus()["coordinates"].as_array().unwrap() {
-        total += 1;
-        compare_parse(
-            &mut failures,
-            case,
-            "coordinate",
-            parse_schema_coordinate(s(&case["text"])),
-            |v| print(v),
-        );
-    }
-    assert_no_failures("values_types_and_coordinates", total, failures);
+    assert_no_failures("values_and_types", total, failures);
 }
 
 #[test]
@@ -380,9 +371,9 @@ fn ancestor_desc(a: Option<Ancestor<'_>>) -> String {
 }
 
 fn trace_line(phase: &str, node: NodeRef<'_>, info: &VisitInfo<'_, '_>) -> String {
-    let key = match info.key {
+    let key = match info.path.last() {
         None => "-".to_owned(),
-        Some(PathKey::Key(k)) => k.to_owned(),
+        Some(PathKey::Key(k)) => (*k).to_owned(),
         Some(PathKey::Index(i)) => i.to_string(),
     };
     format!(
@@ -467,10 +458,6 @@ impl EditVisitor for EditTracer<'_> {
 
 // Editing scenarios; each mirrors the function of the same name in
 // gen-corpus.mjs.
-
-fn name_len(node: NodeRef<'_>) -> usize {
-    node.name().map_or(0, |n| n.value.encode_utf16().count())
-}
 
 /// A visitor made of two closures.
 struct FnEdit<E, L> {
@@ -561,56 +548,18 @@ fn run_scenario(name: &str, doc: &Document) -> (EditResult, Vec<String>) {
                 },
             ),
         ),
-        "skipOnEnter" => {
-            let log = std::cell::RefCell::new(&mut log);
-            visit_edit(
-                doc,
-                &mut fn_edit(
-                    |node, _| {
-                        log.borrow_mut().push(format!("enter {}", node.kind()));
-                        if name_len(node) % 2 == 1 && node.kind() != Kind::Name {
-                            EditAction::Skip
-                        } else {
-                            EditAction::Continue
-                        }
-                    },
-                    |node, _| {
-                        log.borrow_mut().push(format!("leave {}", node.kind()));
-                        EditAction::Continue
-                    },
-                ),
-            )
-        }
-        "leaveSkipDropsEdits" => visit_edit(
-            doc,
-            &mut fn_edit(
-                |node, _| match node {
-                    NodeRef::Directive(_) => EditAction::Delete,
-                    _ => EditAction::Continue,
-                },
-                |node, _| match node {
-                    NodeRef::InputValueDefinition(i) => {
-                        log.push(format!("{}:{}", i.name.value, i.directives.len()));
-                        EditAction::Skip
-                    }
-                    NodeRef::FieldDefinition(f) => {
-                        log.push(format!("field {}", f.name.value));
-                        EditAction::Continue
-                    }
-                    _ => EditAction::Continue,
-                },
-            ),
-        ),
         "deleteOptional" => visit_edit(
             doc,
             &mut fn_edit(
                 |node, info| match node {
-                    NodeRef::StringValue(_) if info.key == Some(PathKey::Key("description")) => EditAction::Delete,
+                    NodeRef::StringValue(_) if info.path.last() == Some(&PathKey::Key("description")) => {
+                        EditAction::Delete
+                    }
                     NodeRef::SelectionSet(_) if matches!(info.parent, Some(Ancestor::Node(NodeRef::Field(_)))) => {
                         EditAction::Delete
                     }
                     NodeRef::NamedType(n)
-                        if info.key == Some(PathKey::Key("typeCondition"))
+                        if info.path.last() == Some(&PathKey::Key("typeCondition"))
                             && matches!(info.parent, Some(Ancestor::Node(NodeRef::InlineFragment(_))))
                             && n.name.value.len() % 2 == 0 =>
                     {
@@ -719,11 +668,7 @@ fn run_scenario(name: &str, doc: &Document) -> (EditResult, Vec<String>) {
                     Box::new(fn_edit(
                         move |node, info| {
                             a("enter", node, info);
-                            if matches!(node.kind(), Kind::ObjectTypeDefinition | Kind::Field) {
-                                EditAction::Skip
-                            } else {
-                                EditAction::Continue
-                            }
+                            EditAction::Continue
                         },
                         move |node, info| {
                             a2("leave", node, info);
@@ -896,9 +841,9 @@ fn run_scenario(name: &str, doc: &Document) -> (EditResult, Vec<String>) {
             impl<'a> Visitor<'a, Vec<String>> for Counter {
                 fn enter(&mut self, node: NodeRef<'a>, log: &mut Vec<String>, info: &VisitInfo<'a, '_>) -> VisitAction {
                     self.count += 1;
-                    let key = match info.key {
+                    let key = match info.path.last() {
                         None => "undefined".to_owned(),
-                        Some(PathKey::Key(k)) => k.to_owned(),
+                        Some(PathKey::Key(k)) => (*k).to_owned(),
                         Some(PathKey::Index(i)) => i.to_string(),
                     };
                     log.push(format!("enter {} {key}", node.kind()));
@@ -1016,18 +961,9 @@ fn editing_visits() {
 #[test]
 fn specified_definitions() {
     let spec = &corpus()["specified"];
-    let directives: Vec<String> = federation_composition::graphql_core::specified_directives()
-        .iter()
-        .map(print)
-        .collect();
+    let directives: Vec<String> = specified_directives().iter().map(print).collect();
     let expected: Vec<String> = serde_json::from_value(spec["directives"].clone()).unwrap();
     assert_eq!(directives, expected);
-    let scalars: Vec<String> = specified_scalar_types()
-        .iter()
-        .map(|t| print(&t.definition()))
-        .collect();
-    let expected: Vec<String> = serde_json::from_value(spec["scalars"].clone()).unwrap();
-    assert_eq!(scalars, expected);
     let names: Vec<&str> = specified_scalar_types().iter().map(|t| t.name).collect();
     assert_eq!(serde_json::to_value(names).unwrap(), spec["scalarNames"]);
     assert_eq!(
@@ -1038,7 +974,7 @@ fn specified_definitions() {
     assert_eq!(VERSION_INFO.minor as u64, spec["version"]["minor"].as_u64().unwrap());
     assert_eq!(VERSION_INFO.patch as u64, spec["version"]["patch"].as_u64().unwrap());
     assert!(spec["version"]["preReleaseTag"].is_null() && VERSION_INFO.pre_release_tag.is_none());
-    for d in federation_composition::graphql_core::specified_directives() {
+    for d in specified_directives() {
         assert!(is_specified_directive(&d.name.value));
     }
     assert!(!is_specified_directive("defer"));
@@ -1051,7 +987,7 @@ fn scalar_literal_coercion() {
     let mut failures = Vec::new();
     let cases = corpus()["coercion"].as_array().unwrap();
     for case in cases {
-        let scalar = federation_composition::graphql_core::specified_scalar_type(s(&case["scalar"])).unwrap();
+        let scalar = specified_scalar_type(s(&case["scalar"])).unwrap();
         let value = parse_value(s(&case["text"])).unwrap();
         let ours = scalar.coerce_input_literal(&value);
         let ok = match (&ours, case.get("result"), case.get("error")) {

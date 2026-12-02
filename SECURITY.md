@@ -45,12 +45,11 @@ schemas that come from untrusted parties, know these properties:
   No upstream test comes near these depths.
 - **Documents built in code or deserialized** can nest deeper than the parser allows. Every
   public function that takes a document and returns a `Result` checks it first and returns the
-  `GraphQLError` `AST nesting depth exceeds 128.`: in its `graphql_core` module, `build_ast_schema`
-  and `assert_valid_sdl`; at its root, `compose_services`, `validate`,
+  `GraphQLError` `AST nesting depth exceeds 128.`: `compose_services`, `validate`,
   `validate_subgraph`, `extract_link_implementations`, `transform_supergraph_to_public_schema`,
   `sort_sdl`, `compose_schema_contract`, `add_inaccessible_to_unreachable_types`,
   `apply_tag_filter_on_subgraphs` and `CompositionSuccess::public_document_node`/`public_sdl`.
-  The functions that cannot fail (`print`, `visit`, `visit_edit`, `validate_sdl`, and
+  The functions that cannot fail (`print`, `visit`, `visit_edit` and
   `CompositionSuccess::supergraph_sdl` of a success made with
   `create_composition_success_read_cache_container`) recurse once per level: check such a
   document with `graphql_core::check_nesting_depth` before calling them. Dropping a deeply nested

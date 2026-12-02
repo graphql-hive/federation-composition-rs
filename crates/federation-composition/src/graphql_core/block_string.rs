@@ -42,47 +42,6 @@ fn leading_whitespace(s: &str) -> usize {
     s.bytes().take_while(|&b| b == b'\t' || b == b' ').count()
 }
 
-/// graphql-js `isPrintableAsBlockString`.
-// graphql-js: exported by `language/blockString`; nothing in the port calls it.
-#[allow(dead_code)]
-pub fn is_printable_as_block_string(value: &str) -> bool {
-    if value.is_empty() {
-        return true;
-    }
-    let mut is_empty_line = true;
-    let mut has_indent = false;
-    let mut has_common_indent = true;
-    let mut seen_non_empty_line = false;
-    for c in value.chars() {
-        match c as u32 {
-            0x0000..=0x0008 | 0x000b | 0x000c | 0x000e | 0x000f => return false,
-            0x000d => return false,
-            10 => {
-                if is_empty_line && !seen_non_empty_line {
-                    return false;
-                }
-                seen_non_empty_line = true;
-                is_empty_line = true;
-                has_indent = false;
-            }
-            9 | 32 => {
-                has_indent |= is_empty_line;
-            }
-            _ => {
-                has_common_indent &= has_indent;
-                is_empty_line = false;
-            }
-        }
-    }
-    if is_empty_line {
-        return false;
-    }
-    if has_common_indent && seen_non_empty_line {
-        return false;
-    }
-    true
-}
-
 /// graphql-js `printBlockString(value, { minimize })`.
 pub fn print_block_string(value: &str, minimize: bool) -> String {
     let mut out = String::new();

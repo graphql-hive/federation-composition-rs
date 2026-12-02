@@ -37,8 +37,7 @@ pub struct Implementations {
     pub interfaces: Vec<String>,
 }
 
-/// graphql-js `GraphQLSchema`, as [`build_schema`](crate::graphql_core::build_schema) and
-/// [`build_ast_schema`](crate::graphql_core::build_ast_schema) build it. Check it with
+/// graphql-js `GraphQLSchema`, as [`build_schema`](crate::graphql_core::build_schema) builds it. Check it with
 /// [`validate_schema`](crate::graphql_core::validate_schema) or [`assert_valid_schema`](crate::graphql_core::assert_valid_schema).
 ///
 /// Its type system can be read but not changed: the types ([`GraphQLNamedType`]) with their

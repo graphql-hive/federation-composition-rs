@@ -713,11 +713,6 @@ impl<'a> NodeRef<'a> {
             NodeRef::UnionTypeExtension(n) => &n.name,
             NodeRef::EnumTypeExtension(n) => &n.name,
             NodeRef::InputObjectTypeExtension(n) => &n.name,
-            NodeRef::TypeCoordinate(n) => &n.name,
-            NodeRef::MemberCoordinate(n) => &n.name,
-            NodeRef::ArgumentCoordinate(n) => &n.name,
-            NodeRef::DirectiveCoordinate(n) => &n.name,
-            NodeRef::DirectiveArgumentCoordinate(n) => &n.name,
             _ => return None,
         })
     }
@@ -741,8 +736,7 @@ impl<'a> NodeRef<'a> {
             InputValueDefinition InterfaceTypeDefinition UnionTypeDefinition EnumTypeDefinition
             EnumValueDefinition InputObjectTypeDefinition DirectiveDefinition SchemaExtension
             DirectiveExtension ScalarTypeExtension ObjectTypeExtension InterfaceTypeExtension
-            UnionTypeExtension EnumTypeExtension InputObjectTypeExtension TypeCoordinate
-            MemberCoordinate ArgumentCoordinate DirectiveCoordinate DirectiveArgumentCoordinate)
+            UnionTypeExtension EnumTypeExtension InputObjectTypeExtension)
     }
 }
 
@@ -1049,34 +1043,6 @@ define_nodes! {
         fields: Vec<InputValueDefinition> = list "fields",
     }
 
-    /// graphql-js `TypeCoordinateNode`.
-    TypeCoordinate "TypeCoordinate" {
-        name: Name = one "name",
-    }
-
-    /// graphql-js `MemberCoordinateNode`.
-    MemberCoordinate "MemberCoordinate" {
-        name: Name = one "name",
-        member_name: Name = one "memberName",
-    }
-
-    /// graphql-js `ArgumentCoordinateNode`.
-    ArgumentCoordinate "ArgumentCoordinate" {
-        name: Name = one "name",
-        field_name: Name = one "fieldName",
-        argument_name: Name = one "argumentName",
-    }
-
-    /// graphql-js `DirectiveCoordinateNode`.
-    DirectiveCoordinate "DirectiveCoordinate" {
-        name: Name = one "name",
-    }
-
-    /// graphql-js `DirectiveArgumentCoordinateNode`.
-    DirectiveArgumentCoordinate "DirectiveArgumentCoordinate" {
-        name: Name = one "name",
-        argument_name: Name = one "argumentName",
-    }
 }
 
 macro_rules! node_enum {
@@ -1256,17 +1222,6 @@ node_enum! {
         Named(NamedType),
         List(ListType),
         NonNull(NonNullType),
-    }
-}
-
-node_enum! {
-    /// graphql-js `SchemaCoordinateNode`.
-    SchemaCoordinate, "a schema coordinate node" {
-        TypeCoordinate(TypeCoordinate),
-        MemberCoordinate(MemberCoordinate),
-        ArgumentCoordinate(ArgumentCoordinate),
-        DirectiveCoordinate(DirectiveCoordinate),
-        DirectiveArgumentCoordinate(DirectiveArgumentCoordinate),
     }
 }
 

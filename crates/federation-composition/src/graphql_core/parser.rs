@@ -79,17 +79,6 @@ pub fn parse_type(source: &str) -> Result<Type, GraphQLError> {
     parser.parse_whole(Parser::parse_type_reference)
 }
 
-/// graphql-js `parseSchemaCoordinate`.
-pub fn parse_schema_coordinate(source: &str) -> Result<SchemaCoordinate, GraphQLError> {
-    let mut parser = Parser {
-        lexer: Lexer::new_coordinate(source),
-        options: ParseOptions::default(),
-        token_counter: 0,
-        depth: 0,
-    };
-    parser.parse_whole(Parser::parse_schema_coordinate)
-}
-
 /// graphql-js `Parser`.
 pub(crate) struct Parser<'s> {
     lexer: Lexer<'s>,
@@ -110,8 +99,8 @@ impl<'s> Parser<'s> {
         }
     }
 
-    /// `<SOF>`, the production, `<EOF>`: how graphql-js parses a value, a
-    /// type or a schema coordinate.
+    /// `<SOF>`, the production, `<EOF>`: how graphql-js parses a value or a
+    /// type.
     fn parse_whole<T>(&mut self, production: impl FnOnce(&mut Self) -> PResult<T>) -> Result<T, GraphQLError> {
         (|| {
             self.expect_token(TokenKind::Sof)?;
@@ -914,40 +903,6 @@ impl<'s> Parser<'s> {
             return Ok(name);
         }
         Err(unexpected_desc(TokenKind::Name, Some(&name.value)))
-    }
-
-    fn parse_schema_coordinate(&mut self) -> PResult<SchemaCoordinate> {
-        let of_directive = self.expect_optional_token(TokenKind::At)?;
-        let name = self.parse_name()?;
-        let mut member_name = None;
-        if !of_directive && self.expect_optional_token(TokenKind::Dot)? {
-            member_name = Some(self.parse_name()?);
-        }
-        let mut argument_name = None;
-        if (of_directive || member_name.is_some()) && self.expect_optional_token(TokenKind::ParenL)? {
-            argument_name = Some(self.parse_name()?);
-            self.expect_token(TokenKind::Colon)?;
-            self.expect_token(TokenKind::ParenR)?;
-        }
-        Ok(if of_directive {
-            match argument_name {
-                Some(argument_name) => {
-                    SchemaCoordinate::DirectiveArgumentCoordinate(DirectiveArgumentCoordinate { name, argument_name })
-                }
-                None => SchemaCoordinate::DirectiveCoordinate(DirectiveCoordinate { name }),
-            }
-        } else if let Some(member_name) = member_name {
-            match argument_name {
-                Some(argument_name) => SchemaCoordinate::ArgumentCoordinate(ArgumentCoordinate {
-                    name,
-                    field_name: member_name,
-                    argument_name,
-                }),
-                None => SchemaCoordinate::MemberCoordinate(MemberCoordinate { name, member_name }),
-            }
-        } else {
-            SchemaCoordinate::TypeCoordinate(TypeCoordinate { name })
-        })
     }
 
     // Token helpers.
