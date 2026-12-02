@@ -17,10 +17,26 @@ use federation_composition::__internal::subgraph::validation::validate_subgraph:
 use federation_composition::CompositionResult as CoreResult;
 use napi_derive::napi;
 
-// The addon is a final artifact, so it picks the allocator: mimalloc returns freed memory to the
-// system sooner than the platform allocators, which keeps the process footprint near the heap.
+// The addon is a final artifact, so it picks the allocator: mimalloc (v2) returns freed memory to
+// the system sooner than the platform allocators, which keeps the process footprint near the heap.
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+/// `mi_option_purge_delay` of mimalloc v2's `mi_option_e`.
+const MI_OPTION_PURGE_DELAY: std::ffi::c_int = 15;
+
+// In the mimalloc library the `mimalloc` crate links (its Rust bindings only declare it with the
+// `extended` feature).
+unsafe extern "C" {
+    fn mi_option_set(option: std::ffi::c_int, value: std::ffi::c_long);
+}
+
+/// Returns freed pages to the system at once instead of after mimalloc's default 10 ms: a
+/// composition frees and allocates in bursts, and the delay lets the footprint grow by ~90 MB.
+fn purge_freed_memory_at_once() {
+    // SAFETY: sets an option; mimalloc reads it on each purge.
+    unsafe { mi_option_set(MI_OPTION_PURGE_DELAY, 0) };
+}
 
 /// A subgraph: its name, optional URL and SDL.
 #[napi(object)]
@@ -55,6 +71,7 @@ pub struct CompositionResult {
 /// Throws where upstream throws, and for SDL that does not parse.
 #[napi(catch_unwind)]
 pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions>) -> napi::Result<CompositionResult> {
+    purge_freed_memory_at_once();
     let services: Vec<ServiceDefinition> = services
         .into_iter()
         .map(|s| ServiceDefinition {

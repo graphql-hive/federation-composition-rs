@@ -60,7 +60,18 @@ fn mb(bytes: usize) -> f64 {
     bytes as f64 / 1_048_576.0
 }
 
+#[cfg(feature = "mimalloc")]
+unsafe extern "C" {
+    fn mi_option_set(option: std::ffi::c_int, value: std::ffi::c_long);
+}
+
 fn main() {
+    // `mi_option_purge_delay` (15 in mimalloc v2): return freed pages at once, as the addon does.
+    #[cfg(feature = "mimalloc")]
+    // SAFETY: sets an option before anything is allocated by the composition.
+    unsafe {
+        mi_option_set(15, 0)
+    };
     let mut args = std::env::args().skip(1);
     let dir = args.next().expect("a directory of .graphqls files");
     if let Some(at) = args.next() {
