@@ -1,6 +1,6 @@
 //! Port of `src/graphql/helpers.ts`.
 
-use graphql_core::{Definition, Document};
+use crate::graphql_core::{Definition, Document};
 
 /// `isDirectiveDefinition(node)`.
 // TS: used by `specifications/{tag,inaccessible}.ts`; the ported callers do not need it.

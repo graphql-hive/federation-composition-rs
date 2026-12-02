@@ -27,7 +27,7 @@ pub mod unique_type_names_rule;
 /// crate, so they are tested here on small documents.
 #[cfg(test)]
 mod tests {
-    use graphql_core::{NodeRef, VisitAction, VisitInfo, Visitor};
+    use crate::graphql_core::{NodeRef, VisitAction, VisitInfo, Visitor};
 
     use super::known_argument_names_on_directives_rule::KnownArgumentNamesOnDirectivesRule;
     use super::known_directives_rule::KnownDirectivesRule;
@@ -47,11 +47,11 @@ mod tests {
     };
 
     fn run<R: for<'a> SimpleRule<'a>>(sdl: &str) -> Vec<String> {
-        let doc = graphql_core::parse(sdl).unwrap();
+        let doc = crate::graphql_core::parse(sdl).unwrap();
         let mut cx = create_simple_validation_context(&doc);
         let rule = R::new(&mut cx);
-        let mut visitor = graphql_core::visit_in_parallel(vec![Box::new(rule)]);
-        graphql_core::visit(&doc, &mut visitor, &mut cx);
+        let mut visitor = crate::graphql_core::visit_in_parallel(vec![Box::new(rule)]);
+        crate::graphql_core::visit(&doc, &mut visitor, &mut cx);
         cx.collect_reported_errors()
             .into_iter()
             .map(|e| {
@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn schema_coordinate() {
-        let doc = graphql_core::parse(
+        let doc = crate::graphql_core::parse(
             r#"
             schema @a { query: Q }
             type Q @a { f(x: Int @a): Int @a }
@@ -243,7 +243,7 @@ mod tests {
         .unwrap();
         let mut cx = create_simple_validation_context(&doc);
         let mut recorder = CoordinateRecorder(Vec::new());
-        graphql_core::visit(&doc, &mut recorder, &mut cx);
+        crate::graphql_core::visit(&doc, &mut recorder, &mut cx);
         assert_eq!(recorder.0, vec!["schema", "Q", "Q.f.x", "Q.f", "E.V", "schema"]);
     }
 }

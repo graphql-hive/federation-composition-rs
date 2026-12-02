@@ -1,12 +1,12 @@
 //! Port of `src/supergraph/validation/rules/enum-values-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::supergraph::composition::enum_type::EnumTypeState;
 use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::JsResult;
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 /// `EnumValuesRule(context, supergraph)`.
 /// Visitor callbacks: `EnumType`.

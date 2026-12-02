@@ -59,7 +59,7 @@ everything below follows it.
    `lib.rs`). Port the change with the same structure and control flow as the TypeScript, without
    refactoring or "fixing" upstream behavior (leave a `// NOTE(port):` where the TS looks wrong).
    A new file gets a new module in the same place; a deleted file's module is deleted. If upstream
-   now uses more of graphql-js, port that part into `crates/graphql-core` (mirroring graphql-js's
+   now uses more of graphql-js, port that part into `crates/federation-composition/src/graphql_core` (mirroring graphql-js's
    files) and extend its differential tests.
 
 3. **Update the bindings if the public surface changed.** A new or changed export of a module that
@@ -85,8 +85,8 @@ everything below follows it.
    ```sh
    pnpm conformance vX.Y.Z                       # upstream's tests on wasm; corpus differential
    pnpm test:npm                                 # the npm package's own tests
-   node crates/graphql-core/tests/gen-corpus.mjs   # graphql-js differential corpora, from the checkout
-   node crates/graphql-core/tests/gen-schema-corpus.mjs
+   node crates/federation-composition/tests/graphql_core/gen-corpus.mjs   # graphql-js differential corpora, from the checkout
+   node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs
    cargo test --workspace
    cargo fmt --all --check
    cargo clippy --workspace --all-targets -- -D warnings

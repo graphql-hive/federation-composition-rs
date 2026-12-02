@@ -3,7 +3,7 @@
 use std::cell::OnceCell;
 use std::fmt;
 
-use graphql_core::{parse, Definition, Document, FieldDefinition, GraphQLError, StringValue};
+use crate::graphql_core::{parse, Definition, Document, FieldDefinition, GraphQLError, StringValue};
 
 use crate::graphql::printer::print;
 use crate::graphql::transform_supergraph_to_public_schema::transform_supergraph_to_public_schema;
@@ -41,7 +41,7 @@ pub(crate) fn compose_sources(
     internal: Option<&InternalOptions>,
 ) -> JsResult<CompositionResult> {
     // Equal names share one allocation across the subgraphs, the states and the supergraph.
-    let _scope = graphql_core::InternScope::enter();
+    let _scope = crate::graphql_core::InternScope::enter();
     let ValidatedSupergraph {
         mut state,
         federation_version,
@@ -493,7 +493,7 @@ impl CompositionSuccess {
     ///
     /// Printing recurses once per nesting level: a supergraph from a composition is within the
     /// parser's limit, but one given to [`create_composition_success_read_cache_container`]
-    /// should be checked with [`graphql_core::check_nesting_depth`] first.
+    /// should be checked with [`crate::graphql_core::check_nesting_depth`] first.
     pub fn supergraph_sdl(&self) -> &str {
         self.supergraph_sdl
             .get_or_init(|| print(self.supergraph_document_node()))

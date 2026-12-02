@@ -1,11 +1,11 @@
 //! Port of `src/subgraph/validation/rules/elements/override.ts`.
 
 use crate::graphql::printer::print;
+use crate::graphql_core::Value;
+use crate::graphql_core::{Directive, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::subgraph::helpers::validate_directive_against_original;
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 use crate::utils::js::{parse_float, JsResult};
-use graphql_core::Value;
-use graphql_core::{Directive, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use super::{finish, is_interface_kind, is_object_kind, node_name};
 
@@ -27,8 +27,8 @@ impl<'a> SubgraphRule<'a> for OverrideRules {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for OverrideRules {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::DirectiveDefinition, Kind::Directive])
     }
 
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn non_string_values_are_invalid() {
-        assert!(!is_valid_label(&Value::Boolean(graphql_core::BooleanValue {
+        assert!(!is_valid_label(&Value::Boolean(crate::graphql_core::BooleanValue {
             value: true
         })));
     }

@@ -10,8 +10,8 @@ use federation_composition::__internal::compose::compose_services as library_com
 use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
 use federation_composition::__internal::utils::js::{parse_float, JsError, JsResult};
+use federation_composition::graphql_core::{assert_valid_schema, build_schema, Document, GraphQLError};
 use federation_composition::{CompositionFailure, CompositionResult, CompositionSuccess, SchemaContractFilter};
-use graphql_core::{assert_valid_schema, build_schema, Document, GraphQLError};
 
 /// `versions`.
 pub const VERSIONS: [&str; 10] = [

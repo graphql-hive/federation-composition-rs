@@ -1,7 +1,7 @@
 //! Port of `src/subgraph/validation/rules/unique-type-names-rule.ts`.
 
+use crate::graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::IndexSet;
-use graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
 
@@ -42,8 +42,8 @@ impl<'a> UniqueTypeNamesVisitor<'a> {
 
 impl<'a> Visitor<'a, SimpleValidationContext<'a>> for UniqueTypeNamesVisitor<'a> {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[
             Kind::ScalarTypeDefinition,
             Kind::ObjectTypeDefinition,
@@ -60,7 +60,7 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for UniqueTypeNamesVisitor<'a>
         cx: &mut SimpleValidationContext<'a>,
         _info: &VisitInfo<'a, '_>,
     ) -> VisitAction {
-        if graphql_core::is_type_definition_node(node) {
+        if crate::graphql_core::is_type_definition_node(node) {
             if let Some(name) = node.name() {
                 self.check_type_name(cx, &name.value);
             }

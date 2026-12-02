@@ -9,11 +9,11 @@
 //! A visitor that throws records the error in the context (`cx.throw`); after the visit,
 //! `validate_subgraph` returns it as `Err`.
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::sync::LazyLock;
 
+use crate::graphql_core::{Definition, Document, GraphQLError, OperationType};
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{Definition, Document, GraphQLError, OperationType};
 
 use super::rules::elements::authenticated::AuthenticatedRule;
 use super::rules::elements::compose_directive::ComposeDirectiveRules;
@@ -158,7 +158,7 @@ pub fn validate_subgraph(
         state_builder,
     );
 
-    let mut visitors: Vec<Box<dyn graphql_core::Visitor<'_, SubgraphValidationContext<'_>> + '_>> =
+    let mut visitors: Vec<Box<dyn crate::graphql_core::Visitor<'_, SubgraphValidationContext<'_>> + '_>> =
         vec![Box::new(validation_context.state_builder.visitor())];
     let cx = &mut validation_context;
     let skip = &rules_to_skip;
@@ -188,8 +188,8 @@ pub fn validate_subgraph(
     visitors.push(federation_rule::<TagRules>(skip, cx));
     visitors.push(federation_rule::<ComposeDirectiveRules>(skip, cx));
 
-    let mut visitor = visit_with_type_node_info(graphql_core::visit_in_parallel(visitors));
-    graphql_core::visit(type_defs, &mut visitor, &mut validation_context);
+    let mut visitor = visit_with_type_node_info(crate::graphql_core::visit_in_parallel(visitors));
+    crate::graphql_core::visit(type_defs, &mut visitor, &mut validation_context);
     drop(visitor);
 
     if let Some(error) = validation_context.take_thrown() {
@@ -291,7 +291,7 @@ pub fn validate_subgraph(
 
     {
         let cx = &mut simple_validation_context;
-        let graphql_rules: Vec<Box<dyn graphql_core::Visitor<'_, SimpleValidationContext<'_>> + '_>> = vec![
+        let graphql_rules: Vec<Box<dyn crate::graphql_core::Visitor<'_, SimpleValidationContext<'_>> + '_>> = vec![
             graphql_rule::<OnlyInterfaceImplementationRule>(skip, cx),
             graphql_rule::<LoneSchemaDefinitionRule>(skip, cx),
             graphql_rule::<UniqueOperationTypesRule>(skip, cx),
@@ -308,8 +308,8 @@ pub fn validate_subgraph(
             graphql_rule::<ProvidedRequiredArgumentsOnDirectivesRule>(skip, cx),
             graphql_rule::<ProvidedArgumentsOnDirectivesRule>(skip, cx),
         ];
-        let mut visitor = StopOnThrow(graphql_core::visit_in_parallel(graphql_rules));
-        graphql_core::visit(&full_type_defs, &mut visitor, &mut simple_validation_context);
+        let mut visitor = StopOnThrow(crate::graphql_core::visit_in_parallel(graphql_rules));
+        crate::graphql_core::visit(&full_type_defs, &mut visitor, &mut simple_validation_context);
     }
 
     if let Some(error) = simple_validation_context.take_thrown() {
@@ -333,35 +333,35 @@ pub fn validate_subgraph(
 /// from one visitor of `visitInParallel` ends only that visitor.
 struct StopOnThrow<V>(V);
 
-impl<'a, V: graphql_core::Visitor<'a, SimpleValidationContext<'a>>>
-    graphql_core::Visitor<'a, SimpleValidationContext<'a>> for StopOnThrow<V>
+impl<'a, V: crate::graphql_core::Visitor<'a, SimpleValidationContext<'a>>>
+    crate::graphql_core::Visitor<'a, SimpleValidationContext<'a>> for StopOnThrow<V>
 {
-    fn kinds(&self) -> graphql_core::VisitKinds {
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
         self.0.kinds()
     }
 
     fn enter(
         &mut self,
-        node: graphql_core::NodeRef<'a>,
+        node: crate::graphql_core::NodeRef<'a>,
         cx: &mut SimpleValidationContext<'a>,
-        info: &graphql_core::VisitInfo<'a, '_>,
-    ) -> graphql_core::VisitAction {
+        info: &crate::graphql_core::VisitInfo<'a, '_>,
+    ) -> crate::graphql_core::VisitAction {
         let action = self.0.enter(node, cx, info);
         if cx.has_thrown() {
-            return graphql_core::VisitAction::Break;
+            return crate::graphql_core::VisitAction::Break;
         }
         action
     }
 
     fn leave(
         &mut self,
-        node: graphql_core::NodeRef<'a>,
+        node: crate::graphql_core::NodeRef<'a>,
         cx: &mut SimpleValidationContext<'a>,
-        info: &graphql_core::VisitInfo<'a, '_>,
-    ) -> graphql_core::VisitAction {
+        info: &crate::graphql_core::VisitInfo<'a, '_>,
+    ) -> crate::graphql_core::VisitAction {
         let action = self.0.leave(node, cx, info);
         if cx.has_thrown() {
-            return graphql_core::VisitAction::Break;
+            return crate::graphql_core::VisitAction::Break;
         }
         action
     }
@@ -398,7 +398,7 @@ const LINK_SPEC_DEFINITIONS_SDL: &str = r#"
 
 /// `linkSpecDefinitions`: [`LINK_SPEC_DEFINITIONS_SDL`] parsed.
 static LINK_SPEC_DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::new(|| {
-    graphql_core::parse(LINK_SPEC_DEFINITIONS_SDL)
+    crate::graphql_core::parse(LINK_SPEC_DEFINITIONS_SDL)
         .expect("the link spec definitions are valid SDL")
         .definitions
 });
@@ -406,9 +406,9 @@ static LINK_SPEC_DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::new(|| {
 /// The `{}` visitor used for a disabled rule.
 struct EmptyVisitor;
 
-impl<'a, C: ?Sized> graphql_core::Visitor<'a, C> for EmptyVisitor {
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        graphql_core::VisitKinds::enter(&[])
+impl<'a, C: ?Sized> crate::graphql_core::Visitor<'a, C> for EmptyVisitor {
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        crate::graphql_core::VisitKinds::enter(&[])
     }
 }
 
@@ -417,7 +417,7 @@ impl<'a, C: ?Sized> graphql_core::Visitor<'a, C> for EmptyVisitor {
 fn federation_rule<'a, R: SubgraphRule<'a>>(
     rules_to_skip: &[String],
     context: &mut SubgraphValidationContext<'a>,
-) -> Box<dyn graphql_core::Visitor<'a, SubgraphValidationContext<'a>> + 'a> {
+) -> Box<dyn crate::graphql_core::Visitor<'a, SubgraphValidationContext<'a>> + 'a> {
     if rules_to_skip.iter().any(|r| r == R::NAME) {
         return Box::new(EmptyVisitor);
     }
@@ -428,7 +428,7 @@ fn federation_rule<'a, R: SubgraphRule<'a>>(
 fn graphql_rule<'a, R: SimpleRule<'a>>(
     rules_to_skip: &[String],
     context: &mut SimpleValidationContext<'a>,
-) -> Box<dyn graphql_core::Visitor<'a, SimpleValidationContext<'a>> + 'a> {
+) -> Box<dyn crate::graphql_core::Visitor<'a, SimpleValidationContext<'a>> + 'a> {
     if rules_to_skip.iter().any(|r| r == R::NAME) {
         return Box::new(EmptyVisitor);
     }
@@ -536,7 +536,7 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
         };
     }
 
-    let mut link_directives: Vec<&graphql_core::ConstDirective> = Vec::new();
+    let mut link_directives: Vec<&crate::graphql_core::ConstDirective> = Vec::new();
 
     for schema_node in schema_nodes {
         let directives = match schema_node {
@@ -693,10 +693,10 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
     }
 }
 
-fn is_schema_definition_or_extension_node(node: &graphql_core::Definition) -> bool {
+fn is_schema_definition_or_extension_node(node: &crate::graphql_core::Definition) -> bool {
     matches!(
         node,
-        graphql_core::Definition::SchemaDefinition(_) | graphql_core::Definition::SchemaExtension(_)
+        crate::graphql_core::Definition::SchemaDefinition(_) | crate::graphql_core::Definition::SchemaExtension(_)
     )
 }
 
@@ -797,7 +797,7 @@ mod tests {
 
     #[test]
     fn clean_subgraph_spec_types() {
-        let mut doc = graphql_core::parse(
+        let mut doc = crate::graphql_core::parse(
             r#"
             schema { query: RootQuery }
             type RootQuery { _service: _Service! _entities(representations: [_Any!]!): [_Entity]! me: String }
@@ -812,11 +812,11 @@ mod tests {
         )
         .unwrap();
         clean_subgraph_type_defs_from_subgraph_spec(&mut doc);
-        let printed = graphql_core::print(&doc);
+        let printed = crate::graphql_core::print(&doc);
         assert_eq!(
             printed,
-            graphql_core::print(
-                &graphql_core::parse(
+            crate::graphql_core::print(
+                &crate::graphql_core::parse(
                     r#"
             schema { query: RootQuery }
             type RootQuery { me: String }
@@ -833,7 +833,7 @@ mod tests {
 
     #[test]
     fn link_spec_definitions_parse() {
-        let doc = graphql_core::parse(LINK_SPEC_DEFINITIONS_SDL).unwrap();
+        let doc = crate::graphql_core::parse(LINK_SPEC_DEFINITIONS_SDL).unwrap();
         let names: Vec<&str> = doc
             .definitions
             .iter()
@@ -845,7 +845,7 @@ mod tests {
 
     #[test]
     fn extract_links_without_schema_node() {
-        let doc = graphql_core::parse("type Query { a: Int }").unwrap();
+        let doc = crate::graphql_core::parse("type Query { a: Int }").unwrap();
         let result = extract_links(SubgraphCoreInput {
             name: "a",
             type_defs: &doc,

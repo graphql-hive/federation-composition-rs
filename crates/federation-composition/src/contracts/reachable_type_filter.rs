@@ -7,22 +7,22 @@
 //! `new Error(messages.join("\n\n"))` when the document is invalid; that validation is ported
 //! below (`assert_valid_sdl` and the rule structs), with graphql-js's messages and order.
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::collections::VecDeque;
 use std::sync::LazyLock;
 
-use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{
+use crate::graphql_core::{
     is_type_definition_node, is_type_extension_node, is_type_system_definition_node, is_type_system_extension_node,
     visit, visit_in_parallel, Ancestor, ConstDirective, Definition, Directive, Document, FieldDefinition,
     InputValueDefinition, Kind, NamedType, NodeRef, Type, VisitAction, VisitInfo, Visitor,
 };
+use crate::utils::collections::{IndexMap, IndexSet};
 
 use crate::utils::js::{JsError, JsResult};
 
 /// `specifiedScalarNames`.
 static SPECIFIED_SCALAR_NAMES: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
-    graphql_core::specified_scalar_types()
+    crate::graphql_core::specified_scalar_types()
         .iter()
         .map(|t| t.name.to_string().into())
         .collect()
@@ -80,7 +80,7 @@ pub fn get_reachable_types(document_node: &Document) -> JsResult<IndexSet<Atom>>
     // `schema.getDirectives()`: the document's directive definitions, then the specified
     // directives it does not redefine. Specified directives (by name) are skipped.
     for directive in &schema.directives {
-        if graphql_core::is_specified_directive(&directive.name.value) {
+        if crate::graphql_core::is_specified_directive(&directive.name.value) {
             continue;
         }
 
@@ -411,7 +411,7 @@ struct AstSchema<'a> {
     mutation_type: Option<&'a str>,
     subscription_type: Option<&'a str>,
     /// `getDirectives()`.
-    directives: Vec<&'a graphql_core::DirectiveDefinition>,
+    directives: Vec<&'a crate::graphql_core::DirectiveDefinition>,
     /// The type map (built from the document's type definitions, in document order).
     types: IndexMap<&'a str, UserType<'a>>,
 }
@@ -460,9 +460,9 @@ impl<'a> AstSchema<'a> {
 fn build_ast_schema<'a>(document_ast: &'a Document) -> JsResult<AstSchema<'a>> {
     assert_valid_sdl(document_ast)?;
 
-    let mut schema_def: Option<&graphql_core::SchemaDefinition> = None;
-    let mut schema_extensions: Vec<&graphql_core::SchemaExtension> = Vec::new();
-    let mut directive_defs: Vec<&graphql_core::DirectiveDefinition> = Vec::new();
+    let mut schema_def: Option<&crate::graphql_core::SchemaDefinition> = None;
+    let mut schema_extensions: Vec<&crate::graphql_core::SchemaExtension> = Vec::new();
+    let mut directive_defs: Vec<&crate::graphql_core::DirectiveDefinition> = Vec::new();
     let mut types: IndexMap<&str, UserType<'_>> = IndexMap::default();
     let mut extensions: Vec<&Definition> = Vec::new();
 
@@ -513,13 +513,13 @@ fn build_ast_schema<'a>(document_ast: &'a Document) -> JsResult<AstSchema<'a>> {
     let mut mutation_type: Option<&str> = None;
     let mut subscription_type: Option<&str> = None;
     {
-        let mut set_operation_types = |operation_types: &'a [graphql_core::OperationTypeDefinition]| {
+        let mut set_operation_types = |operation_types: &'a [crate::graphql_core::OperationTypeDefinition]| {
             for operation_type in operation_types {
                 let name = operation_type.ty.name.value.as_str();
                 match operation_type.operation {
-                    graphql_core::OperationType::Query => query_type = Some(name),
-                    graphql_core::OperationType::Mutation => mutation_type = Some(name),
-                    graphql_core::OperationType::Subscription => subscription_type = Some(name),
+                    crate::graphql_core::OperationType::Query => query_type = Some(name),
+                    crate::graphql_core::OperationType::Mutation => mutation_type = Some(name),
+                    crate::graphql_core::OperationType::Subscription => subscription_type = Some(name),
                 }
             }
         };
@@ -544,8 +544,8 @@ fn build_ast_schema<'a>(document_ast: &'a Document) -> JsResult<AstSchema<'a>> {
         }
     }
 
-    let mut directives: Vec<&graphql_core::DirectiveDefinition> = directive_defs.clone();
-    for std_directive in graphql_core::specified_directives() {
+    let mut directives: Vec<&crate::graphql_core::DirectiveDefinition> = directive_defs.clone();
+    for std_directive in crate::graphql_core::specified_directives() {
         if directive_defs
             .iter()
             .all(|directive| directive.name.value != std_directive.name.value)
@@ -847,10 +847,14 @@ impl<'a> Visitor<'a, SdlValidationContext> for UniqueDirectiveNamesRule {
 
 /// `standardTypeNames`: the specified scalars and the introspection types.
 static STANDARD_TYPE_NAMES: LazyLock<IndexSet<String>> = LazyLock::new(|| {
-    graphql_core::specified_scalar_types()
+    crate::graphql_core::specified_scalar_types()
         .iter()
         .map(|t| t.name.to_string())
-        .chain(graphql_core::INTROSPECTION_TYPE_NAMES.iter().map(|n| n.to_string()))
+        .chain(
+            crate::graphql_core::INTROSPECTION_TYPE_NAMES
+                .iter()
+                .map(|n| n.to_string()),
+        )
         .collect()
 });
 
@@ -920,7 +924,7 @@ struct KnownDirectivesRule {
 impl KnownDirectivesRule {
     fn new(document: &Document) -> Self {
         let mut locations_map: IndexMap<Atom, Vec<String>> = IndexMap::default();
-        for directive in graphql_core::specified_directives() {
+        for directive in crate::graphql_core::specified_directives() {
             locations_map.insert(
                 directive.name.value.clone(),
                 directive.locations.iter().map(|l| l.value.to_string()).collect(),
@@ -967,9 +971,9 @@ fn get_directive_location_for_ast_path(ancestors: &[Ancestor<'_>]) -> Option<&'s
     let applied_to = ancestors.last().and_then(|a| a.as_node())?;
     Some(match applied_to {
         NodeRef::OperationDefinition(n) => match n.operation {
-            graphql_core::OperationType::Query => "QUERY",
-            graphql_core::OperationType::Mutation => "MUTATION",
-            graphql_core::OperationType::Subscription => "SUBSCRIPTION",
+            crate::graphql_core::OperationType::Query => "QUERY",
+            crate::graphql_core::OperationType::Mutation => "MUTATION",
+            crate::graphql_core::OperationType::Subscription => "SUBSCRIPTION",
         },
         NodeRef::Field(_) => "FIELD",
         NodeRef::FragmentSpread(_) => "FRAGMENT_SPREAD",
@@ -1027,7 +1031,7 @@ struct UniqueDirectivesPerLocationRule {
 impl UniqueDirectivesPerLocationRule {
     fn new(document: &Document) -> Self {
         let mut unique_directive_map: IndexMap<Atom, bool> = IndexMap::default();
-        for directive in graphql_core::specified_directives() {
+        for directive in crate::graphql_core::specified_directives() {
             unique_directive_map.insert(directive.name.value.clone(), !directive.repeatable);
         }
         for def in &document.definitions {
@@ -1157,7 +1161,7 @@ struct KnownArgumentNamesOnDirectivesRule {
 impl KnownArgumentNamesOnDirectivesRule {
     fn new(document: &Document) -> Self {
         let mut directive_args: IndexMap<Atom, Vec<String>> = IndexMap::default();
-        for directive in graphql_core::specified_directives() {
+        for directive in crate::graphql_core::specified_directives() {
             directive_args.insert(
                 directive.name.value.clone(),
                 directive
@@ -1272,11 +1276,11 @@ impl ProvidedRequiredArgumentsOnDirectivesRule {
         let required_args = |args: &[InputValueDefinition]| -> IndexMap<Atom, String> {
             args.iter()
                 .filter(|arg| is_required_argument_node(arg))
-                .map(|arg| (arg.name.value.clone(), graphql_core::print(&arg.ty)))
+                .map(|arg| (arg.name.value.clone(), crate::graphql_core::print(&arg.ty)))
                 .collect()
         };
         let mut required_args_map: IndexMap<Atom, IndexMap<Atom, String>> = IndexMap::default();
-        for directive in graphql_core::specified_directives() {
+        for directive in crate::graphql_core::specified_directives() {
             required_args_map.insert(directive.name.value.clone(), required_args(&directive.arguments));
         }
         for def in &document.definitions {
@@ -1525,11 +1529,11 @@ mod tests {
     use super::*;
 
     fn reachable(sdl: &str) -> IndexSet<Atom> {
-        get_reachable_types(&graphql_core::parse(sdl).unwrap()).unwrap()
+        get_reachable_types(&crate::graphql_core::parse(sdl).unwrap()).unwrap()
     }
 
     fn sdl_error(sdl: &str) -> String {
-        match get_reachable_types(&graphql_core::parse(sdl).unwrap()) {
+        match get_reachable_types(&crate::graphql_core::parse(sdl).unwrap()) {
             Err(e) => e.to_js_string(),
             Ok(set) => panic!("expected an error, got {set:?}"),
         }
@@ -1667,7 +1671,7 @@ mod tests {
 
     #[test]
     fn add_directive_on_unused_types() {
-        let document = graphql_core::parse(
+        let document = crate::graphql_core::parse(
             "type Query { hello: String }
              type Mutation @inaccessible { hello: String }
              type Other { hello: String }
@@ -1682,7 +1686,7 @@ mod tests {
             directive_name: "inaccessible",
         });
         assert_eq!(
-            graphql_core::print(&result),
+            crate::graphql_core::print(&result),
             "type Query {\n  hello: String\n}\n\ntype Mutation @inaccessible {\n  hello: String\n}\n\ntype Other @inaccessible {\n  hello: String\n}\n\nschema {\n  query: Query\n}\n\ndirective @inaccessible on OBJECT"
         );
     }

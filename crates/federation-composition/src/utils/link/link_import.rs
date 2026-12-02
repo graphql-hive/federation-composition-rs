@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use graphql_core::ConstValue;
+use crate::graphql_core::ConstValue;
 
 use crate::utils::js::JsError;
 use crate::Error;

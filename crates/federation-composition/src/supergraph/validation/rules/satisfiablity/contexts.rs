@@ -3,7 +3,7 @@
 //! The TS stores context sets as `bigint` bitmasks; [`ContextMask`] is that bit set (it grows
 //! beyond 64/128 bits, one bit per distinct context).
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::cell::RefCell;
 use std::fmt;
 

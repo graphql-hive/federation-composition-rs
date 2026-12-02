@@ -1,9 +1,9 @@
 //! Port of `src/supergraph/composition/directive.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::Definition;
 use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::IndexMap;
-use graphql_core::Atom;
-use graphql_core::Definition;
 
 use super::ast::{create_directive_node, DirectiveAst, FieldArgumentAst};
 use super::common::{convert_to_const, get_or_insert_with, ComposeHelpers, Graph, MapByGraph, TypeBuilder};
@@ -313,7 +313,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            graphql_core::print(&node),
+            crate::graphql_core::print(&node),
             "directive @d(a: Int! = 1) on FIELD | OBJECT | QUERY"
         );
     }

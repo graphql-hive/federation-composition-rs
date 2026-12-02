@@ -1,5 +1,7 @@
 //! Port of `src/supergraph/validation/rules/interface-subtype-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::supergraph::composition::enum_type::EnumTypeState;
 use crate::supergraph::composition::interface_type::InterfaceTypeState;
 use crate::supergraph::composition::object_type::{ObjectTypeFieldState, ObjectTypeState};
@@ -11,8 +13,6 @@ use crate::supergraph::validation::validation_context::{SupergraphRule, Supergra
 use crate::utils::collections::{IndexMap, IndexSet};
 use crate::utils::js::JsResult;
 use crate::utils::state::{is_list, is_non_null, strip_list, strip_non_null};
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 /// `InterfaceSubtypeRule(context, supergraph)`. Fields: `implementations_map` (built in `new`).
 /// Visitor callbacks: `ObjectTypeField`.

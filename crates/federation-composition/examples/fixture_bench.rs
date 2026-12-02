@@ -68,11 +68,12 @@ fn load(source: &str) -> Vec<(String, Option<String>, String)> {
         .unwrap()
         .iter()
         .map(|s| {
-            let doc: graphql_core::Document = serde_json::from_value(s["typeDefs"].clone()).unwrap();
+            let doc: federation_composition::graphql_core::Document =
+                serde_json::from_value(s["typeDefs"].clone()).unwrap();
             (
                 s["name"].as_str().unwrap().to_string(),
                 s["url"].as_str().map(str::to_string),
-                graphql_core::print(&doc),
+                federation_composition::graphql_core::print(&doc),
             )
         })
         .collect()

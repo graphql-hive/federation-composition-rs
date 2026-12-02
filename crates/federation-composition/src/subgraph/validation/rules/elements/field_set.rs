@@ -1,7 +1,7 @@
 //! Port of `src/subgraph/validation/rules/elements/field-set.ts`.
 
+use crate::graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
-use graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 /// `FieldSetRules(context)`.
 /// Visitor callbacks: `ScalarTypeDefinition`, `ObjectTypeDefinition`, `InterfaceTypeDefinition`, `UnionTypeDefinition`, `EnumTypeDefinition`, `InputObjectTypeDefinition`.
@@ -37,8 +37,8 @@ impl FieldSetRules {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for FieldSetRules {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[
             Kind::ScalarTypeDefinition,
             Kind::ObjectTypeDefinition,

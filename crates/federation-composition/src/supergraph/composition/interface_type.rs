@@ -1,9 +1,9 @@
 //! Port of `src/supergraph/composition/interface-type.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::Definition;
 use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::Atom;
-use graphql_core::Definition;
 
 use super::ast::{
     create_interface_type_node, CostAst, FieldArgumentAst, FieldAst, InterfaceTypeAst, JoinAst, JoinFieldAst,

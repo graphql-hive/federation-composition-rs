@@ -1,5 +1,7 @@
 //! Port of `src/supergraph/validation/rules/default-value-uses-inaccessible-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::supergraph::composition::enum_type::EnumTypeState;
 use crate::supergraph::composition::input_object_type::{InputObjectTypeFieldState, InputObjectTypeState};
 use crate::supergraph::composition::object_type::{ObjectTypeFieldArgState, ObjectTypeFieldState, ObjectTypeState};
@@ -9,8 +11,6 @@ use crate::supergraph::validation::validation_context::{SupergraphRule, Supergra
 use crate::utils::collections::IndexMap;
 use crate::utils::js::JsResult;
 use crate::utils::state::strip_type_modifiers;
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 /// `DefaultValueUsesInaccessibleRule(context, supergraph)`.
 /// Visitor callbacks: `InputObjectTypeField`, `ObjectTypeFieldArg`.

@@ -1,10 +1,10 @@
 //! Port of `src/subgraph/validation/rules/unique-enum-value-names-rule.ts`.
 
+use crate::graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
+use crate::graphql_core::EnumValueDefinition;
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
-use graphql_core::EnumValueDefinition;
 
 /// `UniqueEnumValueNamesRule(context)`.
 /// Visitor callbacks: `EnumTypeDefinition`/`EnumTypeExtension: checkValueUniqueness`.
@@ -54,8 +54,8 @@ impl<'a> UniqueEnumValueNamesVisitor<'a> {
 
 impl<'a> Visitor<'a, SimpleValidationContext<'a>> for UniqueEnumValueNamesVisitor<'a> {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::EnumTypeDefinition, Kind::EnumTypeExtension])
     }
 

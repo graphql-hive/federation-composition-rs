@@ -1,9 +1,9 @@
 //! Port of `src/supergraph/composition/input-object-type.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::Definition;
 use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::IndexMap;
-use graphql_core::Atom;
-use graphql_core::Definition;
 
 use super::ast::{
     create_input_object_type_node, CostAst, InputFieldAst, InputObjectTypeAst, JoinAst, JoinFieldAst, JoinTypeAst,
@@ -377,7 +377,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            graphql_core::print(&node),
+            crate::graphql_core::print(&node),
             "input I @join__type(graph: A) @join__type(graph: B) @oneOf {\n  a: Int = 1\n  \
              b: String! @join__field(graph: A, type: \"String\") @join__field(graph: B, type: \"String!\") @deprecated\n}"
         );

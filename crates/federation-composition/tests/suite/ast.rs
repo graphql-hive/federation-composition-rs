@@ -10,7 +10,7 @@ use federation_composition::__internal::supergraph::composition::ast::{
     JoinAst, JoinEnumValueAst, JoinFieldAst, JoinGraphAst, JoinImplementsAst, JoinTypeAst, JoinUnionMemberAst, LinkAst,
     LinkImportAst, ObjectTypeAst, ScalarTypeAst, SchemaAst, UnionTypeAst,
 };
-use graphql_core::{ConstDirective, Definition};
+use federation_composition::graphql_core::{ConstDirective, Definition};
 
 fn create_directive(name: &str) -> ConstDirective {
     ConstDirective::new(name, vec![])

@@ -17,8 +17,8 @@ This repository does not contain the TypeScript. `pnpm conformance` checks upstr
 
 | Crate | Purpose |
 |---|---|
-| `crates/graphql-core` | Port of graphql-js 17.0.2's language layer: AST, lexer, parser, printer, visitor, `stripIgnoredCharacters`, `GraphQLError`, specified scalars/directives; and of `buildSchema`/`buildASTSchema` (with the SDL validation rules) and `validateSchema`/`assertValidSchema`, with the type system they build (`type/`, `utilities/`, `validation/`, `execution/values`, `jsutils/`, mirroring graphql-js's files). |
-| `crates/federation-composition` (`federation_composition`) | Port of `src/`. Depends on `crates/graphql-core` under the name `graphql_core`, because `crate::graphql` is the port of `src/graphql/`. |
+| `crates/federation-composition/src/graphql_core` (`federation_composition::graphql_core`) | Port of graphql-js 17.0.2's language layer: AST, lexer, parser, printer, visitor, `stripIgnoredCharacters`, `GraphQLError`, specified scalars/directives; and of `buildSchema`/`buildASTSchema` (with the SDL validation rules) and `validateSchema`/`assertValidSchema`, with the type system they build (`type/`, `utilities/`, `validation/`, `execution/values`, `jsutils/`, mirroring graphql-js's files). |
+| `crates/federation-composition` (`federation_composition`) | Port of `src/`. The graphql-js port is its `graphql_core` module, not `graphql`, because `crate::graphql` is the port of `src/graphql/`. |
 | `crates/federation-composition-wasm` | wasm-bindgen bindings used by the JS shim. |
 | `npm/` | The npm package `@lemonberrylabs/federation-composition-wasm`: a TypeScript shim (`npm/src`) exposing the same modules and exports as upstream's `src/`, backed by the WebAssembly build. Upstream's tests are pointed at it by the conformance check's Vitest config. |
 | `conformance/` | The upstream conformance check and watcher ([conformance/README.md](../conformance/README.md)). |
@@ -30,11 +30,11 @@ If a test cannot run against the WebAssembly build at all, stop and ask the owne
 divergence from upstream is the owner's decision and goes in `conformance/known-exceptions.json`
 with its reason, never in an edit to a test or a recorded output.
 
-graphql-core has one deliberate divergence from graphql-js 17.0.2. graphql-js prints an anonymous
+`graphql_core` has one deliberate divergence from graphql-js 17.0.2. graphql-js prints an anonymous
 query without variables or directives in shorthand, `{ … }`. After a type, interface, input or
 enum definition or extension without a body, or a schema extension without operation types,
 that `{` reads back as the previous definition's body, so the printed document means something
-else. graphql-core prints `query { … }` in that position only. Composition never prints
+else. `graphql_core` prints `query { … }` in that position only. Composition never prints
 operations, so its output is unaffected. Reported upstream as
 [graphql/graphql-js#4901](https://github.com/graphql/graphql-js/issues/4901); when a graphql-js
 release fixes it, port that fix instead.
@@ -79,7 +79,7 @@ No `unsafe`. No dependencies that need `getrandom` (wasm32).
 
 | TypeScript | Rust |
 |---|---|
-| `Map<K, V>` | `IndexMap<K, V>` from `crate::utils::collections` (in `crates/graphql-core`: `crate::collections`) |
+| `Map<K, V>` | `IndexMap<K, V>` from `crate::utils::collections` (in `graphql_core`: `crate::graphql_core::collections`) |
 | `Set<T>` | `IndexSet<T>` from the same module |
 | `new Map()` / `new Set()` | `IndexMap::default()` (`new()`, `with_capacity(n)` and `from([..])` exist only for indexmap's default hasher: use `default()`, `with_capacity_and_hasher(n, Default::default())`, `from_iter([..])`) |
 | `map.delete(k)` / `set.delete(v)` | `shift_remove` (never `swap_remove`: it reorders) |
@@ -143,13 +143,13 @@ become `std::sync::LazyLock` statics or functions. They are pure.
 
 ## graphql-js usage
 
-Use `crates/graphql-core` for everything the TS imports from `"graphql"`: AST types,
+Use `crate::graphql_core` for everything the TS imports from `"graphql"`: AST types,
 `parse`, `parseValue`, `print`, `visit`, `visitInParallel`, `stripIgnoredCharacters`,
 `GraphQLError`, `Kind`, predicates, specified scalars and directives. Note that
 `src/graphql/printer.ts` is the library's own printer (used for supergraph output);
 port it in `crates/federation-composition`, do not substitute graphql-js `print` for it.
 
-### `graphql_core` crate API in brief
+### `graphql_core` module API in brief
 
 - AST structs are named like graphql-js node kinds without the `Node` suffix
   (`FieldDefinition`, `StringValue`, `ObjectTypeExtension`). Union enums: `Definition`,
@@ -164,7 +164,7 @@ port it in `crates/federation-composition`, do not substitute graphql-js `print`
   `node.name()` on `NodeRef` returns the name of any node that has one.
 - `parse`, `parse_value`, `parse_const_value`, `parse_type` return `Result<_, GraphQLError>`
   with graphql-js's exact messages. `print(impl Into<NodeRef>)` is graphql-js `print`.
-  `strip_ignored_characters`, `concat_ast`, predicates (`is_type_definition_node`...).
+  `strip_ignored_characters`, predicates (`is_type_definition_node`...).
 - `GraphQLError { message, extensions: IndexMap<String, serde_json::Value> }` with
   `new`, `with_code`, `code()`.
 - Read-only visit: `visit(root, &mut v, &mut cx) -> bool`, where
@@ -173,7 +173,7 @@ port it in `crates/federation-composition`, do not substitute graphql-js `print`
   `path`, `ancestors`. `visit_in_parallel(Vec<Box<dyn Visitor<'a, C>>>)`. A TS visitor
   object becomes a `match node { NodeRef::FieldDefinition(f) => ..., _ => {} }`.
   Visitors may keep `&'a` references into the document (see `TypeNodeInfo` in
-  `crates/graphql-core/tests/visitor.rs`).
+  `crates/federation-composition/tests/graphql_core/visitor.rs`).
   `Visitor::kinds()` (default: all kinds) lists the node kinds `enter` and `leave` act on;
   `visit_in_parallel` calls a visitor only for those, the way graphql-js calls only the
   handlers a visitor object defines. **When you change the kinds a callback matches, update
@@ -251,7 +251,7 @@ item by item, from `#[doc(hidden)] pub mod __internal`, whose submodules mirror 
 (`__internal::compose::compose_services` takes the `InternalOptions`). `#![warn(missing_docs)]`
 covers both, so an item added to `__internal` needs a doc comment (or, for a module of plain
 parameter objects such as `supergraph/composition/ast.rs`, a module-level allow with its
-reason). `graphql-core` has the same shape: private modules, the graphql-js API at the root, and
+reason). `graphql_core` has the same shape: private modules, the graphql-js API at the root, and
 `__internal` for the differential tests. Making the modules private makes the dead-code lint
 see code nothing calls; a port of a TS function nothing in `src/` calls either keeps a
 `#[allow(dead_code)]` with a `// TS: ...` reason, a Rust-only helper nothing calls is removed.
@@ -360,7 +360,7 @@ allocator, or mimalloc with `--features mimalloc` (`pnpm bench:native:mimalloc`,
 ## Status
 
 Everything is ported: `src/` in `crates/federation-composition` (no `todo!()` left), the graphql-js
-language layer and `buildSchema`/`assertValidSchema` in `crates/graphql-core`, and the WebAssembly
+language layer and `buildSchema`/`assertValidSchema` in `src/graphql_core`, and the WebAssembly
 bindings in `crates/federation-composition-wasm` with the shim in `npm/src`. The TS test suite is ported to
 Rust (`crates/federation-composition/tests/suite`, see "Rust test suite" below), guild side only.
 The port matches the upstream release in `UPSTREAM` (v0.27.2).
@@ -371,7 +371,7 @@ The port matches the upstream release in `UPSTREAM` (v0.27.2).
 |---|---|---|
 | Build, no warnings | `cargo build --workspace` and `cargo build --release --target wasm32-unknown-unknown --workspace` | 0 warnings |
 | Format and lints | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| Rust unit and differential tests | `cargo test --workspace` | all pass; includes the robustness tests (`tests/robustness.rs` in both crates: the nesting limits, long chains of types, and inputs that once panicked) and `crates/graphql-core`'s differential tests against graphql-js. Their expected values are generated from the upstream checkout (graphql-js 17.0.2 and upstream's test documents), so run `pnpm conformance` first, then `node crates/graphql-core/tests/gen-corpus.mjs` (`crates/graphql-core/tests/corpus.json`) and `node crates/graphql-core/tests/gen-schema-corpus.mjs [corpus.jsonl]` (`crates/graphql-core/tests/schema-corpus.json`, from the conformance corpus by default); 1,992 schemas identical to graphql-js on 2026-11-19 |
+| Rust unit and differential tests | `cargo test --workspace` | all pass; includes the robustness tests (`tests/robustness.rs` and `tests/graphql_core/robustness.rs`: the nesting limits, long chains of types, and inputs that once panicked) and the `graphql_core` module's differential tests against graphql-js (`tests/graphql_core/`). Their expected values are generated from the upstream checkout (graphql-js 17.0.2 and upstream's test documents), so run `pnpm conformance` first, then `node crates/federation-composition/tests/graphql_core/gen-corpus.mjs` (`crates/federation-composition/tests/graphql_core/corpus.json`) and `node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs [corpus.jsonl]` (`crates/federation-composition/tests/graphql_core/schema-corpus.json`, from the conformance corpus by default); 1,992 schemas identical to graphql-js on 2026-11-19 |
 | The ported test suite | `cargo test -p federation-composition --test suite` (plus the `src/specifications/link.rs` unit tests) | 3,806 passed, 17 ignored on 2026-11-19 (per-file counts under "Rust test suite") |
 | Upstream's TS test suite against the WebAssembly build | `pnpm conformance` (its `wasm` step; `--only=wasm`) | 7,366 passed, 25 skipped, 8 todo, the same as upstream's suite on its own TypeScript (its `capture` step) |
 | Rust vs TS on every composition upstream's test suite runs | `pnpm conformance` (its `capture` and `native` steps: `tests/corpus.rs`) | every captured composition identical (3581/3581 on 2026-11-19). Without `DYLD_FALLBACK_LIBRARY_PATH` (see Toolchain), a release test build prints a `rust-objcopy` "Library not loaded: libLLVM.dylib" warning; it comes from the toolchain, not the code; `pnpm conformance` sets it |

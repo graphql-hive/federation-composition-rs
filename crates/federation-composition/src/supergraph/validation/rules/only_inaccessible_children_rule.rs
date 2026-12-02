@@ -1,5 +1,6 @@
 //! Port of `src/supergraph/validation/rules/only-inaccessible-children-rule.ts`.
 
+use crate::graphql_core::GraphQLError;
 use crate::supergraph::composition::enum_type::EnumTypeState;
 use crate::supergraph::composition::input_object_type::InputObjectTypeState;
 use crate::supergraph::composition::interface_type::InterfaceTypeState;
@@ -8,7 +9,6 @@ use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::JsResult;
-use graphql_core::GraphQLError;
 
 /// `OnlyInaccessibleChildrenRule(context, supergraph)`.
 /// Visitor callbacks: `EnumType`, `ObjectType`, `InterfaceType`, `InputObjectType`.

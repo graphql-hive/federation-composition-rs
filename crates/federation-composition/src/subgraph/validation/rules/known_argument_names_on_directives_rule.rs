@@ -1,7 +1,7 @@
 //! Port of `src/subgraph/validation/rules/known-argument-names-on-directives-rule.ts`.
 
+use crate::graphql_core::{Definition, GraphQLError, InputValueDefinition, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::IndexMap;
-use graphql_core::{Definition, GraphQLError, InputValueDefinition, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
 
@@ -38,8 +38,8 @@ impl<'a> SimpleRule<'a> for KnownArgumentNamesOnDirectivesRule {
 
 impl<'a> Visitor<'a, SimpleValidationContext<'a>> for KnownArgumentNamesOnDirectivesVisitor<'a> {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::Directive])
     }
 

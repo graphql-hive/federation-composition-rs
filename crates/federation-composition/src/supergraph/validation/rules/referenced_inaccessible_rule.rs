@@ -1,12 +1,12 @@
 //! Port of `src/supergraph/validation/rules/referenced-inaccessible-rule.ts`.
 
 use super::fields_of_the_same_type_rule::strip_all_modifiers;
+use crate::graphql_core::GraphQLError;
 use crate::supergraph::composition::object_type::{ObjectTypeFieldArgState, ObjectTypeFieldState, ObjectTypeState};
 use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::JsResult;
-use graphql_core::GraphQLError;
 
 /// `ReferencedInaccessibleRule(context, supergraph)`.
 /// Visitor callbacks: `ObjectTypeField`, `ObjectTypeFieldArg`.

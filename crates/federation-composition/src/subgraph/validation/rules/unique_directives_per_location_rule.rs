@@ -1,7 +1,7 @@
 //! Port of `src/subgraph/validation/rules/unique-directives-per-location-rule.ts`.
 
+use crate::graphql_core::{Definition, Directive, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{Definition, Directive, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
 
@@ -73,8 +73,8 @@ fn node_directives(node: NodeRef<'_>) -> Option<&[Directive]> {
 
 impl<'a> Visitor<'a, SimpleValidationContext<'a>> for UniqueDirectivesPerLocationVisitor<'a> {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[
             Kind::OperationDefinition,
             Kind::VariableDefinition,
@@ -122,7 +122,9 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for UniqueDirectivesPerLocatio
         let seen_directives: &mut IndexSet<&'a str> =
             if matches!(node, NodeRef::SchemaDefinition(_) | NodeRef::SchemaExtension(_)) {
                 &mut self.schema_directives
-            } else if graphql_core::is_type_definition_node(node) || graphql_core::is_type_extension_node(node) {
+            } else if crate::graphql_core::is_type_definition_node(node)
+                || crate::graphql_core::is_type_extension_node(node)
+            {
                 let type_name = node.name().map(|n| n.value.as_str()).unwrap_or_default();
                 self.type_directives_map.entry(type_name).or_default()
             } else {

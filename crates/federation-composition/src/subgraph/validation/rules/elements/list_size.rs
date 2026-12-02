@@ -1,11 +1,11 @@
 //! Port of `src/subgraph/validation/rules/elements/list-size.ts`.
 
+use crate::graphql_core::Type;
+use crate::graphql_core::{Argument, Directive, GraphQLError, NodeRef, Value, VisitAction, VisitInfo, Visitor};
 use crate::subgraph::helpers::{named_type_from_type_node, validate_directive_against_original};
 use crate::subgraph::state::{CostSpecDirective, ListSize};
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 use crate::utils::js::{parse_int, JsError, JsResult};
-use graphql_core::Type;
-use graphql_core::{Argument, Directive, GraphQLError, NodeRef, Value, VisitAction, VisitInfo, Visitor};
 
 use super::{find_annotated_node, finish, is_interface_kind, is_object_kind, node_name};
 
@@ -24,8 +24,8 @@ impl<'a> SubgraphRule<'a> for ListSizeRule {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for ListSizeRule {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::DirectiveDefinition, Kind::Directive])
     }
 

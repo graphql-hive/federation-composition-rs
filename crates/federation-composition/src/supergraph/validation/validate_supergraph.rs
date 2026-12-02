@@ -1,6 +1,6 @@
 //! Port of `src/supergraph/validation/validate-supergraph.ts`.
 
-use graphql_core::GraphQLError;
+use crate::graphql_core::GraphQLError;
 
 use super::rules::auth_on_context_rule::AuthOnContextRule;
 use super::rules::auth_on_requires_rule::AuthOnRequiresRule;

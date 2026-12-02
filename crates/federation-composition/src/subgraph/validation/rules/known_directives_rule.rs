@@ -1,10 +1,10 @@
 //! Port of `src/subgraph/validation/rules/known-directives-rule.ts`.
 
+use crate::graphql_core::{Definition, GraphQLError, Name, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::IndexMap;
-use graphql_core::{Definition, GraphQLError, Name, NodeRef, VisitAction, VisitInfo, Visitor};
 
+use crate::graphql_core::{Ancestor, DirectiveLocation, OperationType};
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
-use graphql_core::{Ancestor, DirectiveLocation, OperationType};
 
 /// `KnownDirectivesRule(context)`.
 /// Visitor callbacks: `Directive(node, _key, _parent, _path, ancestors)`.
@@ -33,7 +33,7 @@ impl<'a> SimpleRule<'a> for KnownDirectivesRule {
             }
         }
 
-        for specified_directive in graphql_core::specified_directives() {
+        for specified_directive in crate::graphql_core::specified_directives() {
             // If the directive is already defined by the schema, leave it be.
             if !locations_map.contains_key(specified_directive.name.value.as_str()) {
                 locations_map.insert(&specified_directive.name.value, &specified_directive.locations);
@@ -46,8 +46,8 @@ impl<'a> SimpleRule<'a> for KnownDirectivesRule {
 
 impl<'a> Visitor<'a, SimpleValidationContext<'a>> for KnownDirectivesVisitor<'a> {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::Directive])
     }
 
@@ -122,11 +122,13 @@ fn get_directive_location_for_ast_path(ancestors: &[Ancestor<'_>]) -> Option<Dir
                 .and_then(|i| ancestors[i].as_node())
                 .expect("Expected a node");
 
-            Some(if parent_node.kind() == graphql_core::Kind::InputObjectTypeDefinition {
-                DirectiveLocation::InputFieldDefinition
-            } else {
-                DirectiveLocation::ArgumentDefinition
-            })
+            Some(
+                if parent_node.kind() == crate::graphql_core::Kind::InputObjectTypeDefinition {
+                    DirectiveLocation::InputFieldDefinition
+                } else {
+                    DirectiveLocation::ArgumentDefinition
+                },
+            )
         }
         _ => None,
     }

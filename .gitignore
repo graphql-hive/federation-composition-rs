@@ -5,8 +5,8 @@ dist
 *.cpuprofile
 /target
 bench/results-*.json
-crates/graphql-core/tests/corpus.json
-crates/graphql-core/tests/schema-corpus.json
+crates/federation-composition/tests/graphql_core/corpus.json
+crates/federation-composition/tests/graphql_core/schema-corpus.json
 # The npm package's build output (pnpm wasm:build).
 npm/pkg
 npm/dist

@@ -51,8 +51,8 @@ pnpm install
 | `cargo fmt --all --check`                                                                                 | Formatting (`rustfmt.toml`, width 120). rustfmt can reindent raw strings inside macro bodies: check it never changes a string literal's value.                                         |
 | `cargo clippy --workspace --all-targets -- -D warnings`                                                   | Lints; must be clean.                                                                                                                                                                  |
 | `pnpm conformance`                                                                                        | The upstream conformance check ([conformance/README.md](conformance/README.md)). Also checks out upstream into `conformance/upstream/`, which the next commands need.                  |
-| `node crates/graphql-core/tests/gen-corpus.mjs`<br>`node crates/graphql-core/tests/gen-schema-corpus.mjs` | Generates graphql-core's differential corpora from graphql-js and from the compositions upstream's tests perform. Run after `pnpm conformance` (or `pnpm conformance --only=capture`). |
-| `cargo test --workspace`                                                                                  | All Rust tests: upstream's test suite ported to Rust (`crates/federation-composition/tests/suite`) and graphql-core's differential tests (which need the corpora).                     |
+| `node crates/federation-composition/tests/graphql_core/gen-corpus.mjs`<br>`node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs` | Generates the `graphql_core` module's differential corpora from graphql-js and from the compositions upstream's tests perform. Run after `pnpm conformance` (or `pnpm conformance --only=capture`). |
+| `cargo test --workspace`                                                                                  | All Rust tests: upstream's test suite ported to Rust (`crates/federation-composition/tests/suite`) and the `graphql_core` module's differential tests (which need the corpora).                     |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`                                              | API docs; must have no warnings.                                                                                                                                                       |
 | `cargo build --release --target wasm32-unknown-unknown --workspace`                                       | The wasm32 build.                                                                                                                                                                      |
 | `pnpm wasm:build`                                                                                         | Builds the npm package (`npm/pkg`, `npm/dist`).                                                                                                                                        |
@@ -73,7 +73,7 @@ the wasm32 bindings) with each toolchain's own `cargo` and `rustc`:
 
 - 1.84 and older fail: `hashbrown` 0.17 (through `indexmap`) is an edition 2024 crate, which
   needs Cargo 1.85.
-- 1.85 and 1.86 build the libraries, but not graphql-core's differential tests, which use the
+- 1.85 and 1.86 build the libraries, but not the `graphql_core` module's differential tests, which use the
   unsigned integers' `is_multiple_of` (stable in 1.87).
 - 1.87 builds everything.
 
@@ -84,7 +84,7 @@ fine when a change needs a newer Rust; say so in the pull request and update thi
 
 | Workflow                                                                                           | When                                                                | What                                                                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [CI](.github/workflows/ci.yml)                                                                     | pull requests, pushes to `main`                                     | rustfmt; clippy (native and wasm32); `cargo test --workspace`, with the graphql-core corpora generated once from upstream, on Linux, and also on Windows for pushes to `main`; the MSRV check; docs with `-D warnings`; the wasm32 build, the npm package build, its tests, and the packed tarball installed alone with Node 22 and 24 and graphql 16 and 17; cargo-deny; `cargo package --workspace`. |
+| [CI](.github/workflows/ci.yml)                                                                     | pull requests, pushes to `main`                                     | rustfmt; clippy (native and wasm32); `cargo test --workspace`, with the graphql-js corpora generated once from upstream, on Linux, and also on Windows for pushes to `main`; the MSRV check; docs with `-D warnings`; the wasm32 build, the npm package build, its tests, and the packed tarball installed alone with Node 22 and 24 and graphql 16 and 17; cargo-deny; `cargo package --workspace`. |
 | [Conformance](.github/workflows/conformance.yml)                                                   | pull requests, pushes to `main`, weekly, by hand (any upstream ref) | `pnpm conformance`. Results are uploaded as the `conformance` artifact.                                                                                                                                                                                                                                                                                                                                |
 | [Upstream watch](.github/workflows/upstream-watch.yml)                                             | weekly, by hand                                                     | `node conformance/watch.mjs --issue`: when upstream has a release newer than `UPSTREAM`, runs conformance against it and opens or updates the issue "Port upstream vX.Y.Z".                                                                                                                                                                                                                            |
 | [Fuzz](.github/workflows/fuzz.yml)                                                                 | daily, by hand                                                      | A two-minute run of every cargo-fuzz target in `fuzz/` from the seed corpus ([fuzz/README.md](fuzz/README.md)).                                                                                                                                                                                                                                                                                        |
@@ -117,7 +117,6 @@ made by [release-plz](https://release-plz.dev) ([release-plz.toml](release-plz.t
 
 | Package                                             | Where                                                    | Version source                                                     |
 | --------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------ |
-| `graphql-core`                                      | crates.io                                                | `crates/graphql-core/Cargo.toml`                                   |
 | `federation-composition`                            | crates.io                                                | `crates/federation-composition/Cargo.toml`                         |
 | `federation-composition-wasm` (crate)               | not published (`publish = false`); tagged by release-plz | `crates/federation-composition-wasm/Cargo.toml`                    |
 | `@lemonberrylabs/federation-composition-wasm` (npm) | npm, with provenance                                     | the crate's version: the publish job sets `npm/package.json` to it |
@@ -128,8 +127,8 @@ How a release goes:
    versions of the crates that changed (and of the crates that depend on them), updates each
    crate's `CHANGELOG.md`, and runs cargo-semver-checks against the last published version, so an
    API break needs a breaking version bump.
-2. Merging that pull request makes release-plz publish `graphql-core` and
-   `federation-composition` to crates.io, push a tag per released crate
+2. Merging that pull request makes release-plz publish `federation-composition` to
+   crates.io, push a tag per released crate
    (`<crate>-vX.Y.Z`) and create its GitHub release.
 3. The tag `federation-composition-wasm-vX.Y.Z` runs npm-publish.yml: it checks the tag against
    the crate's version, sets `npm/package.json` to that version, builds the package, runs its
@@ -148,8 +147,7 @@ These steps were done for the 0.1.0 releases on 2026-10-20 and are needed again 
 package. To turn releases on, the owner:
 
 1.  Publishes the first versions by hand, from a clean checkout of `main`:
-    - the crates, in dependency order: `cargo publish -p graphql-core`, then
-      `cargo publish -p federation-composition`;
+    - the crate: `cargo publish -p federation-composition`;
     - a placeholder `0.0.0` of the npm package, so that every real version is built and
       published by CI with provenance. From an empty directory, with a `package.json` that has the
       package's name, version `0.0.0`, its license and repository, and a README saying it is a

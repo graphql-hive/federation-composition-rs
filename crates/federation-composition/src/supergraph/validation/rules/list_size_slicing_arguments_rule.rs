@@ -7,6 +7,7 @@
 //! are of `slicingArguments.length` being non-zero, and a replacement list is never empty
 //! (an empty one is an error instead of a write).
 
+use crate::graphql_core::GraphQLError;
 use crate::subgraph::state::ListSize;
 use crate::supergraph::composition::interface_type::{InterfaceTypeFieldState, InterfaceTypeState};
 use crate::supergraph::composition::object_type::{ObjectTypeFieldState, ObjectTypeState};
@@ -16,7 +17,6 @@ use crate::supergraph::validation::validation_context::{
     SupergraphRule, SupergraphStateUpdate, SupergraphValidationContext,
 };
 use crate::utils::js::{JsError, JsResult};
-use graphql_core::GraphQLError;
 
 /// `ListSizeSlicingArgumentsRule(context, supergraph)`.
 /// Visitor callbacks: `ObjectTypeField`, `InterfaceTypeField`.

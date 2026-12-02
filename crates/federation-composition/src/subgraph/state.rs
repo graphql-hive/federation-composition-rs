@@ -12,14 +12,14 @@
 //! - AST directives stored in the state (`ast.directives`) are owned clones of the document's
 //!   nodes.
 
-use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
-use graphql_core::{
+use crate::graphql_core::{
     specified_scalar_types, Ancestor, Atom, Definition, Directive as DirectiveNode, DirectiveDefinition,
     DirectiveLocation, Document, EnumValueDefinition, FieldDefinition, InputValueDefinition, InterfaceTypeDefinition,
     InterfaceTypeExtension, NodeRef, ObjectTypeDefinition, ObjectTypeExtension, OperationType, ScalarTypeDefinition,
     SchemaDefinition, StringValue, Type, UnionTypeDefinition, UnionTypeExtension, Value, VisitAction, VisitInfo,
     Visitor,
 };
+use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
 
 use crate::graphql::printer::print;
 use crate::graphql::type_node_info::TypeNodeInfo;
@@ -1067,8 +1067,8 @@ pub struct SubgraphStateVisitor {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for SubgraphStateVisitor {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[
             Kind::FieldDefinition,
             Kind::InputValueDefinition,
@@ -3404,9 +3404,9 @@ fn get_or_create_interface_field_argument<'s>(
     }))
 }
 
-fn is_schema_definition(node: &graphql_core::Definition) -> Option<&SchemaDefinition> {
+fn is_schema_definition(node: &crate::graphql_core::Definition) -> Option<&SchemaDefinition> {
     match node {
-        graphql_core::Definition::SchemaDefinition(s) => Some(s),
+        crate::graphql_core::Definition::SchemaDefinition(s) => Some(s),
         _ => None,
     }
 }
@@ -3422,10 +3422,10 @@ fn resolve_type_name(node: &Type) -> &str {
 }
 
 /// `isEnumType(node)`: an enum type definition or extension.
-fn is_enum_type(node: &graphql_core::Definition) -> bool {
+fn is_enum_type(node: &crate::graphql_core::Definition) -> bool {
     matches!(
         node,
-        graphql_core::Definition::EnumTypeDefinition(_) | graphql_core::Definition::EnumTypeExtension(_)
+        crate::graphql_core::Definition::EnumTypeDefinition(_) | crate::graphql_core::Definition::EnumTypeExtension(_)
     )
 }
 
@@ -3445,7 +3445,7 @@ fn has_interface_object_directive(directives: &[DirectiveNode]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use graphql_core::parse;
+    use crate::graphql_core::parse;
 
     fn graph() -> GraphInput {
         GraphInput {

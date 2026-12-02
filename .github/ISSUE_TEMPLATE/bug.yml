@@ -12,7 +12,6 @@ body:
       label: Package
       options:
         - federation-composition (crate)
-        - graphql-core (crate)
         - "@lemonberrylabs/federation-composition-wasm (npm)"
     validations:
       required: true

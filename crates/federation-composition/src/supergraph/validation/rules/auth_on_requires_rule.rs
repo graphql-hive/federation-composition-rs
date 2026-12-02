@@ -1,5 +1,7 @@
 //! Port of `src/supergraph/validation/rules/auth-on-requires-rule.ts`.
 
+use crate::graphql_core::{is_specified_scalar_type, GraphQLError, Selection};
+use crate::graphql_core::{Field, InlineFragment, SelectionSet};
 use crate::subgraph::helpers::parse_fields;
 use crate::supergraph::composition::enum_type::EnumTypeState;
 use crate::supergraph::composition::interface_type::InterfaceTypeState;
@@ -12,8 +14,6 @@ use crate::supergraph::validation::validation_context::{SupergraphRule, Supergra
 use crate::utils::auth::merge_scope_policies;
 use crate::utils::graphql::extract_named_type_name;
 use crate::utils::js::{JsError, JsResult};
-use graphql_core::{is_specified_scalar_type, GraphQLError, Selection};
-use graphql_core::{Field, InlineFragment, SelectionSet};
 
 /// `AuthOnRequiresRule(context, supergraph)`. Validates that fields annotated with `@requires`
 /// have appropriate auth directives (`@authenticated`, `@requiresScopes`, `@policy`) to ensure

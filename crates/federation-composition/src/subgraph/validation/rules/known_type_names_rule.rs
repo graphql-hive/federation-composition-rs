@@ -1,10 +1,10 @@
 //! Port of `src/subgraph/validation/rules/known-type-names-rule.ts`.
 
+use crate::graphql_core::Ancestor;
+use crate::graphql_core::Atom;
+use crate::graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 use crate::utils::collections::IndexSet;
-use graphql_core::Ancestor;
-use graphql_core::Atom;
-use graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use std::sync::LazyLock;
 
 /// `KnownTypeNamesRule(context)`.
@@ -32,8 +32,8 @@ impl<'a> SubgraphRule<'a> for KnownTypeNamesRule<'a> {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for KnownTypeNamesRule<'a> {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::NamedType])
     }
 
@@ -66,12 +66,12 @@ impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for KnownTypeNamesRule<'a> {
 }
 
 fn is_type_definition_or_extension_node(node: NodeRef<'_>) -> bool {
-    graphql_core::is_type_definition_node(node) || graphql_core::is_type_extension_node(node)
+    crate::graphql_core::is_type_definition_node(node) || crate::graphql_core::is_type_extension_node(node)
 }
 
 /// `standardTypeNames`: the specified scalar names.
 static STANDARD_TYPE_NAMES: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
-    graphql_core::specified_scalar_types()
+    crate::graphql_core::specified_scalar_types()
         .iter()
         .map(|t| t.name.to_string().into())
         .collect()
@@ -81,7 +81,8 @@ static STANDARD_TYPE_NAMES: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
 fn is_sdl_node(value: Ancestor<'_>) -> bool {
     match value {
         Ancestor::Node(n) => {
-            graphql_core::is_type_system_definition_node(n) || graphql_core::is_type_system_extension_node(n)
+            crate::graphql_core::is_type_system_definition_node(n)
+                || crate::graphql_core::is_type_system_extension_node(n)
         }
         Ancestor::List(_) => false,
     }

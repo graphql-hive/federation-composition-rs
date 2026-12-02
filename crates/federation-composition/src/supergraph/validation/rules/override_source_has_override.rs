@@ -1,8 +1,8 @@
 //! Port of `src/supergraph/validation/rules/override-source-has-override.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::utils::collections::IndexSet;
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 use crate::supergraph::composition::object_type::{FieldStateInGraph, ObjectTypeFieldState, ObjectTypeState};
 use crate::supergraph::composition::visitor::SupergraphVisitor;

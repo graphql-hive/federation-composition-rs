@@ -5,14 +5,14 @@
 //! replacement node or `false`; the port maps or iterates `document.definitions` in order,
 //! which visits the same nodes in the same order.
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::rc::Rc;
 
-use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{
+use crate::graphql_core::{
     ConstDirective, Definition, Directive as DirectiveNode, Document, EnumValueDefinition, FieldDefinition,
     InputValueDefinition, Name, OperationType, Value,
 };
+use crate::utils::collections::{IndexMap, IndexSet};
 
 use crate::types::ParsedService;
 use crate::utils::js::{JsError, JsResult};
@@ -897,7 +897,7 @@ mod tests {
     use super::*;
 
     fn directives(sdl: &str) -> Vec<ConstDirective> {
-        match graphql_core::parse(&format!("type T {sdl} {{ a: Int }}"))
+        match crate::graphql_core::parse(&format!("type T {sdl} {{ a: Int }}"))
             .unwrap()
             .definitions
             .remove(0)
@@ -908,7 +908,7 @@ mod tests {
     }
 
     fn names(directives: &[ConstDirective]) -> Vec<String> {
-        directives.iter().map(graphql_core::print).collect()
+        directives.iter().map(crate::graphql_core::print).collect()
     }
 
     #[test]
@@ -950,15 +950,16 @@ mod tests {
 
     #[test]
     fn root_query_type_name() {
-        let doc = graphql_core::parse("type Query { a: Int }").unwrap();
+        let doc = crate::graphql_core::parse("type Query { a: Int }").unwrap();
         assert_eq!(get_root_query_type_name_from_document_node(&doc), Some("Query".into()));
-        let doc = graphql_core::parse("schema { query: Root } extend schema { query: Other mutation: M }").unwrap();
+        let doc =
+            crate::graphql_core::parse("schema { query: Root } extend schema { query: Other mutation: M }").unwrap();
         assert_eq!(get_root_query_type_name_from_document_node(&doc), Some("Other".into()));
     }
 
     #[test]
     fn make_types_inaccessible_once_per_name() {
-        let doc = graphql_core::parse(
+        let doc = crate::graphql_core::parse(
             "type A @tag(name: \"x\") { a: Int } extend type A { b: Int } enum E { V } type B { c: Int } union U = B",
         )
         .unwrap();
@@ -966,7 +967,7 @@ mod tests {
         let result =
             make_types_from_set_inaccessible(&doc, &types, &create_transform_tag_directives("tag", "inaccessible"));
         assert_eq!(
-            graphql_core::print(&result),
+            crate::graphql_core::print(&result),
             "type A @inaccessible {\n  a: Int\n}\n\nextend type A {\n  b: Int\n}\n\nenum E @inaccessible {\n  V\n}\n\ntype B {\n  c: Int\n}\n\nunion U = B"
         );
     }

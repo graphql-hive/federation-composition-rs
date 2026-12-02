@@ -1,10 +1,10 @@
 //! Port of `src/supergraph/validation/rules/types-of-the-same-kind-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::subgraph::state::TypeKind;
 use crate::supergraph::validation::validation_context::SupergraphValidationContext;
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 /// `TypesOfTheSameKindRule(context)`: a pre-supergraph rule (runs before the subgraphs are merged).
 pub fn types_of_the_same_kind_rule(context: &mut SupergraphValidationContext) {

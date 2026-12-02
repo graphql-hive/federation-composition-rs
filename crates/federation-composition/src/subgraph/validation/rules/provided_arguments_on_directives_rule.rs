@@ -1,12 +1,12 @@
 //! Port of `src/subgraph/validation/rules/provided-arguments-on-directives-rule.ts`.
 
-use graphql_core::{GraphQLError, Kind, NodeRef, VisitAction, VisitInfo, Visitor};
+use crate::graphql_core::{GraphQLError, Kind, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::graphql::printer::print;
+use crate::graphql_core::{Type, Value};
 use crate::subgraph::helpers::named_type_from_type_node;
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
 use crate::utils::js::{JsError, JsResult};
-use graphql_core::{Type, Value};
 
 /// `ProvidedArgumentsOnDirectivesRule(context)`.
 /// Visitor callbacks: `Directive: { leave(directiveNode, _k, _p, _pp, ancestors) }`.
@@ -24,8 +24,8 @@ impl<'a> SimpleRule<'a> for ProvidedArgumentsOnDirectivesRule {
 
 impl<'a> Visitor<'a, SimpleValidationContext<'a>> for ProvidedArgumentsOnDirectivesRule {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter_leave(&[], &[Kind::Directive])
     }
 
@@ -141,7 +141,7 @@ fn print_type_node(type_node: &Type, context: &SimpleValidationContext<'_>) -> J
     let inner = match type_node {
         Type::Named(named) => {
             let Some(def) = context.get_known_type_definition(&named.name.value) else {
-                return Ok(graphql_core::specified_scalar_types()
+                return Ok(crate::graphql_core::specified_scalar_types()
                     .iter()
                     .find(|s| s.name == named.name.value)
                     .map(|s| s.name.to_string()));

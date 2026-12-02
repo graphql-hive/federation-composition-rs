@@ -1,10 +1,10 @@
 //! Port of `src/specifications/link.ts`.
 
-use crate::utils::collections::IndexMap;
-use graphql_core::Atom;
-use graphql_core::{
+use crate::graphql_core::Atom;
+use crate::graphql_core::{
     Argument, ConstArgument, ConstDirective, Directive, ListValue, Name, ObjectField, ObjectValue, StringValue, Value,
 };
+use crate::utils::collections::IndexMap;
 
 use crate::graphql::printer::print;
 use crate::utils::js::{parse_float, JsError, JsResult};
@@ -460,11 +460,11 @@ pub fn parse_link_directive(directive: &ConstDirective) -> JsResult<Option<Link>
 }
 
 fn is_url_argument(arg: &ConstArgument) -> bool {
-    arg.name.value == "url" && matches!(arg.value, graphql_core::Value::String(_))
+    arg.name.value == "url" && matches!(arg.value, crate::graphql_core::Value::String(_))
 }
 
 fn is_import_argument(arg: &ConstArgument) -> bool {
-    arg.name.value == "import" && matches!(arg.value, graphql_core::Value::List(_))
+    arg.name.value == "import" && matches!(arg.value, crate::graphql_core::Value::List(_))
 }
 
 /// `sdl`: the definitions of the link spec (`@link`, `link__Import`, `link__Purpose`).
@@ -1681,11 +1681,11 @@ mod tests {
 
     #[test]
     fn print_and_merge_links() {
-        let directive = graphql_core::parse(
+        let directive = crate::graphql_core::parse(
             r#"extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", {name: "@tag", as: "@mytag"}, "FieldSet"])"#,
         )
         .unwrap();
-        let graphql_core::Definition::SchemaExtension(ext) = &directive.definitions[0] else {
+        let crate::graphql_core::Definition::SchemaExtension(ext) = &directive.definitions[0] else {
             panic!()
         };
         let link = parse_link_directive(&ext.directives[0]).unwrap().unwrap();

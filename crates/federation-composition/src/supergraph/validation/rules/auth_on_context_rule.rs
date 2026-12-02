@@ -1,6 +1,7 @@
 //! Port of `src/supergraph/validation/rules/auth-on-context-rule.ts`.
 
 use super::auth_on_requires_rule::{ensure_access_to_selection_set, ProvisionedAccess, RequiresCurrentType};
+use crate::graphql_core::GraphQLError;
 use crate::subgraph::helpers::parse_fields;
 use crate::subgraph::state::{FromContext, SubgraphState, SubgraphType};
 use crate::supergraph::composition::object_type::{ObjectTypeFieldState, ObjectTypeState};
@@ -8,7 +9,6 @@ use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::JsResult;
-use graphql_core::GraphQLError;
 
 /// `AuthOnContextRule(context, supergraph)`.
 /// Visitor callbacks: `ObjectTypeField`.

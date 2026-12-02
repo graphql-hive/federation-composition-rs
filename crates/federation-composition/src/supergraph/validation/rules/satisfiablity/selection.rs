@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::rc::Rc;
 
-use graphql_core::{Field as FieldNode, InlineFragment, Selection as SelectionAstNode, SelectionSet};
+use crate::graphql_core::{Field as FieldNode, InlineFragment, Selection as SelectionAstNode, SelectionSet};
 
 use super::node::{FieldName, FieldNames};
 use crate::subgraph::helpers::parse_fields;

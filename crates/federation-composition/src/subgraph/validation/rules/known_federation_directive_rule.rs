@@ -1,8 +1,8 @@
 //! Port of `src/subgraph/validation/rules/known-federation-directive-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::{Definition, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::IndexSet;
-use graphql_core::Atom;
-use graphql_core::{Definition, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 
@@ -47,8 +47,8 @@ impl<'a> SubgraphRule<'a> for KnownFederationDirectivesRule {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for KnownFederationDirectivesRule {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::Directive])
     }
 

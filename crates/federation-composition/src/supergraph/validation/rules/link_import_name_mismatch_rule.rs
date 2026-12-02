@@ -1,8 +1,8 @@
 //! Port of `src/supergraph/validation/rules/link-import-name-mismatch-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::utils::collections::IndexMap;
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 use crate::supergraph::validation::validation_context::SupergraphValidationContext;
 use crate::utils::format::and_list;

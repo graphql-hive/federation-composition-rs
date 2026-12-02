@@ -1,11 +1,11 @@
 //! Port of `src/subgraph/validation/rules/provided-required-arguments-on-directives-rule.ts`.
 
+use crate::graphql_core::{Definition, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{Definition, GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::graphql::printer::print;
+use crate::graphql_core::InputValueDefinition;
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
-use graphql_core::InputValueDefinition;
 
 /// `ProvidedRequiredArgumentsOnDirectivesRule(context)`.
 /// Visitor callbacks: `Directive: { leave(directiveNode) }`.
@@ -43,8 +43,8 @@ impl<'a> SimpleRule<'a> for ProvidedRequiredArgumentsOnDirectivesRule<'a> {
 
 impl<'a> Visitor<'a, SimpleValidationContext<'a>> for ProvidedRequiredArgumentsOnDirectivesRule<'a> {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter_leave(&[], &[Kind::Directive])
     }
 
@@ -71,7 +71,7 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for ProvidedRequiredArgumentsO
                     let arg_type = print(&arg_def.ty);
                     // NOTE(port): `versionInfo.major < 17` picks the graphql-js 16 message; the
                     // `graphql_core` crate is graphql-js 17.
-                    let message = if graphql_core::VERSION_INFO.major < 17 {
+                    let message = if crate::graphql_core::VERSION_INFO.major < 17 {
                         format!(
                             "Directive \"@{directive_name}\" argument \"{arg_name}\" of type \"{arg_type}\" is required, but it was not provided."
                         )
@@ -90,5 +90,5 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for ProvidedRequiredArgumentsO
 }
 
 fn is_required_argument_node(arg: &InputValueDefinition) -> bool {
-    matches!(arg.ty, graphql_core::Type::NonNull(_)) && arg.default_value.is_none()
+    matches!(arg.ty, crate::graphql_core::Type::NonNull(_)) && arg.default_value.is_none()
 }
