@@ -165,7 +165,7 @@ impl<'de> Deserialize<'de> for Atom {
 
 thread_local! {
     /// The atoms of the active [`InternScope`].
-    static SCOPE: RefCell<Option<HashSet<Atom>>> = const { RefCell::new(None) };
+    static SCOPE: RefCell<Option<HashSet<Atom, crate::graphql_core::collections::AHashBuilder>>> = const { RefCell::new(None) };
 }
 
 /// While alive, atoms made on this thread from equal strings are one atom. Entering a scope
@@ -181,7 +181,7 @@ impl InternScope {
     pub fn enter() -> Self {
         let outermost = SCOPE.with(|scope| {
             let mut scope = scope.borrow_mut();
-            scope.is_none() && scope.replace(HashSet::new()).is_none()
+            scope.is_none() && scope.replace(HashSet::default()).is_none()
         });
         InternScope { outermost }
     }
