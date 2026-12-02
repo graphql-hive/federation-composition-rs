@@ -6,7 +6,7 @@
 // to one; the modules are private, and `src/index.ts`'s export list is re-exported below with
 // Rust naming. What the tests and the WebAssembly bindings need beyond that is in `__internal`.
 //
-// The `graphql-js` port is the `graphql_core` crate; `crate::graphql` is `src/graphql/`.
+// The `graphql-js` port is the public `graphql_core` module; `crate::graphql` is `src/graphql/`.
 
 mod compose;
 mod contracts;
@@ -19,8 +19,8 @@ mod types;
 mod utils;
 mod validate;
 
-pub use graphql_core;
-pub use graphql_core::GraphQLError;
+pub mod graphql_core;
+pub use crate::graphql_core::GraphQLError;
 
 // The repository README's Rust examples, run as doctests so they keep compiling against this API.
 // Only under `cfg(doctest)`: the packaged crate does not contain the repository README.
@@ -61,7 +61,7 @@ pub use compose::{
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn compose_services(services: &[ServiceDefinition]) -> Result<CompositionResult, Error> {
-    let _scope = graphql_core::InternScope::enter();
+    let _scope = crate::graphql_core::InternScope::enter();
     Ok(compose::compose_sources(types::sources(services), None)?)
 }
 
@@ -88,7 +88,7 @@ pub use validate::{ValidationResult, ValidationSuccess};
 ///
 /// `Err` where upstream throws, as for [`compose_services`].
 pub fn validate(subgraphs: &[ServiceDefinition]) -> Result<ValidationResult, Error> {
-    let _scope = graphql_core::InternScope::enter();
+    let _scope = crate::graphql_core::InternScope::enter();
     Ok(validate::validate_sources(types::sources(subgraphs), None)?)
 }
 
@@ -98,7 +98,7 @@ pub fn validate(subgraphs: &[ServiceDefinition]) -> Result<ValidationResult, Err
 ///
 /// `Err` where upstream throws.
 pub fn validate_subgraph(subgraph: &ServiceDefinition) -> Result<Vec<GraphQLError>, Error> {
-    let _scope = graphql_core::InternScope::enter();
+    let _scope = crate::graphql_core::InternScope::enter();
     Ok(validate::validate_subgraph_source(subgraph.into())?)
 }
 
@@ -131,7 +131,7 @@ pub use utils::link::{
 /// assert_eq!(links.resolve_import_name(metadata, "@other"), "metadata__other");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn extract_link_implementations(type_defs: &graphql_core::Document) -> Result<LinkImplementations, Error> {
+pub fn extract_link_implementations(type_defs: &crate::graphql_core::Document) -> Result<LinkImplementations, Error> {
     check_nesting_depth(type_defs)?;
     utils::link::extract_link_implementations(type_defs)
 }
@@ -141,8 +141,8 @@ pub fn extract_link_implementations(type_defs: &graphql_core::Document) -> Resul
 ///
 /// `Err` where upstream throws (an invalid `@link` in the supergraph).
 pub fn transform_supergraph_to_public_schema(
-    supergraph: &graphql_core::Document,
-) -> Result<graphql_core::Document, Error> {
+    supergraph: &crate::graphql_core::Document,
+) -> Result<crate::graphql_core::Document, Error> {
     check_nesting_depth(supergraph)?;
     Ok(graphql::transform_supergraph_to_public_schema::transform_supergraph_to_public_schema(supergraph)?)
 }
@@ -154,7 +154,7 @@ pub use graphql::contains_supergraph_spec::contains_supergraph_spec;
 ///
 /// `Err` where upstream throws: a syntax error in the `fields` of a `@requires` or
 /// `@provides`.
-pub fn sort_sdl(doc: &graphql_core::Document) -> Result<graphql_core::Document, Error> {
+pub fn sort_sdl(doc: &crate::graphql_core::Document) -> Result<crate::graphql_core::Document, Error> {
     check_nesting_depth(doc)?;
     Ok(graphql::sort_sdl::sort_sdl(doc)?)
 }
@@ -172,7 +172,7 @@ pub fn compose_schema_contract(
     tag_filter: &SchemaContractFilter,
     remove_unreachable_types: bool,
 ) -> Result<CompositionResult, Error> {
-    let _scope = graphql_core::InternScope::enter();
+    let _scope = crate::graphql_core::InternScope::enter();
     Ok(contracts::schema_contract::compose_schema_contract(
         types::parse_services(services)?,
         tag_filter,
@@ -212,7 +212,7 @@ pub fn apply_tag_filter_on_subgraphs(
         contracts::tag_extraction::apply_tag_filter_on_subgraphs(&parsed, filter)?
             .into_iter()
             .map(|s| ServiceDefinition {
-                sdl: graphql_core::print(&s.type_defs),
+                sdl: crate::graphql_core::print(&s.type_defs),
                 name: s.name,
                 url: s.url,
             })
@@ -221,11 +221,11 @@ pub fn apply_tag_filter_on_subgraphs(
 }
 
 /// Not in upstream: the functions above that take documents reject one that nests deeper than
-/// the parser allows ([`graphql_core::MAX_NESTING_DEPTH`]), which only a document built in code or
+/// the parser allows ([`crate::graphql_core::MAX_NESTING_DEPTH`]), which only a document built in code or
 /// deserialized can, before they recurse into it (see SECURITY.md, "Input limits"). The `Err` is
 /// a [`GraphQLError`] with the message `AST nesting depth exceeds 128.`
-pub(crate) fn check_nesting_depth(document: &graphql_core::Document) -> Result<(), Error> {
-    graphql_core::check_nesting_depth(document, graphql_core::MAX_NESTING_DEPTH)
+pub(crate) fn check_nesting_depth(document: &crate::graphql_core::Document) -> Result<(), Error> {
+    crate::graphql_core::check_nesting_depth(document, crate::graphql_core::MAX_NESTING_DEPTH)
         .map_err(|error| Error::from(utils::js::JsError::GraphQL(error)))
 }
 

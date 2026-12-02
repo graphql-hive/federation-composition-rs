@@ -155,7 +155,7 @@ impl ThrownError {
         }
     }
 
-    pub(crate) fn graphql(error: graphql_core::GraphQLError) -> Self {
+    pub(crate) fn graphql(error: federation_composition::graphql_core::GraphQLError) -> Self {
         ThrownError::GraphQL {
             message: error.message,
             extensions: error.extensions.into_iter().collect(),
@@ -191,11 +191,11 @@ impl From<ThrownError> for JsValue {
 pub(crate) type JsResult<T> = Result<T, JsValue>;
 
 /// The deepest nesting of arrays and objects a JSON argument may have: enough for a document at
-/// the parser's nesting limit (`graphql_core::MAX_NESTING_DEPTH`), whose deepest levels (object
+/// the parser's nesting limit (`federation_composition::graphql_core::MAX_NESTING_DEPTH`), whose deepest levels (object
 /// values and selection sets) take three JSON levels each, inside the arguments' own structure.
 /// serde_json's default limit, 128 JSON levels, would reject documents graphql-js and the Rust
 /// parser accept (a list value 60 levels deep).
-pub(crate) const MAX_JSON_DEPTH: usize = 3 * graphql_core::MAX_NESTING_DEPTH + 64;
+pub(crate) const MAX_JSON_DEPTH: usize = 3 * federation_composition::graphql_core::MAX_NESTING_DEPTH + 64;
 
 /// Parses a JSON argument sent by the shim, either a string (`json.as_bytes()`) or the UTF-8
 /// bytes of one (`encodeJSON` in the shim, for documents).
@@ -262,11 +262,14 @@ fn json_depth_exceeds(json: &[u8], max_depth: usize) -> bool {
 }
 
 /// Rejects a document nested deeper than the parser allows, as the library's public functions
-/// do (`graphql_core::check_nesting_depth`), before the binding recurses into it. Within
+/// do (`federation_composition::graphql_core::check_nesting_depth`), before the binding recurses into it. Within
 /// [`MAX_JSON_DEPTH`] a document can be up to that many levels deep.
-pub(crate) fn check_nesting_depth(document: &graphql_core::Document) -> JsResult<()> {
-    graphql_core::check_nesting_depth(document, graphql_core::MAX_NESTING_DEPTH)
-        .map_err(|error| ThrownError::graphql(error).into())
+pub(crate) fn check_nesting_depth(document: &federation_composition::graphql_core::Document) -> JsResult<()> {
+    federation_composition::graphql_core::check_nesting_depth(
+        document,
+        federation_composition::graphql_core::MAX_NESTING_DEPTH,
+    )
+    .map_err(|error| ThrownError::graphql(error).into())
 }
 
 /// Serializes a result for the shim.
@@ -281,6 +284,6 @@ pub(crate) fn to_json_bytes<T: Serialize + ?Sized>(value: &T) -> Vec<u8> {
 }
 
 /// A GraphQL error as the shim rebuilds it: `{ message, extensions? }`.
-pub(crate) fn graphql_error_json(error: &graphql_core::GraphQLError) -> serde_json::Value {
+pub(crate) fn graphql_error_json(error: &federation_composition::graphql_core::GraphQLError) -> serde_json::Value {
     serde_json::to_value(error).unwrap()
 }

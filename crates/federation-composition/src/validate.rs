@@ -1,10 +1,10 @@
 //! Port of `src/validate.ts`.
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::rc::Rc;
 
+use crate::graphql_core::{Definition, Document, GraphQLError};
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{Definition, Document, GraphQLError};
 
 use crate::graphql::helpers::move_schema_and_directive_definitions_to_top;
 use crate::specifications::federation::{detect_federation_version, DetectedFederation, FederationVersion};
@@ -221,7 +221,7 @@ struct FirstPass<'a> {
 /// `buildGraphList` stores it: SDL parsed again, or the document given.
 fn document(type_defs: TypeDefs<'_>) -> JsResult<Document> {
     Ok(move_schema_and_directive_definitions_to_top(match type_defs {
-        TypeDefs::Sdl(sdl) => graphql_core::parse(sdl).map_err(JsError::GraphQL)?,
+        TypeDefs::Sdl(sdl) => crate::graphql_core::parse(sdl).map_err(JsError::GraphQL)?,
         TypeDefs::Document(document) => document,
     }))
 }

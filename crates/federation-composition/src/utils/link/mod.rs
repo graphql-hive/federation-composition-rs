@@ -6,8 +6,8 @@ pub mod link;
 pub mod link_import;
 pub mod link_url;
 
-use graphql_core::Atom;
-use graphql_core::Document;
+use crate::graphql_core::Atom;
+use crate::graphql_core::Document;
 
 pub use link::FederatedLink;
 pub use link_import::FederatedLinkImport;
@@ -133,7 +133,7 @@ mod tests {
     /// `__tests__/utils/extract-link.spec.ts` (resolution and version matching).
     #[test]
     fn extract() {
-        let doc = graphql_core::parse(
+        let doc = crate::graphql_core::parse(
             r#"
       extend schema
         @link(url: "https://specs.apollo.dev/federation/v2.3")
@@ -163,7 +163,8 @@ mod tests {
         ));
         assert!(!li.matches_implementation("https://specs.graphql-hive.com/foo", &LinkVersion::Null));
         assert!(!li.matches_implementation("x", &LinkVersion::FederationV1));
-        let empty = extract_link_implementations(&graphql_core::parse("type Query { a: Int }").unwrap()).unwrap();
+        let empty =
+            extract_link_implementations(&crate::graphql_core::parse("type Query { a: Int }").unwrap()).unwrap();
         assert!(empty.matches_implementation("x", &LinkVersion::FederationV1));
     }
 }

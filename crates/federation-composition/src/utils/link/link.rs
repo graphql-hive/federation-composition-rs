@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use graphql_core::{ConstArgument, ConstValue, Definition, Directive, Document};
+use crate::graphql_core::{ConstArgument, ConstValue, Definition, Directive, Document};
 
 use super::link_import::FederatedLinkImport;
 use super::link_url::{FederatedLinkUrl, SupportsVersion};
@@ -236,7 +236,7 @@ mod tests {
         for sdl in sdls {
             let first = sdl.find("@link(").unwrap();
             let links_only = trim_multiline(&sdl[first..]);
-            let links = FederatedLink::from_typedefs(&graphql_core::parse(sdl).unwrap()).unwrap();
+            let links = FederatedLink::from_typedefs(&crate::graphql_core::parse(sdl).unwrap()).unwrap();
             let printed: Vec<String> = links.iter().map(FederatedLink::to_string).collect();
             assert_eq!(printed.join("\n"), links_only);
         }
@@ -251,7 +251,7 @@ mod tests {
         @link(url: "https://unnamed.graphql-hive.com/v0.1", import: ["@meta"])
         @link(url: "https://specs.graphql-hive.com/hive/v0.1", import: ["@group"], as: "hivelink")
     "#;
-        let links = FederatedLink::from_typedefs(&graphql_core::parse(sdl).unwrap()).unwrap();
+        let links = FederatedLink::from_typedefs(&crate::graphql_core::parse(sdl).unwrap()).unwrap();
         let find = |id: &str| links.iter().find(|l| l.identity() == id).unwrap();
         let federation = find("https://specs.apollo.dev/federation");
         assert_eq!(federation.resolve_import_name("@key"), "lookup");
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn import_errors() {
         let err = |sdl: &str| {
-            FederatedLink::from_typedefs(&graphql_core::parse(sdl).unwrap())
+            FederatedLink::from_typedefs(&crate::graphql_core::parse(sdl).unwrap())
                 .unwrap_err()
                 .message()
                 .to_string()

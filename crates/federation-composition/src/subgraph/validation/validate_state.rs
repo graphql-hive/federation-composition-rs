@@ -1,11 +1,11 @@
 //! Port of `src/subgraph/validation/validate-state.ts`: graphql-js-like schema validation run on
 //! the built `SubgraphState` (root types, directives, types, fields, interfaces, ...).
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::sync::LazyLock;
 
+use crate::graphql_core::{GraphQLError, Value};
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{GraphQLError, Value};
 
 use super::validation_context::SubgraphValidationContext;
 use crate::subgraph::state::{
@@ -18,7 +18,7 @@ use crate::utils::state::{is_list, is_non_null, strip_list, strip_non_null, stri
 
 /// `specifiedScalars`.
 static SPECIFIED_SCALARS: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
-    graphql_core::specified_scalar_types()
+    crate::graphql_core::specified_scalar_types()
         .iter()
         .map(|t| t.name.to_string().into())
         .collect()
@@ -363,7 +363,7 @@ fn validate_fields(state: &SubgraphState, report_error: ReportErrorFn<'_>, ty: &
 /// parse back unless the document was not parsed (built in code or deserialized) and holds a
 /// name that is not a GraphQL name; then this throws the parser's error, like the TS.
 fn parse_default_value(default_value: &str) -> JsResult<Value> {
-    graphql_core::parse_value(default_value).map_err(JsError::GraphQL)
+    crate::graphql_core::parse_value(default_value).map_err(JsError::GraphQL)
 }
 
 // TS: `isValidateDefaultValue` takes `reportError` and only passes it on.
@@ -408,8 +408,8 @@ fn is_validate_default_value(
     }
 
     if SPECIFIED_SCALARS.contains(input_type_name.as_str()) {
-        let specified_scalar =
-            graphql_core::specified_scalar_type(&input_type_name).expect("specifiedScalarTypes contains the name");
+        let specified_scalar = crate::graphql_core::specified_scalar_type(&input_type_name)
+            .expect("specifiedScalarTypes contains the name");
 
         // graphql-js 17 keeps legacy coercion in parseLiteral; its strict replacement
         // is unavailable in graphql-js 16, which we continue to support.
@@ -889,7 +889,7 @@ impl<'s> InputObjectCircularRefsValidator<'s> {
 }
 
 fn is_introspection_type(type_name: &str) -> bool {
-    graphql_core::is_introspection_type(type_name)
+    crate::graphql_core::is_introspection_type(type_name)
 }
 
 fn is_abstract_type(ty: &SubgraphType) -> bool {

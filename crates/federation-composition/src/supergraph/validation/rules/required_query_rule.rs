@@ -1,7 +1,7 @@
 //! Port of `src/supergraph/validation/rules/required-query-rule.ts`.
 
+use crate::graphql_core::GraphQLError;
 use crate::supergraph::validation::validation_context::SupergraphValidationContext;
-use graphql_core::GraphQLError;
 
 /// `RequiredQueryRule(context)`: a pre-supergraph rule (runs before the subgraphs are merged).
 pub fn required_query_rule(context: &mut SupergraphValidationContext) {

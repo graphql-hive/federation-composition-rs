@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 
-use graphql_core::{
+use crate::graphql_core::{
     parse, strip_ignored_characters, visit_edit, AsNodeRef, Definition, Document, EditAction, EditResult, EditVisitor,
     Kind, Node, NodeRef, SelectionSet, Value, VisitInfo,
 };
@@ -20,7 +20,7 @@ struct SortVisitor {
 
 impl SortVisitor {
     /// The `Directive` visitor, which can throw.
-    fn directive(&mut self, node: &graphql_core::Directive) -> JsResult<graphql_core::Directive> {
+    fn directive(&mut self, node: &crate::graphql_core::Directive) -> JsResult<crate::graphql_core::Directive> {
         // NOTE(port): the TS assigns the normalized string to the argument node in place, which
         // also changes the caller's document; the port changes a copy.
         let mut arguments = node.arguments.clone();
@@ -40,7 +40,7 @@ impl SortVisitor {
             }
         }
 
-        Ok(graphql_core::Directive {
+        Ok(crate::graphql_core::Directive {
             arguments: sort_nodes(&arguments),
             ..node.clone()
         })
@@ -54,59 +54,59 @@ impl EditVisitor for SortVisitor {
                 definitions: sort_nodes(&node.definitions),
             }
             .into(),
-            NodeRef::SchemaDefinition(node) => graphql_core::SchemaDefinition {
+            NodeRef::SchemaDefinition(node) => crate::graphql_core::SchemaDefinition {
                 directives: sort_nodes(&node.directives),
                 ..node.clone()
             }
             .into(),
-            NodeRef::ScalarTypeDefinition(node) => graphql_core::ScalarTypeDefinition {
+            NodeRef::ScalarTypeDefinition(node) => crate::graphql_core::ScalarTypeDefinition {
                 directives: sort_nodes(&node.directives),
                 ..node.clone()
             }
             .into(),
-            NodeRef::ObjectTypeDefinition(node) => graphql_core::ObjectTypeDefinition {
+            NodeRef::ObjectTypeDefinition(node) => crate::graphql_core::ObjectTypeDefinition {
                 directives: sort_nodes(&node.directives),
                 fields: sort_nodes(&node.fields),
                 interfaces: sort_nodes(&node.interfaces),
                 ..node.clone()
             }
             .into(),
-            NodeRef::InterfaceTypeDefinition(node) => graphql_core::InterfaceTypeDefinition {
+            NodeRef::InterfaceTypeDefinition(node) => crate::graphql_core::InterfaceTypeDefinition {
                 directives: sort_nodes(&node.directives),
                 fields: sort_nodes(&node.fields),
                 ..node.clone()
             }
             .into(),
-            NodeRef::InputObjectTypeDefinition(node) => graphql_core::InputObjectTypeDefinition {
+            NodeRef::InputObjectTypeDefinition(node) => crate::graphql_core::InputObjectTypeDefinition {
                 directives: sort_nodes(&node.directives),
                 fields: sort_nodes(&node.fields),
                 ..node.clone()
             }
             .into(),
-            NodeRef::EnumTypeDefinition(node) => graphql_core::EnumTypeDefinition {
+            NodeRef::EnumTypeDefinition(node) => crate::graphql_core::EnumTypeDefinition {
                 directives: sort_nodes(&node.directives),
                 values: sort_nodes(&node.values),
                 ..node.clone()
             }
             .into(),
-            NodeRef::EnumValueDefinition(node) => graphql_core::EnumValueDefinition {
+            NodeRef::EnumValueDefinition(node) => crate::graphql_core::EnumValueDefinition {
                 directives: sort_nodes(&node.directives),
                 ..node.clone()
             }
             .into(),
-            NodeRef::UnionTypeDefinition(node) => graphql_core::UnionTypeDefinition {
+            NodeRef::UnionTypeDefinition(node) => crate::graphql_core::UnionTypeDefinition {
                 types: sort_nodes(&node.types),
                 directives: sort_nodes(&node.directives),
                 ..node.clone()
             }
             .into(),
-            NodeRef::FieldDefinition(node) => graphql_core::FieldDefinition {
+            NodeRef::FieldDefinition(node) => crate::graphql_core::FieldDefinition {
                 directives: sort_nodes(&node.directives),
                 // arguments: sortNodes(node.arguments),
                 ..node.clone()
             }
             .into(),
-            NodeRef::DirectiveDefinition(node) => graphql_core::DirectiveDefinition {
+            NodeRef::DirectiveDefinition(node) => crate::graphql_core::DirectiveDefinition {
                 locations: sort_nodes(&node.locations),
                 ..node.clone()
             }
@@ -118,7 +118,7 @@ impl EditVisitor for SortVisitor {
                     return EditAction::Break;
                 }
             },
-            NodeRef::StringValue(node) => graphql_core::StringValue {
+            NodeRef::StringValue(node) => crate::graphql_core::StringValue {
                 value: js_trim(&node.value).to_string(),
                 ..node.clone()
             }
@@ -279,7 +279,7 @@ fn sort_nodes<T: AsNodeRef + Clone>(nodes: &[T]) -> Vec<T> {
 }
 
 /// `isOfKindList(nodes, kind)`: checks the first node's kind.
-fn is_of_kind_list<T: AsNodeRef>(nodes: &[T], kinds: &[graphql_core::Kind]) -> bool {
+fn is_of_kind_list<T: AsNodeRef>(nodes: &[T], kinds: &[crate::graphql_core::Kind]) -> bool {
     nodes.first().is_some_and(|n| kinds.contains(&n.as_node_ref().kind()))
 }
 
@@ -288,7 +288,7 @@ mod tests {
     use super::*;
 
     fn sorted(sdl: &str) -> String {
-        graphql_core::print(&sort_sdl(&parse(sdl).unwrap()).unwrap())
+        crate::graphql_core::print(&sort_sdl(&parse(sdl).unwrap()).unwrap())
     }
 
     /// Expected output generated with the TS `sortSDL` and graphql-js `print`.

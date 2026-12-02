@@ -46,4 +46,4 @@ libFuzzer writes the input to `fuzz/artifacts/<target>/crash-*`. Reproduce it wi
 2. Fix the crate, never the target (unless the target checks a property graphql-js itself does not
    have).
 3. Add the input as a regression test in the crate's normal test suite:
-   `crates/graphql-core/tests/robustness.rs` or `crates/federation-composition/tests/robustness.rs`.
+   `crates/federation-composition/tests/graphql_core/robustness.rs` or `crates/federation-composition/tests/robustness.rs`.

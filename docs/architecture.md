@@ -13,13 +13,12 @@ release recorded in [`UPSTREAM`](../UPSTREAM).
 ## The crates and how they depend on each other
 
 ```
-graphql-core  <--  federation-composition  <--  federation-composition-wasm  <--  npm/ (TypeScript shim)
+federation-composition (with graphql_core)  <--  federation-composition-wasm  <--  npm/ (TypeScript shim)
 ```
 
 | Crate or package                                                              | Ports                                              | Notes                                                                                                   |
 | ----------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| [`crates/graphql-core`](../crates/graphql-core)                               | graphql-js 17.0.2, the parts upstream uses         | No dependency on the other crates.                                                                      |
-| [`crates/federation-composition`](../crates/federation-composition)           | upstream's `src/`                                  | The product. Nothing in it exists only to serve the bindings.                                           |
+| [`crates/federation-composition`](../crates/federation-composition)           | upstream's `src/`, and in `src/graphql_core` graphql-js 17.0.2 (the parts upstream uses) | The product. Nothing in it exists only to serve the bindings. `graphql_core` uses nothing else in the crate. |
 | [`crates/federation-composition-wasm`](../crates/federation-composition-wasm) | nothing; it is glue                                | wasm-bindgen exports, JSON conversion in the shapes of the TypeScript objects, the talc allocator.      |
 | [`npm/`](../npm)                                                              | the public modules of upstream's `src/`, as a shim | `npm/src/<path>.ts` has the same exports as upstream's `src/<path>.ts` and calls the WebAssembly build. |
 
@@ -70,10 +69,10 @@ The top-level modules:
 | `utils`          | `src/utils/`          | Helpers, plus `utils::js` and `utils::collections` (below), which have no upstream file.                     |
 | `types`          | `src/types.ts`        | `ServiceDefinition` and the other public input types.                                                        |
 
-## graphql-core mirrors graphql-js
+## graphql_core mirrors graphql-js
 
-`crates/graphql-core/src` follows graphql-js's file layout in the same way: `language/` files are at
-the crate root (`lexer.rs`, `parser.rs`, `printer.rs`, `visitor.rs`, `ast.rs`), and `type/`,
+`crates/federation-composition/src/graphql_core` follows graphql-js's file layout in the same way: `language/` files are at
+the module root (`lexer.rs`, `parser.rs`, `printer.rs`, `visitor.rs`, `ast.rs`), and `type/`,
 `utilities/`, `validation/`, `execution/` and `jsutils/` are subdirectories with graphql-js's file
 names. Only what upstream calls is ported: the language layer, `buildSchema`/`buildASTSchema` with
 the SDL validation rules, and `validateSchema`/`assertValidSchema`. There is no executable-document
@@ -87,16 +86,16 @@ suffix (`FieldDefinition`, `ObjectTypeExtension`), with union enums (`Definition
 Optional lists are plain `Vec`s, where an empty list stands for `undefined`. The serde form of a
 document is graphql-js's JSON, which is how documents cross into WebAssembly. Parse errors, printed
 output and schema validation messages match graphql-js byte for byte, and
-[`tests/differential.rs`](../crates/graphql-core/tests/differential.rs) and
-[`tests/schema_differential.rs`](../crates/graphql-core/tests/schema_differential.rs) check this
+[`tests/differential.rs`](../crates/federation-composition/tests/graphql_core/differential.rs) and
+[`tests/schema_differential.rs`](../crates/federation-composition/tests/graphql_core/schema_differential.rs) check this
 against values generated from graphql-js itself.
 
-`crates/federation-composition` imports this crate as `graphql_core`, because `crate::graphql` is
-already the port of upstream's `src/graphql/`.
+The module is `graphql_core`, not `graphql`, because `crate::graphql` is already the port of
+upstream's `src/graphql/`.
 
 ## The visitor
 
-[`visitor.rs`](../crates/graphql-core/src/visitor.rs) ports graphql-js `visit` and
+[`visitor.rs`](../crates/federation-composition/src/graphql_core/visitor.rs) ports graphql-js `visit` and
 `visitInParallel`, with graphql-js's traversal order and its `key`, `parent`, `path` and
 `ancestors` bookkeeping (`VisitInfo`). There are two traversals:
 
@@ -186,7 +185,7 @@ In TypeScript these graphs are object graphs with identity. In Rust they are are
   builds the node of each field's type before the field's edge, and `dfsInner` recurses once per
   step of the walk. Both run on explicit stacks in Rust (`CreateFrame` in `graph.rs`, `DfsFrame` in
   `walker.rs`) that do the same work in the same order, so long chains of types cannot overflow
-  the stack. The same goes for the input object and default value cycle checks and graphql-core's
+  the stack. The same goes for the input object and default value cycle checks and `graphql_core`'s
   `collectReferencedTypes` (SECURITY.md, "Untrusted input").
 - Upstream's `bigint` context masks are `ContextMask`, a bit set that can grow past 128 bits, and
   `lazy(() => ...)` values are `helpers::Lazy`. Subgraph names are interned (`GraphNames`, shared
@@ -204,7 +203,7 @@ The complete table is in [crates/PORTING.md](../crates/PORTING.md#javascript-sem
 these are the rules contributors most often need:
 
 - **Iteration order is observable.** It decides the order of errors and of the printed SDL. Use
-  `IndexMap`/`IndexSet` from `crate::utils::collections` (in graphql-core, `crate::collections`):
+  `IndexMap`/`IndexSet` from `crate::utils::collections` (in `graphql_core`, `crate::graphql_core::collections`):
   insertion-ordered maps with the FxHash hasher. Never use `indexmap::IndexMap` directly or std
   `HashMap`/`HashSet`. Remove entries with `shift_remove`, never `swap_remove`, which reorders.
 - **Plain objects order integer-like keys first.** A JavaScript object used as a dictionary
@@ -248,7 +247,7 @@ matches upstream's `src/index.ts`; the `internal/*` entry points are not a stabl
 | [`crates/federation-composition/tests/suite`](../crates/federation-composition/tests/suite)                     | Upstream's tests ported to Rust. Its module tree mirrors upstream's `__tests__/`; porting rules in PORTING.md. |
 | [`crates/federation-composition/tests/corpus.rs`](../crates/federation-composition/tests/corpus.rs)             | Native output against upstream's recorded TypeScript output, on every composition upstream's tests perform.    |
 | [`crates/federation-composition/tests/js_semantics.rs`](../crates/federation-composition/tests/js_semantics.rs) | `locale_compare` and `number_to_string` against Node.                                                          |
-| [`crates/graphql-core/tests`](../crates/graphql-core/tests)                                                     | Differential tests against graphql-js, the visitor tests, and the generators of the expected values.           |
+| [`crates/federation-composition/tests/graphql_core`](../crates/federation-composition/tests/graphql_core)                                                     | Differential tests against graphql-js, the visitor tests, and the generators of the expected values.           |
 | [`npm/test`](../npm/test)                                                                                       | The JavaScript-to-Rust bridge checks and a smoke test of the package.                                          |
 | [`conformance/`](../conformance)                                                                                | Upstream's unchanged test suite against the npm package, and the capture of the corpus.                        |
 

@@ -1,9 +1,9 @@
 //! Port of `src/supergraph/composition/enum-type.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::Definition;
 use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::Atom;
-use graphql_core::Definition;
 
 use super::ast::{create_enum_type_node, CostAst, EnumTypeAst, EnumValueAst, JoinAst, JoinEnumValueAst, JoinTypeAst};
 use super::common::{convert_to_const, get_or_insert_with, ComposeHelpers, Graph, MapByGraph, TypeBuilder};
@@ -386,7 +386,7 @@ mod tests {
                     graph_name_to_id_map: &map,
                 },
             )
-            .map(|node| graphql_core::print(&node))
+            .map(|node| crate::graphql_core::print(&node))
     }
 
     #[test]

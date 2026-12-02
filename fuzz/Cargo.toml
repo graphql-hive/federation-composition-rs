@@ -12,7 +12,6 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-graphql-core = { path = "../crates/graphql-core" }
 federation-composition = { path = "../crates/federation-composition" }
 
 [workspace]

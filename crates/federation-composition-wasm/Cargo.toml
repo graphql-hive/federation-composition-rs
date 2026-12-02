@@ -16,7 +16,6 @@ description = "wasm-bindgen bindings of federation_composition, used by the npm 
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-graphql-core = { version = "0.1.0", path = "../graphql-core" }
 federation-composition = { version = "0.1.0", path = "../federation-composition" }
 # wasm-bindgen must match the wasm-bindgen-cli version exactly (npm/build.mjs checks).
 wasm-bindgen = "=0.2.129"

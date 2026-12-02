@@ -1,10 +1,10 @@
 //! Port of `src/supergraph/validation/rules/satisfiablity-rule.ts`.
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::rc::Rc;
 
+use crate::graphql_core::{is_specified_scalar_type, print, specified_scalar_types, GraphQLError, ObjectField, Value};
 use crate::utils::collections::IndexMap;
-use graphql_core::{is_specified_scalar_type, print, specified_scalar_types, GraphQLError, ObjectField, Value};
 
 use super::satisfiablity::edge::is_field_edge;
 use super::satisfiablity::errors::SatisfiabilityError;
@@ -653,7 +653,7 @@ mod tests {
 
         let trail = supergraph
             .validate_operation(
-                graphql_core::OperationType::Query,
+                crate::graphql_core::OperationType::Query,
                 &[
                     Step::Field {
                         field_name: "user",

@@ -1,10 +1,10 @@
 //! Port of `src/subgraph/validation/rules/unique-operation-types-rule.ts`.
 
+use crate::graphql_core::{GraphQLError, NodeRef, OperationType, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::IndexSet;
-use graphql_core::{GraphQLError, NodeRef, OperationType, VisitAction, VisitInfo, Visitor};
 
+use crate::graphql_core::OperationTypeDefinition;
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
-use graphql_core::OperationTypeDefinition;
 
 /// `UniqueOperationTypesRule(context)`.
 /// Visitor callbacks: `SchemaDefinition`/`SchemaExtension: checkOperationTypes`.
@@ -49,8 +49,8 @@ impl UniqueOperationTypesRule {
 
 impl<'a> Visitor<'a, SimpleValidationContext<'a>> for UniqueOperationTypesRule {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::SchemaDefinition, Kind::SchemaExtension])
     }
 

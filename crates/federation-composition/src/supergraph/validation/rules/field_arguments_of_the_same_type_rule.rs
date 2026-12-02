@@ -1,8 +1,8 @@
 //! Port of `src/supergraph/validation/rules/field-arguments-of-the-same-type-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 use crate::supergraph::composition::directive::{DirectiveArgState, DirectiveState};
 use crate::supergraph::composition::object_type::{ObjectTypeFieldArgState, ObjectTypeFieldState, ObjectTypeState};

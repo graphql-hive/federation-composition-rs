@@ -1,8 +1,8 @@
 //! Port of `src/supergraph/composition/common.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::{ConstDirective, Definition, Directive as DirectiveNode};
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::Atom;
-use graphql_core::{ConstDirective, Definition, Directive as DirectiveNode};
 
 use crate::supergraph::state::{SubgraphStates, SupergraphState};
 use crate::utils::js::JsResult;

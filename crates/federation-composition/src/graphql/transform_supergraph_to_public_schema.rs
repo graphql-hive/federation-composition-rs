@@ -1,13 +1,13 @@
 //! Port of `src/graphql/transform-supergraph-to-public-schema.ts`.
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::sync::LazyLock;
 
-use crate::utils::collections::IndexSet;
-use graphql_core::{
+use crate::graphql_core::{
     visit_edit, Definition, Directive, Document, EditAction, EditVisitor, Kind, NamedType, Node, NodeRef, Value,
     VisitInfo,
 };
+use crate::utils::collections::IndexSet;
 
 use super::supergraph_spec::{
     get_supergraph_spec_nodes, EXTRA_FEDERATION_DIRECTIVE_NAMES, EXTRA_FEDERATION_TYPE_NAMES,
@@ -17,7 +17,7 @@ use crate::utils::link::extract_link_implementations;
 
 /// `specifiedDirectives` names without `oneOf` (older graphql versions do not support it).
 static SPECIFIED_DIRECTIVES: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
-    graphql_core::specified_directives()
+    crate::graphql_core::specified_directives()
         .iter()
         .map(|d| d.name.value.to_string().into())
         .filter(|d| d != "oneOf")
@@ -226,7 +226,7 @@ impl EditVisitor for InaccessibleInterfacesVisitor<'_> {
         match node {
             NodeRef::ObjectTypeDefinition(n) => match self.new_interfaces(&n.interfaces) {
                 Some(interfaces) => {
-                    EditAction::Replace(Node::ObjectTypeDefinition(graphql_core::ObjectTypeDefinition {
+                    EditAction::Replace(Node::ObjectTypeDefinition(crate::graphql_core::ObjectTypeDefinition {
                         interfaces,
                         ..n.clone()
                     }))
@@ -234,12 +234,12 @@ impl EditVisitor for InaccessibleInterfacesVisitor<'_> {
                 None => EditAction::Continue,
             },
             NodeRef::InterfaceTypeDefinition(n) => match self.new_interfaces(&n.interfaces) {
-                Some(interfaces) => {
-                    EditAction::Replace(Node::InterfaceTypeDefinition(graphql_core::InterfaceTypeDefinition {
+                Some(interfaces) => EditAction::Replace(Node::InterfaceTypeDefinition(
+                    crate::graphql_core::InterfaceTypeDefinition {
                         interfaces,
                         ..n.clone()
-                    }))
-                }
+                    },
+                )),
                 None => EditAction::Continue,
             },
             _ => EditAction::Continue,
@@ -250,7 +250,7 @@ impl EditVisitor for InaccessibleInterfacesVisitor<'_> {
 /// `transformSupergraphToPublicSchema(documentNode)`: the public API schema, as served by a
 /// gateway. The TS visitor callbacks (`removeFederationOrSpecifiedDirectives`,
 /// `removeInaccessibleNode`, ...) are closures over local sets; port them as a
-/// `graphql_core::EditVisitor` struct holding those sets.
+/// `crate::graphql_core::EditVisitor` struct holding those sets.
 /// Fallible because `extractLinkImplementations` can throw.
 pub fn transform_supergraph_to_public_schema(document_node: &Document) -> JsResult<Document> {
     let additional_federation_directives = get_additional_directives_to_strip(document_node);
@@ -374,8 +374,8 @@ type Query @join__type(graph: A) {
 type User implements Node & Named { id: ID! name: String }
 enum E { A B @hidden }
 "#;
-        let doc = graphql_core::parse(sdl).unwrap();
-        let out = graphql_core::print(&transform_supergraph_to_public_schema(&doc).unwrap());
+        let doc = crate::graphql_core::parse(sdl).unwrap();
+        let out = crate::graphql_core::print(&transform_supergraph_to_public_schema(&doc).unwrap());
         assert_eq!(
             out,
             "directive @custom on FIELD_DEFINITION\n\ninterface Named {\n  name: String\n}\n\ntype Query {\n  a: Int @custom\n  c(y: Int): Int\n}\n\ntype User implements Named {\n  id: ID!\n  name: String\n}\n\nenum E {\n  A\n}"

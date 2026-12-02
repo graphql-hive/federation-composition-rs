@@ -122,7 +122,7 @@ pub enum JsError {
         message: String,
     },
     /// `new GraphQLError(..)`.
-    GraphQL(graphql_core::GraphQLError),
+    GraphQL(crate::graphql_core::GraphQLError),
 }
 
 /// `Result` of a function whose TypeScript counterpart can throw.
@@ -169,16 +169,16 @@ impl JsError {
     }
 
     /// `error instanceof GraphQLError ? error : new GraphQLError(String(error))`.
-    pub fn into_graphql_error(self) -> graphql_core::GraphQLError {
+    pub fn into_graphql_error(self) -> crate::graphql_core::GraphQLError {
         match self {
             JsError::GraphQL(e) => e,
-            other => graphql_core::GraphQLError::new(other.to_js_string()),
+            other => crate::graphql_core::GraphQLError::new(other.to_js_string()),
         }
     }
 }
 
-impl From<graphql_core::GraphQLError> for JsError {
-    fn from(e: graphql_core::GraphQLError) -> Self {
+impl From<crate::graphql_core::GraphQLError> for JsError {
+    fn from(e: crate::graphql_core::GraphQLError) -> Self {
         JsError::GraphQL(e)
     }
 }

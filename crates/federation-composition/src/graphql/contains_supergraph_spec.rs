@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use graphql_core::Kind;
+use crate::graphql_core::Kind;
 
 use super::supergraph_spec::{
     get_supergraph_spec_nodes, EXTRA_FEDERATION_DIRECTIVE_NAMES, EXTRA_FEDERATION_TYPE_NAMES,

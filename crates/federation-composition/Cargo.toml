@@ -6,16 +6,18 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description = "Apollo Federation schema composition: a Rust port of @theguild/federation-composition"
+description = "Apollo Federation schema composition: a Rust port of @theguild/federation-composition, with the graphql-js port it parses and validates GraphQL with"
 readme = "README.md"
 keywords = ["graphql", "federation", "supergraph", "composition", "apollo-federation"]
 categories = ["web-programming", "development-tools"]
 # The library only: the tests and examples need the upstream checkout and the corpus that
 # `pnpm conformance` generates (CONTRIBUTING.md), so they are not in the package.
-include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+include = ["/src/**/*.rs", "/src/graphql_core/README.md", "/README.md", "/LICENSE"]
 
 [dependencies]
-graphql-core = { version = "0.1.0", path = "../graphql-core" }
+indexmap = { workspace = true, features = ["serde"] }
+ahash.workspace = true
+arcstr.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Inline-capacity vectors for the short lists of the satisfiability walk (paths, edge lists, bit sets).

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release of each package receives fixes: the crates `graphql-core` and
+Only the latest release of each package receives fixes: the crate
 `federation-composition`, and the npm package `@lemonberrylabs/federation-composition-wasm`.
 
 ## Reporting a vulnerability
@@ -45,8 +45,8 @@ schemas that come from untrusted parties, know these properties:
   No upstream test comes near these depths.
 - **Documents built in code or deserialized** can nest deeper than the parser allows. Every
   public function that takes a document and returns a `Result` checks it first and returns the
-  `GraphQLError` `AST nesting depth exceeds 128.`: in `graphql-core`, `build_ast_schema` and
-  `assert_valid_sdl`; in `federation-composition`, `compose_services`, `validate`,
+  `GraphQLError` `AST nesting depth exceeds 128.`: in its `graphql_core` module, `build_ast_schema`
+  and `assert_valid_sdl`; at its root, `compose_services`, `validate`,
   `validate_subgraph`, `extract_link_implementations`, `transform_supergraph_to_public_schema`,
   `sort_sdl`, `compose_schema_contract`, `add_inaccessible_to_unreachable_types`,
   `apply_tag_filter_on_subgraphs` and `CompositionSuccess::public_document_node`/`public_sdl`.

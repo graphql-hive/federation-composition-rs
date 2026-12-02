@@ -27,7 +27,7 @@ use fc::{CompositionResult, SchemaContractFilter, ValidationResult};
 use fc::{FederatedLink, FederatedLinkImport, FederatedLinkUrl, LinkImplementations, LinkVersion, SupportsVersion};
 use federation_composition as fc;
 use federation_composition::__internal::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{Directive, Document, Value};
+use federation_composition::graphql_core::{Directive, Document, Value};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -259,13 +259,13 @@ pub fn validate(subgraphs_json: &[u8], internal_json: Option<String>) -> JsResul
     #[derive(Serialize)]
     struct Failure<'a> {
         success: bool,
-        errors: &'a [graphql_core::GraphQLError],
+        errors: &'a [federation_composition::graphql_core::GraphQLError],
     }
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Success<'a> {
         success: bool,
-        supergraph: &'a [graphql_core::Definition],
+        supergraph: &'a [federation_composition::graphql_core::Definition],
         links: Vec<serde_json::Value>,
         specs: serde_json::Value,
         federation_version: &'a str,
@@ -386,7 +386,8 @@ pub fn get_reachable_types(document_json: &[u8]) -> JsResult<String> {
 pub fn add_directive_on_types(args_json: &[u8]) -> JsResult<String> {
     let args: AddDirectiveOnTypesIn = from_json("args", args_json)?;
     check_nesting_depth(&args.document_node)?;
-    let excluded: IndexSet<graphql_core::Atom> = args.excluded_type_names.into_iter().map(Into::into).collect();
+    let excluded: IndexSet<federation_composition::graphql_core::Atom> =
+        args.excluded_type_names.into_iter().map(Into::into).collect();
     Ok(to_json(
         &fc::__internal::contracts::reachable_type_filter::add_directive_on_types(AddDirectiveOnTypesArgs {
             document_node: &args.document_node,
@@ -742,7 +743,7 @@ pub fn debug_roundtrip_document(document_json: &str) -> JsResult<String> {
 /// Parses SDL with graphql_core; a syntax error is thrown as a `GraphQLError`.
 #[wasm_bindgen]
 pub fn debug_parse(sdl: &str) -> JsResult<String> {
-    let document = graphql_core::parse(sdl).map_err(|e| thrown(JsError::GraphQL(e)))?;
+    let document = federation_composition::graphql_core::parse(sdl).map_err(|e| thrown(JsError::GraphQL(e)))?;
     Ok(to_json(&document))
 }
 
@@ -755,7 +756,7 @@ pub fn debug_type_error(message: &str) -> JsResult<()> {
 /// Returns composition-style errors as a result.
 #[wasm_bindgen]
 pub fn debug_errors(message: &str, code: &str) -> String {
-    let error = graphql_core::GraphQLError::with_code(message, code);
+    let error = federation_composition::graphql_core::GraphQLError::with_code(message, code);
     to_json(&json!({ "errors": [graphql_error_json(&error)] }))
 }
 

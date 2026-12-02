@@ -1,9 +1,9 @@
 //! Port of `src/supergraph/composition/scalar-type.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::Definition;
 use crate::supergraph::composition::common::AtomSet;
 use crate::utils::collections::IndexMap;
-use graphql_core::Atom;
-use graphql_core::Definition;
 
 use super::ast::{create_scalar_type_node, CostAst, JoinAst, JoinTypeAst, ScalarTypeAst};
 use super::common::{convert_to_const, get_or_insert_with, ComposeHelpers, Graph, MapByGraph, TypeBuilder};

@@ -18,8 +18,8 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use federation_composition::__internal::compose::compose_services;
 use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
+use federation_composition::graphql_core::Document;
 use federation_composition::CompositionResult;
-use graphql_core::Document;
 use serde::Deserialize;
 use serde_json::json;
 use std::hint::black_box;
@@ -88,11 +88,18 @@ fn main() {
         let internal = case.internal.as_ref().map(|i| InternalOptions {
             disable_validation_rules: i.disable_validation_rules.clone(),
         });
-        let sdls: Vec<String> = services.iter().map(|s| graphql_core::print(&s.type_defs)).collect();
+        let sdls: Vec<String> = services
+            .iter()
+            .map(|s| federation_composition::graphql_core::print(&s.type_defs))
+            .collect();
         let sdl_bytes: usize = sdls.iter().map(String::len).sum();
         // As in bench/run-corpus.ts: e2e skips the cases whose (hand-built) ASTs do not print to
         // parsable SDL.
-        if e2e && sdls.iter().any(|sdl| graphql_core::parse(sdl).is_err()) {
+        if e2e
+            && sdls
+                .iter()
+                .any(|sdl| federation_composition::graphql_core::parse(sdl).is_err())
+        {
             continue;
         }
 
@@ -107,7 +114,7 @@ fn main() {
                 .map(|(s, sdl)| ServiceDefinition {
                     name: s.name.clone(),
                     url: s.url.clone(),
-                    type_defs: graphql_core::parse(sdl).expect("printed SDL parses"),
+                    type_defs: federation_composition::graphql_core::parse(sdl).expect("printed SDL parses"),
                 })
                 .collect();
             let result = compose_services(parsed, internal.as_ref()).expect("composition does not throw");

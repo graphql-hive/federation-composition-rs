@@ -1,7 +1,7 @@
 # release-plz (https://release-plz.dev/docs/config), run by .github/workflows/release-plz.yml:
 # on each push to main it opens or updates a release pull request that bumps the versions and
-# updates the changelogs; merging it tags, makes the GitHub releases and publishes graphql-core
-# and federation-composition to crates.io. See CONTRIBUTING.md, "Releasing".
+# updates the changelogs; merging it tags, makes the GitHub releases and publishes
+# federation-composition to crates.io. See CONTRIBUTING.md, "Releasing".
 
 [workspace]
 # cargo-semver-checks on every library against its last published version: an API break needs
@@ -14,10 +14,6 @@ release_always = false
 # Only the workspace's own crates are bumped; dependency updates come from Dependabot.
 dependencies_update = false
 pr_labels = ["release"]
-
-[[package]]
-name = "graphql-core"
-changelog_path = "crates/graphql-core/CHANGELOG.md"
 
 [[package]]
 name = "federation-composition"

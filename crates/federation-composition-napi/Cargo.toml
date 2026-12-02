@@ -18,7 +18,6 @@ test = false
 doctest = false
 
 [dependencies]
-graphql-core = { version = "0.1.0", path = "../graphql-core" }
 federation-composition = { version = "0.1.0", path = "../federation-composition" }
 
 # Node-API has no wasm32 target: the workspace's wasm32 builds compile this crate as empty.

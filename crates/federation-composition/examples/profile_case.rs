@@ -10,7 +10,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use federation_composition::__internal::compose::compose_services;
 use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
-use graphql_core::Document;
+use federation_composition::graphql_core::Document;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 

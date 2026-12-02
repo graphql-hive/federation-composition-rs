@@ -1,6 +1,6 @@
 //! Port of `src/subgraph/validation/rules/reserved-subgraph-name-rule.ts`.
 
-use graphql_core::{GraphQLError, VisitKinds, Visitor};
+use crate::graphql_core::{GraphQLError, VisitKinds, Visitor};
 
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 

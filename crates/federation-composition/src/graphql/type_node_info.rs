@@ -3,7 +3,7 @@
 //! `TypeNodeInfo` tracks the type definition/extension (or directive definition), field,
 //! argument and enum value being visited. It keeps references into the visited document.
 
-use graphql_core::{EnumValueDefinition, InputValueDefinition, NodeRef, VisitAction, VisitInfo, Visitor};
+use crate::graphql_core::{EnumValueDefinition, InputValueDefinition, NodeRef, VisitAction, VisitInfo, Visitor};
 
 /// `TypeNodeInfo`.
 #[derive(Clone, Copy, Debug, Default)]

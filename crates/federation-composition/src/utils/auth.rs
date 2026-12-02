@@ -1,7 +1,7 @@
 //! Port of `src/utils/auth.ts`.
 
+use crate::graphql_core::Atom;
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::Atom;
 
 use crate::utils::js::locale_compare;
 

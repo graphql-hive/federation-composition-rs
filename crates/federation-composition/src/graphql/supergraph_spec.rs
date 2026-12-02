@@ -2,8 +2,8 @@
 
 use std::sync::LazyLock;
 
+use crate::graphql_core::{is_type_definition_node, parse, Definition, Kind};
 use crate::utils::collections::IndexSet;
-use graphql_core::{is_type_definition_node, parse, Definition, Kind};
 
 use crate::specifications::federation::get_latest_federation_version;
 use crate::specifications::{authenticated, context, cost, inaccessible, join, link, policy, requires_scopes, tag};

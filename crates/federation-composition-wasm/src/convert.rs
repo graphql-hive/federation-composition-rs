@@ -11,8 +11,8 @@ use federation_composition::__internal::subgraph::context::ContextReference;
 use federation_composition::__internal::subgraph::state::{ArgumentKind, Deprecated, Description};
 use federation_composition::__internal::supergraph::composition::ast as core;
 use federation_composition::__internal::supergraph::state::SupergraphSpecs;
+use federation_composition::graphql_core::ConstDirective;
 use federation_composition::{FederatedLink, FederatedLinkImport, FederatedLinkUrl};
-use graphql_core::ConstDirective;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 

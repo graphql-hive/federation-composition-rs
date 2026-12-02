@@ -1,10 +1,10 @@
 //! Port of `src/supergraph/validation/rules/fields-of-the-same-type-rule.ts`.
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::borrow::Cow;
 
+use crate::graphql_core::GraphQLError;
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::GraphQLError;
 
 use crate::supergraph::composition::input_object_type::{InputObjectTypeFieldState, InputObjectTypeState};
 use crate::supergraph::composition::object_type::{ObjectTypeFieldState, ObjectTypeState};

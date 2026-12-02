@@ -1,5 +1,7 @@
 //! Port of `src/supergraph/validation/rules/invalid-field-sharing-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::specifications::federation::FederationVersion;
 use crate::supergraph::composition::interface_type::{InterfaceTypeFieldState, InterfaceTypeState};
 use crate::supergraph::composition::object_type::{ObjectTypeFieldState, ObjectTypeState};
@@ -8,8 +10,6 @@ use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::format::and_list;
 use crate::utils::js::JsResult;
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 /// `InvalidFieldSharingRule(context, supergraphState)`.
 /// Visitor callbacks: `ObjectTypeField`, `InterfaceTypeField`.

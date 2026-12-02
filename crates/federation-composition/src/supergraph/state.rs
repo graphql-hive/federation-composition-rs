@@ -6,11 +6,11 @@
 //! Subgraph states are immutable once validated and are shared by the validation context, the
 //! supergraph state and the builder, so they are `Rc<SubgraphState>`.
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::rc::Rc;
 
+use crate::graphql_core::{strip_ignored_characters, Definition, Selection, SelectionSet};
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{strip_ignored_characters, Definition, Selection, SelectionSet};
 
 use super::composition::ast::{create_join_graph_enum_type_node, JoinGraphAst};
 use super::composition::common::{ComposeHelpers, TypeBuilder};
@@ -847,7 +847,7 @@ mod tests {
     };
 
     fn selection_set(source: &str) -> SelectionSet {
-        let doc = graphql_core::parse(source).unwrap();
+        let doc = crate::graphql_core::parse(source).unwrap();
         match doc.definitions.into_iter().next().unwrap() {
             Definition::OperationDefinition(op) => op.selection_set,
             _ => unreachable!(),
@@ -918,10 +918,13 @@ mod tests {
         filter_selection_set_node(&mut set, &removable, "");
         // Nested paths are built as `"" + "." + "author"`, so they start with a dot and
         // `author.id` never matches: only top-level fields are removed, as in the TS.
-        assert_eq!(graphql_core::print(&set), "{\n  author {\n    id\n    name\n  }\n}");
+        assert_eq!(
+            crate::graphql_core::print(&set),
+            "{\n  author {\n    id\n    name\n  }\n}"
+        );
         let removable: IndexSet<Atom> = [".author.id"].iter().map(|s| Atom::from(&**s)).collect();
         filter_selection_set_node(&mut set, &removable, "");
-        assert_eq!(graphql_core::print(&set), "{\n  author {\n    name\n  }\n}");
+        assert_eq!(crate::graphql_core::print(&set), "{\n  author {\n    name\n  }\n}");
 
         // A nested selection set emptied by the filter is kept: the TS checks the parent's
         // selections, not the child's.

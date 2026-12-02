@@ -1,6 +1,8 @@
 //! Port of `src/subgraph/validation/rules/query-root-type-inaccessible-rule.ts`.
 
-use graphql_core::{GraphQLError, NodeRef, OperationType, OperationTypeDefinition, VisitAction, VisitInfo, Visitor};
+use crate::graphql_core::{
+    GraphQLError, NodeRef, OperationType, OperationTypeDefinition, VisitAction, VisitInfo, Visitor,
+};
 
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 
@@ -36,8 +38,8 @@ impl QueryRootTypeInaccessibleRule {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for QueryRootTypeInaccessibleRule {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[
             Kind::SchemaDefinition,
             Kind::SchemaExtension,

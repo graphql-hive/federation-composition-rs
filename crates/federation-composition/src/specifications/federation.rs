@@ -1,7 +1,7 @@
 //! Port of `src/specifications/federation.ts`.
 
-use graphql_core::Atom;
-use graphql_core::{
+use crate::graphql_core::Atom;
+use crate::graphql_core::{
     is_specified_directive, is_specified_scalar_type, parse, Definition, Directive, DirectiveDefinition, Document,
     GraphQLError, Name, Type, TypeDefinition, Value,
 };
@@ -76,14 +76,14 @@ impl FederationVersion {
 }
 
 impl std::str::FromStr for FederationVersion {
-    type Err = graphql_core::UnknownName;
+    type Err = crate::graphql_core::UnknownName;
 
     /// `isFederationVersion(version) ? version : undefined`.
     fn from_str(version: &str) -> Result<FederationVersion, Self::Err> {
         FederationVersion::ALL
             .into_iter()
             .find(|v| v.as_str() == version)
-            .ok_or_else(|| graphql_core::UnknownName::new("federation version", version))
+            .ok_or_else(|| crate::graphql_core::UnknownName::new("federation version", version))
     }
 }
 

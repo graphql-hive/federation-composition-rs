@@ -1,8 +1,8 @@
 //! Port of `src/supergraph/validation/validation-context.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::utils::collections::IndexMap;
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::{SubgraphStates, SupergraphState};

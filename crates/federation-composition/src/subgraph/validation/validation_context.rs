@@ -2,17 +2,17 @@
 //!
 //! Both TS contexts are objects of closures over locals; here they are structs whose fields are
 //! those locals and whose methods are the closures. They are the `C` (`cx`) of
-//! `graphql_core::Visitor<'a, C>` for the validation rules, so a rule receives the context in
+//! `crate::graphql_core::Visitor<'a, C>` for the validation rules, so a rule receives the context in
 //! every callback instead of capturing it.
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{
+use crate::graphql_core::{
     parse, Ancestor, Definition, DirectiveDefinition, Document, GraphQLError, Kind, Name, TypeDefinition,
 };
+use crate::utils::collections::{IndexMap, IndexSet};
 
 use crate::graphql::type_node_info::{HasTypeNodeInfo, TypeNodeInfo};
 use crate::specifications::federation::{DetectedFederation, FederationVersion, SpecSchema};
@@ -113,11 +113,11 @@ impl<'a> SimpleValidationContext<'a> {
     /// Port mechanism for a TS `throw` inside a rule's callback, which aborts the `visit` and
     /// `validateSubgraph`: records the first error and returns `VisitAction::Break`. The visit of
     /// the rules stops once an error is recorded, and `validate_subgraph` returns it.
-    pub fn throw(&mut self, error: JsError) -> graphql_core::VisitAction {
+    pub fn throw(&mut self, error: JsError) -> crate::graphql_core::VisitAction {
         if self.thrown.is_none() {
             self.thrown = Some(error);
         }
-        graphql_core::VisitAction::Break
+        crate::graphql_core::VisitAction::Break
     }
 
     /// Whether a rule threw (see [`Self::throw`]).
@@ -363,7 +363,7 @@ pub fn create_subgraph_validation_context<'a>(
         }
     }
 
-    let mut leaf_type_names: IndexSet<Atom> = graphql_core::specified_scalar_types()
+    let mut leaf_type_names: IndexSet<Atom> = crate::graphql_core::specified_scalar_types()
         .iter()
         .map(|t| t.name.to_string().into())
         .collect();
@@ -776,11 +776,11 @@ impl<'a> SubgraphValidationContext<'a> {
     /// Port mechanism for a TS `throw` inside a visitor callback (which aborts `visit`): records
     /// the first error and returns `VisitAction::Break`. `visit_with_type_node_info` stops the
     /// whole traversal once an error is recorded, and `validate_subgraph` returns it.
-    pub fn throw(&mut self, error: JsError) -> graphql_core::VisitAction {
+    pub fn throw(&mut self, error: JsError) -> crate::graphql_core::VisitAction {
         if self.thrown.is_none() {
             self.thrown = Some(error);
         }
-        graphql_core::VisitAction::Break
+        crate::graphql_core::VisitAction::Break
     }
 
     /// Takes the error recorded by [`Self::throw`].
@@ -803,10 +803,10 @@ impl<'a> HasTypeNodeInfo<'a> for SubgraphValidationContext<'a> {
 ///
 /// Each rule is a struct holding the locals of the TS factory, built by `new` (the factory body
 /// before `return { ... }`, which may already report errors), and a
-/// `graphql_core::Visitor<'a, SubgraphValidationContext<'a>>` whose `enter`/`leave` are the
+/// `crate::graphql_core::Visitor<'a, SubgraphValidationContext<'a>>` whose `enter`/`leave` are the
 /// returned visitor object. `NAME` is the TS function name, matched against
 /// `__internal.disableValidationRules`.
-pub trait SubgraphRule<'a>: graphql_core::Visitor<'a, SubgraphValidationContext<'a>> + Sized + 'a {
+pub trait SubgraphRule<'a>: crate::graphql_core::Visitor<'a, SubgraphValidationContext<'a>> + Sized + 'a {
     const NAME: &'static str;
     fn new(context: &mut SubgraphValidationContext<'a>) -> Self;
 }
@@ -817,6 +817,6 @@ pub trait SubgraphRule<'a>: graphql_core::Visitor<'a, SubgraphValidationContext<
 /// the rule type itself implements `SimpleRule<'a>` for every `'a`).
 pub trait SimpleRule<'a> {
     const NAME: &'static str;
-    type Visitor: graphql_core::Visitor<'a, SimpleValidationContext<'a>> + 'a;
+    type Visitor: crate::graphql_core::Visitor<'a, SimpleValidationContext<'a>> + 'a;
     fn new(context: &mut SimpleValidationContext<'a>) -> Self::Visitor;
 }

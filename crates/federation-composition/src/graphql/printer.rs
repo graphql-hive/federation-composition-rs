@@ -1,6 +1,6 @@
 //! Port of `src/graphql/printer.ts`: the library's own printer, used for the supergraph SDL.
 //! It differs from graphql-js `print` (e.g. type extensions print as empty strings), so it is
-//! ported here and never replaced by `graphql_core::print`.
+//! ported here and never replaced by `crate::graphql_core::print`.
 //!
 //! PERF: the TS builds a string per node and combines them with `join`, `wrap`, `block` and
 //! `indent` (`str.replace("\n", "\n  ")` on the whole printed block, once per nesting level).
@@ -11,7 +11,7 @@
 //!   separator or `start` is written, then removed again if the part wrote nothing;
 //! - `printArgs` measures the single-line form without the indentation the buffer added.
 
-use graphql_core::{Argument, InputValueDefinition, NodeRef, OperationType};
+use crate::graphql_core::{Argument, InputValueDefinition, NodeRef, OperationType};
 
 /// `printString(string)`: `JSON.stringify(string)`.
 /// NOTE(port): `JSON.stringify` escapes `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, the other C0
@@ -499,7 +499,7 @@ mod tests {
     use super::*;
 
     fn p(sdl: &str) -> String {
-        print(&graphql_core::parse(sdl).unwrap())
+        print(&crate::graphql_core::parse(sdl).unwrap())
     }
 
     #[test]

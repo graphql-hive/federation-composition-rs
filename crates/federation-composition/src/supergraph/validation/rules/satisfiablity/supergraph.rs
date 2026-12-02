@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use graphql_core::OperationType;
+use crate::graphql_core::OperationType;
 
 use super::constants::GraphId;
 use super::contexts::Contexts;

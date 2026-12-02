@@ -9,17 +9,17 @@
 // they are reachable only through the unstable `__internal` module.
 #![allow(missing_docs)]
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::sync::LazyLock;
 
-use crate::utils::collections::IndexSet;
-use graphql_core::{
+use crate::graphql_core::{
     visit_edit, visit_in_parallel_edit, Ancestor, ConstArgument, ConstDirective, ConstObjectField, ConstValue,
     DirectiveDefinition, Document, EditAction, EditVisitor, EnumTypeDefinition, EnumValueDefinition, FieldDefinition,
     InputObjectTypeDefinition, InputValueDefinition, InterfaceTypeDefinition, Name, NamedType, Node, NodeRef,
     ObjectTypeDefinition, OperationType, OperationTypeDefinition, PathKey, ScalarTypeDefinition, SchemaDefinition,
     StringValue, Type, UnionTypeDefinition, VisitInfo,
 };
+use crate::utils::collections::IndexSet;
 
 use crate::graphql::printer::print;
 use crate::subgraph::state::{ArgumentKind, Deprecated, Description};
@@ -564,7 +564,7 @@ fn parse_type_string(ty: &str) -> JsResult<Type> {
             return Ok(parsed);
         }
     }
-    graphql_core::parse_type(ty).map_err(JsError::GraphQL)
+    crate::graphql_core::parse_type(ty).map_err(JsError::GraphQL)
 }
 
 /// `Type : NamedType | "[" Type "]" | Type "!"` (a non-null type cannot be wrapped in another
@@ -605,7 +605,7 @@ fn parse_printed_type(ty: &str, position: &mut usize) -> Option<Type> {
 /// by the subgraph state from the subgraphs' value nodes, so they parse when those nodes are
 /// valid (see [`parse_type_string`]); otherwise this throws the parser's error, like the TS.
 fn parse_const_value_string(value: &str) -> JsResult<ConstValue> {
-    graphql_core::parse_const_value(value).map_err(JsError::GraphQL)
+    crate::graphql_core::parse_const_value(value).map_err(JsError::GraphQL)
 }
 
 fn create_field_node(field: impl AstArg<FieldAst>) -> JsResult<FieldDefinition> {
@@ -873,7 +873,7 @@ fn create_requires_scopes_directive_node(scopes: &[Vec<String>]) -> ConstDirecti
 fn create_tag_directive_node(name: String) -> ConstDirective {
     ConstDirective::new(
         "tag",
-        vec![graphql_core::Argument::new("name", ConstValue::string(name))],
+        vec![crate::graphql_core::Argument::new("name", ConstValue::string(name))],
     )
 }
 
@@ -908,7 +908,7 @@ fn create_deprecated_directive_node(deprecated: &Deprecated) -> ConstDirective {
 fn create_specified_by_directive_node(url: &str) -> ConstDirective {
     ConstDirective::new(
         "specifiedBy",
-        vec![graphql_core::Argument::new("url", ConstValue::string(url))],
+        vec![crate::graphql_core::Argument::new("url", ConstValue::string(url))],
     )
 }
 
@@ -996,7 +996,7 @@ fn create_link_directive_node(link: &LinkAst) -> ConstDirective {
     ConstDirective::new("link", arguments)
 }
 
-fn create_named_type_node(name: impl Into<graphql_core::Atom>) -> NamedType {
+fn create_named_type_node(name: impl Into<crate::graphql_core::Atom>) -> NamedType {
     NamedType::new(name)
 }
 
@@ -1062,7 +1062,7 @@ fn apply_directives(common: CommonDirectivesAst<'_>) -> Vec<ConstDirective> {
 
 /// `buildInDirectives`: the specified directive names.
 static BUILD_IN_DIRECTIVES: LazyLock<IndexSet<Atom>> = LazyLock::new(|| {
-    graphql_core::specified_directives()
+    crate::graphql_core::specified_directives()
         .iter()
         .map(|d| d.name.value.to_string().into())
         .collect()
@@ -1260,7 +1260,7 @@ impl EditVisitor for HideInaccessibleVisitor<'_> {
 }
 
 /// `stripFederation(supergraph)`: removes federation directives and types and hides
-/// `@inaccessible` parts. The visitor callbacks become `graphql_core::EditVisitor` structs.
+/// `@inaccessible` parts. The visitor callbacks become `crate::graphql_core::EditVisitor` structs.
 /// It's safe to look for `link__` and `join__` prefixes as Federation v2 does not allow to
 /// define type names that start with these prefixes.
 pub fn strip_federation(supergraph: &Document) -> Document {
@@ -1309,11 +1309,11 @@ mod tests {
     use super::*;
 
     fn print_js<'a>(node: impl Into<NodeRef<'a>>) -> String {
-        graphql_core::print(node)
+        crate::graphql_core::print(node)
     }
 
     fn sdl(source: &str) -> String {
-        print_js(&graphql_core::parse(source).unwrap())
+        print_js(&crate::graphql_core::parse(source).unwrap())
     }
 
     #[test]
@@ -1477,13 +1477,13 @@ mod tests {
         // A name that is not a GraphQL name can only come from a document that was not parsed.
         assert_eq!(
             parse_type_string("Foo Bar").unwrap_err(),
-            JsError::GraphQL(graphql_core::GraphQLError::new(
+            JsError::GraphQL(crate::graphql_core::GraphQLError::new(
                 "Syntax Error: Expected <EOF>, found Name \"Bar\"."
             ))
         );
         assert_eq!(
             create_default_value(Some("{"), ArgumentKind::Scalar).unwrap_err(),
-            JsError::GraphQL(graphql_core::GraphQLError::new(
+            JsError::GraphQL(crate::graphql_core::GraphQLError::new(
                 "Syntax Error: Expected Name, found <EOF>."
             ))
         );
@@ -1654,7 +1654,7 @@ mod tests {
 
     #[test]
     fn strip_federation_directives_and_types() {
-        let doc = graphql_core::parse(
+        let doc = crate::graphql_core::parse(
             r#"
             schema
               @link(url: "https://specs.apollo.dev/link/v1.0")
@@ -1694,7 +1694,7 @@ mod tests {
 
     #[test]
     fn strip_federation_inaccessible() {
-        let doc = graphql_core::parse(
+        let doc = crate::graphql_core::parse(
             r#"
             schema {
               query: Query
@@ -1793,25 +1793,25 @@ mod tests {
     #[test]
     fn schema_coordinate_from_visit_info() {
         struct Collect(Vec<String>);
-        impl<'a> graphql_core::Visitor<'a> for Collect {
+        impl<'a> crate::graphql_core::Visitor<'a> for Collect {
             fn enter(
                 &mut self,
                 node: NodeRef<'a>,
                 _cx: &mut (),
                 info: &VisitInfo<'a, '_>,
-            ) -> graphql_core::VisitAction {
+            ) -> crate::graphql_core::VisitAction {
                 if let NodeRef::Directive(_) = node {
                     self.0.push(schema_coordinate(info.path, info.ancestors));
                 }
-                graphql_core::VisitAction::Continue
+                crate::graphql_core::VisitAction::Continue
             }
         }
-        let doc = graphql_core::parse(
+        let doc = crate::graphql_core::parse(
             "type A @d { f(a: Int @d): Int @d } enum E { V @d } input I { x: Int @d } directive @x(a: Int @d) on FIELD",
         )
         .unwrap();
         let mut v = Collect(vec![]);
-        graphql_core::visit(&doc, &mut v, &mut ());
+        crate::graphql_core::visit(&doc, &mut v, &mut ());
         assert_eq!(v.0, vec!["A", "A.f.a", "A.f", "E.V", "I.x", "x.a"]);
     }
 }

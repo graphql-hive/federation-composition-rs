@@ -1,7 +1,7 @@
 //! Port of `src/subgraph/validation/rules/known-root-type-rule.ts`.
 
+use crate::graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::IndexSet;
-use graphql_core::{GraphQLError, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 
@@ -29,8 +29,8 @@ impl<'a> SubgraphRule<'a> for KnownRootTypeRule<'a> {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for KnownRootTypeRule<'a> {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::SchemaDefinition])
     }
 
@@ -59,5 +59,5 @@ impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for KnownRootTypeRule<'a> {
 }
 
 fn is_type_definition_or_extension_node(node: NodeRef<'_>) -> bool {
-    graphql_core::is_type_definition_node(node) || graphql_core::is_type_extension_node(node)
+    crate::graphql_core::is_type_definition_node(node) || crate::graphql_core::is_type_extension_node(node)
 }

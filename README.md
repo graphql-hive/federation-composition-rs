@@ -14,8 +14,7 @@ order) as the TypeScript library at the upstream release recorded in [`UPSTREAM`
 
 | Package                                                   | Language   | What it is                                                                                                                                                             |
 | --------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`federation-composition`](crates/federation-composition) | Rust       | The composition library: a module-for-module port of upstream's `src/`.                                                                                                |
-| [`graphql-core`](crates/graphql-core)                     | Rust       | The part of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2 the library needs: AST, lexer, parser, printer, visitor, and `buildSchema`/`assertValidSchema`. |
+| [`federation-composition`](crates/federation-composition) | Rust       | The composition library: a module-for-module port of upstream's `src/`, and in its `graphql_core` module the part of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2 it needs: AST, lexer, parser, printer, visitor, and `buildSchema`/`assertValidSchema`. |
 | [`@lemonberrylabs/federation-composition-wasm`](npm)      | JavaScript | The library compiled to WebAssembly, as a drop-in replacement for `@theguild/federation-composition`.                                                                  |
 
 ### federation-composition
@@ -54,17 +53,15 @@ The other functions upstream's `src/index.ts` exports (`validate`, `compose_sche
 snake_case names; the [crate README](crates/federation-composition/README.md#api) maps each
 one. The Rust examples in this README run as doctests of `federation-composition`.
 
-### graphql-core
+### graphql_core
 
-```toml
-[dependencies]
-graphql-core = "0.1"
-```
-
-Parsing, printing and schema validation behave like graphql-js, including its error messages:
+The graphql-js port is the `federation_composition::graphql_core` module. Parsing, printing and
+schema validation behave like graphql-js, including its error messages:
 
 ```rust
-// README example: graphql-core
+// README example: graphql_core
+use federation_composition::graphql_core;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let document = graphql_core::parse("type Query { hello: String }")?;
     println!("{}", graphql_core::print(&document));
@@ -173,10 +170,11 @@ Four independent checks show that the port behaves like the TypeScript:
 3. **The test suite in Rust.** Upstream's tests are ported to Rust
    ([`tests/suite`](crates/federation-composition/tests/suite)), so the library is tested
    without the WebAssembly bridge: 3,774 tests, 17 ignored (upstream's skipped and todo tests).
-4. **graphql-js differentials.** `graphql-core` is compared with graphql-js 17.0.2 on parsing,
-   printing and errors ([`tests/differential.rs`](crates/graphql-core/tests/differential.rs)), and on
-   building and validating the 1,966 schemas in the conformance corpus
-   ([`tests/schema_differential.rs`](crates/graphql-core/tests/schema_differential.rs)).
+4. **graphql-js differentials.** The `graphql_core` module is compared with graphql-js 17.0.2 on
+   parsing, printing and errors
+   ([`tests/graphql_core/differential.rs`](crates/federation-composition/tests/graphql_core/differential.rs)),
+   and on building and validating the 1,966 schemas in the conformance corpus
+   ([`tests/graphql_core/schema_differential.rs`](crates/federation-composition/tests/graphql_core/schema_differential.rs)).
 
 A deliberate divergence from upstream would be listed, with its reason, in
 [`conformance/known-exceptions.json`](conformance/known-exceptions.json) (empty today). Upstream's
@@ -201,8 +199,7 @@ The procedure for porting a release is [docs/upstream-sync.md](docs/upstream-syn
 
 | Path                                                                       | Contents                                                                                                                       |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| [`crates/federation-composition`](crates/federation-composition)           | The library; `src/` mirrors upstream's `src/` file for file. Tests: `tests/suite`, `tests/corpus.rs`, `tests/js_semantics.rs`. |
-| [`crates/graphql-core`](crates/graphql-core)                               | The graphql-js port; `src/` mirrors graphql-js's files. Differential tests and their generators in `tests/`.                   |
+| [`crates/federation-composition`](crates/federation-composition)           | The library; `src/` mirrors upstream's `src/` file for file, and `src/graphql_core/` mirrors graphql-js's files. Tests: `tests/suite`, `tests/corpus.rs`, `tests/js_semantics.rs`, and the graphql-js differentials and their generators in `tests/graphql_core/`. |
 | [`crates/federation-composition-wasm`](crates/federation-composition-wasm) | wasm-bindgen bindings used by the npm package.                                                                                 |
 | [`npm/`](npm)                                                              | The npm package `@lemonberrylabs/federation-composition-wasm`: the TypeScript shim (`src/`) and its tests (`test/`).           |
 | [`conformance/`](conformance)                                              | The upstream conformance check, the watcher and the known-exceptions list.                                                     |
@@ -219,8 +216,8 @@ export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"   #
 pnpm install
 pnpm conformance     # check out upstream at UPSTREAM, run its tests on wasm, compare native output
 pnpm test:npm        # the npm package's own tests (after pnpm wasm:build, which pnpm conformance runs)
-node crates/graphql-core/tests/gen-corpus.mjs          # graphql-js expected values, from the checkout
-node crates/graphql-core/tests/gen-schema-corpus.mjs   # graphql-js schema expected values, from the corpus
+node crates/federation-composition/tests/graphql_core/gen-corpus.mjs          # graphql-js expected values, from the checkout
+node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs   # graphql-js schema expected values, from the corpus
 cargo test --workspace
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings

@@ -8,8 +8,8 @@
 // TS: nothing in `src/` imports `dependency-graph.ts`.
 #![allow(dead_code)]
 
+use crate::graphql_core::Atom;
 use crate::utils::collections::IndexMap;
-use graphql_core::Atom;
 
 use crate::utils::js::{JsError, JsResult};
 

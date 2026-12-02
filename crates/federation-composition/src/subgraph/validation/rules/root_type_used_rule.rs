@@ -1,10 +1,10 @@
 //! Port of `src/subgraph/validation/rules/root-type-used-rule.ts`.
 
+use crate::graphql_core::{GraphQLError, NodeRef, OperationType, VisitAction, VisitInfo, Visitor};
 use crate::utils::collections::IndexSet;
-use graphql_core::{GraphQLError, NodeRef, OperationType, VisitAction, VisitInfo, Visitor};
 
+use crate::graphql_core::{Definition, OperationTypeDefinition};
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
-use graphql_core::{Definition, OperationTypeDefinition};
 
 /// `RootTypeUsedRule(context)`.
 /// Visitor callbacks: `SchemaDefinition`, `SchemaExtension`.
@@ -25,8 +25,8 @@ impl<'a> SubgraphRule<'a> for RootTypeUsedRule<'a> {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for RootTypeUsedRule<'a> {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::SchemaDefinition, Kind::SchemaExtension])
     }
 
@@ -73,7 +73,7 @@ fn find_default_root_types(definitions: &[Definition]) -> DefaultRootTypes {
             break;
         }
 
-        if graphql_core::is_type_definition_node(definition) {
+        if crate::graphql_core::is_type_definition_node(definition) {
             let name = definition.name().map(|n| n.value.as_str());
             if name == Some("Query") {
                 found_root_types.query = Some("Query".to_string());

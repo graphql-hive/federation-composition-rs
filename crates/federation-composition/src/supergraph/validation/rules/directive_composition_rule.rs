@@ -1,8 +1,8 @@
 //! Port of `src/supergraph/validation/rules/directive-composition-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 use crate::specifications::link::LinkImportKind;
 use crate::supergraph::composition::directive::DirectiveState;

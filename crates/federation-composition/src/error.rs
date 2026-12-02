@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use graphql_core::GraphQLError;
+use crate::graphql_core::GraphQLError;
 
 use crate::utils::js::JsError;
 

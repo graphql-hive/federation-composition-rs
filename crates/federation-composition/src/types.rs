@@ -1,6 +1,6 @@
 //! Port of `src/types.ts`.
 
-use graphql_core::Document;
+use crate::graphql_core::Document;
 
 use crate::utils::js::{JsError, JsResult};
 
@@ -37,7 +37,7 @@ impl ServiceDefinition {
     /// thrown as a `GraphQLError`.
     pub(crate) fn parse(&self) -> JsResult<ParsedService> {
         Ok(ParsedService {
-            type_defs: graphql_core::parse(&self.sdl).map_err(JsError::GraphQL)?,
+            type_defs: crate::graphql_core::parse(&self.sdl).map_err(JsError::GraphQL)?,
             name: self.name.clone(),
             url: self.url.clone(),
         })

@@ -63,7 +63,7 @@ the corpus the last `capture` wrote), `--skip-build` uses the npm package as bui
 | `CONFORMANCE_CORPUS`     | `conformance/out/corpus.jsonl`      | the capture step, `tests/corpus.rs`, the benchmarks                     |
 | `CONFORMANCE_EXCEPTIONS` | `conformance/known-exceptions.json` | both checks                                                             |
 | `UPSTREAM_REPO`          | the upstream GitHub URL             | the checkout and the watcher                                            |
-| `UPSTREAM_DIR`           | `conformance/upstream`              | `crates/graphql-core/tests/gen-*.mjs` (graphql-js and upstream's tests) |
+| `UPSTREAM_DIR`           | `conformance/upstream`              | `crates/federation-composition/tests/graphql_core/gen-*.mjs` (graphql-js and upstream's tests) |
 
 ## Known exceptions
 

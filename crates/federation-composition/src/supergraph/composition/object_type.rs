@@ -1,10 +1,10 @@
 //! Port of `src/supergraph/composition/object-type.ts`.
 
+use crate::graphql_core::Atom;
 use crate::supergraph::composition::common::AtomSet;
-use graphql_core::Atom;
 
+use crate::graphql_core::{Definition, Selection, SelectionSet};
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::{Definition, Selection, SelectionSet};
 
 use super::ast::{
     create_object_type_node, CostAst, FieldArgumentAst, FieldAst, JoinAst, JoinFieldAst, JoinFieldContextArgumentAst,
@@ -2086,7 +2086,7 @@ mod tests {
     }
 
     fn selection_set(source: &str) -> SelectionSet {
-        let document = graphql_core::parse(&format!("query {source}")).expect("valid selection");
+        let document = crate::graphql_core::parse(&format!("query {source}")).expect("valid selection");
         match document.definitions.into_iter().next() {
             Some(Definition::OperationDefinition(op)) => op.selection_set,
             _ => panic!("expected an operation"),

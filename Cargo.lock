@@ -82,7 +82,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 name = "federation-composition"
 version = "0.1.0"
 dependencies = [
- "graphql-core",
+ "ahash",
+ "arcstr",
+ "indexmap",
  "mimalloc",
  "serde",
  "serde_json",
@@ -94,7 +96,6 @@ name = "federation-composition-napi"
 version = "0.0.0"
 dependencies = [
  "federation-composition",
- "graphql-core",
  "mimalloc",
  "napi",
  "napi-build",
@@ -106,7 +107,6 @@ name = "federation-composition-wasm"
 version = "0.1.1"
 dependencies = [
  "federation-composition",
- "graphql-core",
  "js-sys",
  "serde",
  "serde_json",
@@ -212,17 +212,6 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
-]
-
-[[package]]
-name = "graphql-core"
-version = "0.1.0"
-dependencies = [
- "ahash",
- "arcstr",
- "indexmap",
- "serde",
- "serde_json",
 ]
 
 [[package]]

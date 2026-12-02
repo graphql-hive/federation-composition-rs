@@ -3,8 +3,8 @@
 use crate::shared::*;
 
 use federation_composition::__internal::validate::validate;
+use federation_composition::graphql_core::Definition;
 use federation_composition::ValidationResult;
-use graphql_core::Definition;
 
 fn service_a() -> ServiceDefinition {
     service(

@@ -10,14 +10,14 @@
 //! The edges of `replaceEdgeAt` are pushed to the arena without `addEdge` (as in TS, where they
 //! are only placed in the head/tail indexes), see [`Graph::push_edge`].
 
-use graphql_core::Atom;
+use crate::graphql_core::Atom;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use smallvec::SmallVec;
 
+use crate::graphql_core::specified_scalar_type;
 use crate::utils::collections::{IndexMap, IndexSet};
-use graphql_core::specified_scalar_type;
 
 use super::constants::GraphId;
 use super::contexts::{ContextMask, Contexts};

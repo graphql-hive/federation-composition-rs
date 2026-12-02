@@ -1,11 +1,11 @@
 //! Port of `src/supergraph/validation/rules/required-argument-missing-in-some-subgraph-rule.ts`.
 
+use crate::graphql_core::GraphQLError;
 use crate::supergraph::composition::object_type::{ObjectTypeFieldArgState, ObjectTypeFieldState, ObjectTypeState};
 use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::JsResult;
-use graphql_core::GraphQLError;
 
 /// `RequiredArgumentMissingInSomeSubgraph(context, supergraph)`.
 /// Visitor callbacks: `ObjectTypeFieldArg`.

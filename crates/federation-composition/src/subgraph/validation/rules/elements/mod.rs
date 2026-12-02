@@ -23,7 +23,7 @@ pub mod tag;
 // Helpers shared by the rules of this directory. They are not TS functions: each one is a
 // fragment the TS repeats inline in several rules.
 
-use graphql_core::{Ancestor, Kind, NodeRef, PathKey, Type, VisitAction, VisitInfo};
+use crate::graphql_core::{Ancestor, Kind, NodeRef, PathKey, Type, VisitAction, VisitInfo};
 
 use crate::subgraph::validation::validation_context::SubgraphValidationContext;
 use crate::utils::js::{JsError, JsResult};

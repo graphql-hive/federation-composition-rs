@@ -1,13 +1,13 @@
 //! Port of `src/supergraph/validation/rules/interface-field-no-implementation-rule.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::GraphQLError;
 use crate::supergraph::composition::interface_type::InterfaceTypeState;
 use crate::supergraph::composition::object_type::ObjectTypeState;
 use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::{JsError, JsResult};
-use graphql_core::Atom;
-use graphql_core::GraphQLError;
 
 /// `InterfaceFieldNoImplementationRule(context, supergraph)`.
 /// Visitor callbacks: `ObjectType`.

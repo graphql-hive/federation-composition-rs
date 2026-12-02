@@ -2,11 +2,11 @@
 
 use std::rc::Rc;
 
-use crate::utils::collections::IndexMap;
-use graphql_core::{
+use crate::graphql_core::{
     Argument, Definition, Directive as DirectiveNode, DirectiveDefinition, FieldDefinition, GraphQLError,
     InputValueDefinition, Kind, Name, NamedType, Selection, SelectionSet, StringValue, Type, Value,
 };
+use crate::utils::collections::IndexMap;
 
 use crate::graphql::printer::print;
 use crate::subgraph::validation::validation_context::{MarkAsUsedReason, SubgraphValidationContext};
@@ -558,7 +558,7 @@ pub fn parse_fields(fields: &str) -> JsResult<Option<SelectionSet>> {
     } else {
         format!("query {{ {fields} }}")
     };
-    let parsed = graphql_core::parse(&source)?;
+    let parsed = crate::graphql_core::parse(&source)?;
 
     Ok(parsed.definitions.into_iter().find_map(|d| match d {
         Definition::OperationDefinition(op) => Some(op.selection_set),
@@ -603,7 +603,7 @@ pub fn named_type_from_type_node(ty: &Type) -> &NamedType {
 /// `isDirectiveDefinitionNode(node)`.
 // TS: used by `compose-directive.ts`; the ported callers do not need it.
 #[allow(dead_code)]
-pub fn is_directive_definition_node(node: graphql_core::NodeRef<'_>) -> bool {
+pub fn is_directive_definition_node(node: crate::graphql_core::NodeRef<'_>) -> bool {
     node.kind() == Kind::DirectiveDefinition
 }
 
@@ -669,7 +669,7 @@ mod tests {
 
     #[test]
     fn print_output_type_prints_modifiers() {
-        let ty = graphql_core::parse_type("[A!]!").unwrap();
+        let ty = crate::graphql_core::parse_type("[A!]!").unwrap();
         assert_eq!(print_output_type(&ty), "[A!]!");
         assert_eq!(named_type_from_type_node(&ty).name.value, "A");
     }

@@ -1,13 +1,13 @@
 //! Port of `src/subgraph/validation/rules/elements/requires.ts`.
 
 use crate::graphql::printer::print;
+use crate::graphql_core::{Directive, GraphQLError, NodeRef, Value, VisitAction, VisitInfo, Visitor};
 use crate::subgraph::helpers::{
     get_fields_argument, parse_fields, validate_directive_against_original, visit_fields, InterceptDirectiveInfo,
     InterceptFieldInfo, Intercepts, VisitFieldsInterceptor,
 };
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 use crate::utils::js::{JsError, JsResult};
-use graphql_core::{Directive, GraphQLError, NodeRef, Value, VisitAction, VisitInfo, Visitor};
 
 use super::{finish, is_interface_kind, is_object_kind, node_name};
 
@@ -26,8 +26,8 @@ impl<'a> SubgraphRule<'a> for RequiresRules {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for RequiresRules {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::DirectiveDefinition, Kind::Directive])
     }
 

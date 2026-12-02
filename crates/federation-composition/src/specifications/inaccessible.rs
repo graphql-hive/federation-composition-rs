@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use graphql_core::{parse, Definition, DirectiveDefinition, Document};
+use crate::graphql_core::{parse, Definition, DirectiveDefinition, Document};
 
 pub const SDL: &str = r#"
   directive @inaccessible on FIELD_DEFINITION | OBJECT | INTERFACE | UNION | ENUM | ENUM_VALUE | SCALAR | INPUT_OBJECT | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION

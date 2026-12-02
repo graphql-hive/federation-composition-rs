@@ -1,5 +1,10 @@
 //! Port of `src/subgraph/validation/rules/elements/from-context.ts`.
 
+use crate::graphql_core::Atom;
+use crate::graphql_core::{ConstDirective, FieldDefinition, InputValueDefinition, Kind, SelectionSet, Type};
+use crate::graphql_core::{
+    Definition, Directive, GraphQLError, NodeRef, Selection, Value, VisitAction, VisitInfo, Visitor,
+};
 use crate::subgraph::context::parse_context_reference;
 use crate::subgraph::helpers::{
     named_type_from_type_node, parse_fields, print_output_type, validate_directive_against_original,
@@ -8,9 +13,6 @@ use crate::subgraph::state::{FromContext, SpecName, SubgraphType};
 use crate::subgraph::validation::validation_context::{MarkAsUsedReason, SubgraphRule, SubgraphValidationContext};
 use crate::utils::collections::{IndexMap, IndexSet};
 use crate::utils::js::JsResult;
-use graphql_core::Atom;
-use graphql_core::{ConstDirective, FieldDefinition, InputValueDefinition, Kind, SelectionSet, Type};
-use graphql_core::{Definition, Directive, GraphQLError, NodeRef, Selection, Value, VisitAction, VisitInfo, Visitor};
 
 use super::{finish, is_interface_kind, is_object_kind, node_name};
 
@@ -33,8 +35,8 @@ impl<'a> SubgraphRule<'a> for FromContextDirectiveRules {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for FromContextDirectiveRules {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::DirectiveDefinition, Kind::Directive])
     }
 
@@ -1027,7 +1029,7 @@ fn compile_context_values(selection_set: &SelectionSet) -> CompiledContextValues
 #[cfg(test)]
 mod tests {
     use super::*;
-    use graphql_core::{parse, parse_type, Definition};
+    use crate::graphql_core::{parse, parse_type, Definition};
 
     fn selection_set(source: &str) -> SelectionSet {
         let document = parse(source).expect("valid query");

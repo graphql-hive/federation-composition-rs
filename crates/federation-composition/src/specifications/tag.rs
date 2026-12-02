@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use graphql_core::{parse, Definition, DirectiveDefinition, Document};
+use crate::graphql_core::{parse, Definition, DirectiveDefinition, Document};
 
 pub const SDL: &str = r#"
   directive @tag(

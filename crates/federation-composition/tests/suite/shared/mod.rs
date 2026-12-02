@@ -61,8 +61,8 @@ pub use federation_composition::__internal::compose::ParsedService as ServiceDef
 pub use federation_composition::__internal::graphql::sort_sdl::sort_sdl;
 pub use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
 pub use federation_composition::__internal::utils::js::{JsError, JsResult};
+pub use federation_composition::graphql_core::{parse, print, Document, GraphQLError};
 pub use federation_composition::{CompositionFailure, CompositionResult, CompositionSuccess};
-pub use graphql_core::{parse, print, Document, GraphQLError};
 
 /// A JS template literal: replaces each `${name}` with the value of `name`.
 /// `tpl!(s, version)` binds `version` to the variable of that name,

@@ -1,11 +1,11 @@
 //! Port of `src/subgraph/validation/rules/elements/compose-directive.ts`.
 
+use crate::graphql_core::{Definition, Directive, GraphQLError, NodeRef, Value, VisitAction, VisitInfo, Visitor};
 use crate::specifications::link::LinkImportKind;
 use crate::subgraph::helpers::validate_directive_against_original;
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 use crate::utils::collections::IndexMap;
 use crate::utils::js::JsResult;
-use graphql_core::{Definition, Directive, GraphQLError, NodeRef, Value, VisitAction, VisitInfo, Visitor};
 
 use super::finish;
 
@@ -24,8 +24,8 @@ impl<'a> SubgraphRule<'a> for ComposeDirectiveRules {
 
 impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for ComposeDirectiveRules {
     /// PERF: the kinds the callbacks below act on, so `visit_in_parallel` skips the others.
-    fn kinds(&self) -> graphql_core::VisitKinds {
-        use graphql_core::{Kind, VisitKinds};
+    fn kinds(&self) -> crate::graphql_core::VisitKinds {
+        use crate::graphql_core::{Kind, VisitKinds};
         VisitKinds::enter(&[Kind::DirectiveDefinition, Kind::Directive])
     }
 
