@@ -6,6 +6,7 @@ use super::rules::auth_on_context_rule::AuthOnContextRule;
 use super::rules::auth_on_requires_rule::AuthOnRequiresRule;
 use super::rules::contextual_argument_rule::ContextualArgumentRule;
 use super::rules::default_value_uses_inaccessible_rule::DefaultValueUsesInaccessibleRule;
+use super::rules::deprecated_interface_field_implementation_rule::DeprecatedInterfaceFieldImplementationRule;
 use super::rules::directive_composition_rule::DirectiveCompositionRule;
 use super::rules::enum_values_rule::EnumValuesRule;
 use super::rules::extension_with_base::ExtensionWithBaseRule;
@@ -110,6 +111,7 @@ pub fn validate_supergraph(
             supergraph_rule::<SubgraphNameRule>(skip, cx, supergraph)?,
             supergraph_rule::<RequiredArgumentOrFieldIsNotInaccessibleRule>(skip, cx, supergraph)?,
             supergraph_rule::<InterfaceSubtypeRule>(skip, cx, supergraph)?,
+            supergraph_rule::<DeprecatedInterfaceFieldImplementationRule>(skip, cx, supergraph)?,
             supergraph_rule::<NoInaccessibleOnImplementedInterfaceFieldsRule>(skip, cx, supergraph)?,
             supergraph_rule::<ListSizeSlicingArgumentsRule>(skip, cx, supergraph)?,
             supergraph_rule::<ContextualArgumentRule>(skip, cx, supergraph)?,

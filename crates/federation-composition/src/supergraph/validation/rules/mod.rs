@@ -4,6 +4,7 @@ pub mod auth_on_context_rule;
 pub mod auth_on_requires_rule;
 pub mod contextual_argument_rule;
 pub mod default_value_uses_inaccessible_rule;
+pub mod deprecated_interface_field_implementation_rule;
 pub mod directive_composition_rule;
 pub mod enum_values_rule;
 pub mod extension_with_base;

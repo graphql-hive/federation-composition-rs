@@ -7,7 +7,7 @@ It is a port of [`@theguild/federation-composition`](https://github.com/graphql-
 the open source composition library by [The Guild](https://the-guild.dev) ("upstream"). The port
 produces the same supergraph SDL byte for byte and the same errors (message, `extensions.code` and
 order) as the TypeScript library at the upstream release recorded in [`UPSTREAM`](UPSTREAM)
-(v0.27.0). This is checked on every pull request and every week against upstream's own test suite
+(v0.27.3). This is checked on every pull request and every week against upstream's own test suite
 (see [Correctness](#correctness) and [Staying in sync with upstream](#staying-in-sync-with-upstream)).
 
 ## Packages
@@ -161,15 +161,15 @@ Four independent checks show that the port behaves like the TypeScript:
 
 1. **Upstream's test suite on WebAssembly.** Upstream's TypeScript test suite runs unchanged
    against the npm package: every import of upstream's `src/` is redirected to the package, and
-   loading any of upstream's implementation is an error. At v0.27.0: 7,343 passed, 25 skipped,
+   loading any of upstream's implementation is an error. At v0.27.3: 7,376 passed, 25 skipped,
    8 todo, as on upstream's own TypeScript.
 2. **Corpus differential.** Every composition upstream's test suite performs is recorded with its
    TypeScript output, and native Rust must produce identical output for each one
-   ([`tests/corpus.rs`](crates/federation-composition/tests/corpus.rs)). At v0.27.0: 3,567 of
-   3,567 identical.
+   ([`tests/corpus.rs`](crates/federation-composition/tests/corpus.rs)). At v0.27.3: 3,601 of
+   3,601 identical.
 3. **The test suite in Rust.** Upstream's tests are ported to Rust
    ([`tests/suite`](crates/federation-composition/tests/suite)), so the library is tested
-   without the WebAssembly bridge: 3,774 tests, 17 ignored (upstream's skipped and todo tests).
+   without the WebAssembly bridge: 3,798 tests, 17 ignored (upstream's skipped and todo tests).
 4. **graphql-js differentials.** The `graphql_core` module is compared with graphql-js 17.0.2 on
    parsing, printing and errors
    ([`tests/graphql_core/differential.rs`](crates/federation-composition/tests/graphql_core/differential.rs)),
