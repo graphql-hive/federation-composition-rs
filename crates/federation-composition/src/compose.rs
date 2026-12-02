@@ -26,6 +26,15 @@ pub fn compose_services(
     compose_sources(services.into_iter().map(SubgraphSource::from).collect(), internal)
 }
 
+/// [`compose_services`] of SDL subgraphs, each parsed when read and dropped right after (see
+/// `validate_subgraphs`), with the `__internal` options.
+pub fn compose_services_sdl(
+    services: &[crate::types::ServiceDefinition],
+    internal: Option<&InternalOptions>,
+) -> JsResult<CompositionResult> {
+    compose_sources(crate::types::sources(services), internal)
+}
+
 /// [`compose_services`] of SDL or parsed subgraphs.
 pub(crate) fn compose_sources(
     services: Vec<SubgraphSource<'_>>,

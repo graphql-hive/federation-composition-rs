@@ -12,10 +12,15 @@
 //! `node crates/federation-composition-napi/build.mjs` builds the addon.
 #![cfg(not(target_family = "wasm"))]
 
-use federation_composition::__internal::compose::ParsedService;
+use federation_composition::ServiceDefinition;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
 use federation_composition::CompositionResult as CoreResult;
 use napi_derive::napi;
+
+// The addon is a final artifact, so it picks the allocator: mimalloc returns freed memory to the
+// system sooner than the platform allocators, which keeps the process footprint near the heap.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 /// A subgraph: its name, optional URL and SDL.
 #[napi(object)]
@@ -50,25 +55,24 @@ pub struct CompositionResult {
 /// Throws where upstream throws, and for SDL that does not parse.
 #[napi(catch_unwind)]
 pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions>) -> napi::Result<CompositionResult> {
-    let services = services
+    let services: Vec<ServiceDefinition> = services
         .into_iter()
-        .map(|s| {
-            let type_defs = graphql_core::parse(&s.sdl).map_err(|e| napi::Error::from_reason(e.message))?;
-            Ok(ParsedService {
-                name: s.name,
-                url: s.url,
-                type_defs,
-            })
+        .map(|s| ServiceDefinition {
+            name: s.name,
+            url: s.url,
+            sdl: s.sdl,
         })
-        .collect::<napi::Result<Vec<_>>>()?;
+        .collect();
 
-    // The parser enforces the input limits (nesting depth). Only upstream's test suite passes
-    // `__internal`.
+    // Each subgraph's SDL is parsed when composition reads it and the document dropped right after;
+    // a syntax error throws. The parser enforces the input limits (nesting depth). Only upstream's
+    // test suite passes `__internal`.
     let internal = internal.map(|i| CoreInternalOptions {
         disable_validation_rules: i.disable_validation_rules,
     });
-    let result = federation_composition::__internal::compose::compose_services(services, internal.as_ref())
+    let result = federation_composition::__internal::compose::compose_services_sdl(&services, internal.as_ref())
         .map_err(|e| napi::Error::from_reason(e.message()))?;
+    drop(services);
 
     Ok(match result {
         CoreResult::Success(success) => CompositionResult {

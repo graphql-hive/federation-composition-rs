@@ -666,6 +666,17 @@ pub struct SubgraphState {
     pub links: Vec<Link>,
     pub specs: SubgraphSpecs,
     pub federation: SubgraphFederation,
+    /// Every type's name, kind and whether it is an `@interfaceObject`, in `types` order: what
+    /// `TypesOfTheSameKindRule` reads. Set by [`SubgraphState::without_types`], empty before.
+    pub type_kinds: Vec<TypeKindEntry>,
+}
+
+/// A type of a subgraph as `TypesOfTheSameKindRule` sees it, see [`SubgraphState::type_kinds`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypeKindEntry {
+    pub name: Atom,
+    pub kind: TypeKind,
+    pub is_interface_object: bool,
 }
 
 impl SubgraphState {
@@ -692,6 +703,15 @@ impl SubgraphState {
             links: self.links.clone(),
             specs: self.specs.clone(),
             federation: self.federation.clone(),
+            type_kinds: self
+                .types
+                .values()
+                .map(|ty| TypeKindEntry {
+                    name: Atom::from(ty.name()),
+                    kind: ty.kind(),
+                    is_interface_object: matches!(ty, SubgraphType::Interface(i) if i.is_interface_object),
+                })
+                .collect(),
         }
     }
 
@@ -868,6 +888,7 @@ pub fn create_subgraph_state_builder(
             version,
             imports: federation_link.map(|link| link.imports.clone()).unwrap_or_default(),
         },
+        type_kinds: Vec::new(),
     };
 
     let schema_def = type_defs.definitions.iter().find_map(is_schema_definition);

@@ -214,20 +214,19 @@ struct SdlService {
 /// graphql-js `parse` would.
 #[wasm_bindgen]
 pub fn compose_services_sdl(services_json: &[u8], internal_json: Option<String>) -> JsResult<JsValue> {
-    let services = from_json::<Vec<SdlService>>("services", services_json)?
+    let services: Vec<fc::ServiceDefinition> = from_json::<Vec<SdlService>>("services", services_json)?
         .into_iter()
-        .map(|s| {
-            Ok(ParsedService {
-                type_defs: graphql_core::parse(&s.sdl).map_err(ThrownError::graphql)?,
-                name: s.name,
-                url: s.url,
-            })
+        .map(|s| fc::ServiceDefinition {
+            name: s.name,
+            url: s.url,
+            sdl: s.sdl,
         })
-        .collect::<JsResult<Vec<_>>>()?;
-    // The parser enforces the input limits (nesting depth). The documents are dropped as soon as
-    // the subgraph states are built.
-    let result =
-        fc::__internal::compose::compose_services(services, internal(internal_json)?.as_ref()).map_err(thrown)?;
+        .collect();
+    // Each subgraph's SDL is parsed when composition reads it and the document dropped right after;
+    // a syntax error throws its `GraphQLError`. The parser enforces the input limits.
+    let result = fc::__internal::compose::compose_services_sdl(&services, internal(internal_json)?.as_ref())
+        .map_err(thrown)?;
+    drop(services);
 
     let out = js_sys::Object::new();
     let (key, value) = match result {

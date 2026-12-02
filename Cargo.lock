@@ -95,6 +95,7 @@ version = "0.0.0"
 dependencies = [
  "federation-composition",
  "graphql-core",
+ "mimalloc",
  "napi",
  "napi-build",
  "napi-derive",

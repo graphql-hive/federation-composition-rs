@@ -25,6 +25,7 @@ federation-composition = { version = "0.1.0", path = "../federation-composition"
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 napi = "3.16.2"
 napi-derive = "3.7.1"
+mimalloc = "0.1.52"
 
 [build-dependencies]
 napi-build = "2.6.0"

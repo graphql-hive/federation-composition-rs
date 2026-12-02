@@ -600,6 +600,7 @@ mod tests {
                     version: FederationVersion::V2_3,
                     imports: vec![],
                 },
+                type_kinds: Vec::new(),
             })
         }
 

@@ -115,8 +115,13 @@ pub fn assert_field_edge(graph: &Graph<'_>, edge: EdgeId) -> JsResult<()> {
 
 /// No record.
 const NONE: u32 = u32::MAX;
-/// The bit of [`Record::labels`] set for a successful check.
+/// [`Record::meta`]: whether the check succeeded.
 const SUCCESS: u32 = 1 << 31;
+/// [`Record::meta`]: the position of the labels in [`Resolvability::labels`], above the length.
+const LABELS_SHIFT: u32 = 16;
+const LABELS_MASK: u32 = (1 << 15) - 1;
+/// [`Record::meta`]: the number of graphs.
+const LEN_MASK: u32 = (1 << LABELS_SHIFT) - 1;
 
 /// A check of an edge (`setResolvable`): the graphs and labels it was made for, and whether it
 /// succeeded. The only failure recorded is a key failure, whose error is built from the edge.
@@ -124,11 +129,21 @@ const SUCCESS: u32 = 1 << 31;
 struct Record {
     /// The edge's next record, [`NONE`] for its last.
     next: u32,
-    /// `graphs[graphs_at..graphs_at + graphs_len]` of [`Resolvability`], in id order.
-    graphs_at: u32,
-    graphs_len: u32,
-    /// The position of the labels in [`Resolvability::labels`], with [`SUCCESS`].
-    labels: u32,
+    /// The one graph of a one-graph check, or (its index) where its graphs start in
+    /// [`Resolvability::graphs`] (in id order).
+    graphs: GraphNameId,
+    /// The number of graphs, the position of the labels and [`SUCCESS`].
+    meta: u32,
+}
+
+impl Record {
+    fn len(&self) -> usize {
+        (self.meta & LEN_MASK) as usize
+    }
+
+    fn labels(&self) -> usize {
+        ((self.meta >> LABELS_SHIFT) & LABELS_MASK) as usize
+    }
 }
 
 /// `edge.resolvable` of every edge of a graph: each edge's records are a list through
@@ -138,9 +153,21 @@ pub struct Resolvability<'s> {
     /// Per edge, its first record.
     first: Vec<u32>,
     records: Vec<Record>,
+    /// The graph lists of the checks made for more than one graph; a list equal to the one
+    /// before it is stored once.
     graphs: Vec<GraphNameId>,
+    /// Where the last list stored in `graphs` starts.
+    last_graphs: u32,
     /// The distinct label values the records were made for.
     labels: Vec<OverrideLabels<'s>>,
+}
+
+/// Grows `list` by a quarter when it is full: the record lists are the walk's largest
+/// growing arrays, and doubling would leave up to half of them unused at the peak.
+fn reserve_quarter<T>(list: &mut Vec<T>, additional: usize) {
+    if list.capacity() - list.len() < additional {
+        list.reserve_exact((list.len() / 4).max(additional).max(1024));
+    }
 }
 
 impl<'s> Resolvability<'s> {
@@ -158,6 +185,16 @@ impl<'s> Resolvability<'s> {
         })
     }
 
+    /// The graphs a record's check was made for.
+    fn graphs_of<'r>(&'r self, record: &'r Record) -> &'r [GraphNameId] {
+        if record.len() == 1 {
+            std::slice::from_ref(&record.graphs)
+        } else {
+            let at = record.graphs.index();
+            &self.graphs[at..at + record.len()]
+        }
+    }
+
     /// `getResolvability(graphNames, labelValues)`. The caller's `graphNames` is
     /// `concatIfNotExistsString(visitedGraphs, graphName)`, passed as its two parts.
     pub fn get(
@@ -169,12 +206,12 @@ impl<'s> Resolvability<'s> {
     ) -> Option<EdgeResolvabilityResult<'s>> {
         self.records_of(edge)
             .find(|r| {
-                self.graphs[r.graphs_at as usize..(r.graphs_at + r.graphs_len) as usize]
+                self.graphs_of(r)
                     .iter()
                     .all(|&g| g == graph_name || visited_graphs.contains(g))
-                    && self.labels[(r.labels & !SUCCESS) as usize].matches(label_values)
+                    && self.labels[r.labels()].matches(label_values)
             })
-            .map(|r| result(edge, r.labels & SUCCESS != 0))
+            .map(|r| result(edge, r.meta & SUCCESS != 0))
     }
 
     /// `setResolvable(success, graphNames, labelValues, error?)`. A failure is a key failure
@@ -193,14 +230,26 @@ impl<'s> Resolvability<'s> {
                 self.labels.len() - 1
             }
         };
-        let graphs_at = self.graphs.len() as u32;
-        self.graphs.extend(graph_names.iter());
+        assert!(labels as u32 <= LABELS_MASK, "too many label sets");
+        let len = graph_names.iter().count();
+        assert!(len as u32 <= LEN_MASK, "too many graphs");
+        let graphs = if len == 1 {
+            graph_names.iter().next().expect("one graph")
+        } else {
+            let last = &self.graphs[self.last_graphs as usize..];
+            if last.len() != len || !last.iter().copied().eq(graph_names.iter()) {
+                reserve_quarter(&mut self.graphs, len);
+                self.last_graphs = self.graphs.len() as u32;
+                self.graphs.extend(graph_names.iter());
+            }
+            GraphNameId::from_index(self.last_graphs)
+        };
+        reserve_quarter(&mut self.records, 1);
         let at = self.records.len() as u32;
         self.records.push(Record {
             next: NONE,
-            graphs_at,
-            graphs_len: self.graphs.len() as u32 - graphs_at,
-            labels: labels as u32 | if success { SUCCESS } else { 0 },
+            graphs,
+            meta: len as u32 | (labels as u32) << LABELS_SHIFT | if success { SUCCESS } else { 0 },
         });
 
         if self.first.len() <= edge.index() {

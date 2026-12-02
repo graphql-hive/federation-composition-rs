@@ -236,9 +236,14 @@ fn document(type_defs: TypeDefs<'_>) -> JsResult<Document> {
 /// TS ones: a syntax error throws in input order before anything else can, the core errors and
 /// the detection's throw are reported in graph order once every subgraph has been through the
 /// first pass, and the state of one subgraph depends on no other's.
+///
+/// `merge` takes each subgraph's state builder as soon as the subgraph is validated, while no
+/// subgraph has errors yet (the states of a run with errors are never used); the others stay in
+/// `subgraph_state_builders`.
 fn validate_subgraphs(
     subgraphs: Vec<SubgraphSource<'_>>,
     internal: Option<&InternalOptions>,
+    merge: &mut dyn FnMut(SubgraphStateBuilder) -> JsResult<()>,
 ) -> JsResult<Result<ValidatedSubgraphs, Vec<GraphQLError>>> {
     let mut first_pass = Vec::with_capacity(subgraphs.len());
     for SubgraphSource { name, url, type_defs } in subgraphs {
@@ -338,8 +343,11 @@ fn validate_subgraphs(
                 internal,
             )?);
             drop(document);
-            builder.state.shrink_to_fit();
-            subgraph_state_builders.insert(id.into(), builder);
+            if subgraph_errors.is_empty() {
+                merge(builder)?;
+            } else {
+                subgraph_state_builders.insert(id.into(), builder);
+            }
         }
     } else {
         // NOTE(port): `new Map(entries)`: a repeated id keeps its first position and the last
@@ -384,7 +392,7 @@ pub fn validate_subgraph(subgraph: SubgraphInputDefinition) -> JsResult<Vec<Grap
 
 /// [`validate_subgraph`] of an SDL or parsed subgraph.
 pub(crate) fn validate_subgraph_source(subgraph: SubgraphSource<'_>) -> JsResult<Vec<GraphQLError>> {
-    match validate_subgraphs(vec![subgraph], None)? {
+    match validate_subgraphs(vec![subgraph], None, &mut |_| Ok(()))? {
         Err(errors) => Ok(errors),
         Ok(validated) => Ok(validated.subgraph_errors),
     }
@@ -481,11 +489,24 @@ pub(crate) fn validate_to_state(
     subgraphs: Vec<SubgraphSource<'_>>,
     internal: Option<&InternalOptions>,
 ) -> JsResult<Result<ValidatedSupergraph, Vec<GraphQLError>>> {
+    // Each subgraph's state is merged into the supergraph state as soon as it is validated, and
+    // only its metadata is kept (see `SupergraphStateBuilder::merge_subgraph`), so the subgraphs'
+    // full states are never all in memory at once.
+    let mut state = create_supergraph_state_builder();
+    let mut subgraph_states: SubgraphStates = IndexMap::default();
+    let mut merge = |builder: SubgraphStateBuilder| -> JsResult<()> {
+        let full = Rc::new(clean_subgraph_state_from_federation_spec(
+            clean_subgraph_state_from_link_spec(builder.into_state()),
+        ));
+        let without_types = state.merge_subgraph(full)?;
+        subgraph_states.insert(without_types.graph.id.clone(), without_types);
+        Ok(())
+    };
     let ValidatedSubgraphs {
         subgraph_errors,
         detected_federation_spec,
         subgraph_state_builders,
-    } = match validate_subgraphs(subgraphs, internal)? {
+    } = match validate_subgraphs(subgraphs, internal, &mut merge)? {
         Err(errors) => return Ok(Err(errors)),
         Ok(validated) => validated,
     };
@@ -496,21 +517,11 @@ pub(crate) fn validate_to_state(
         return Ok(Err(subgraph_errors));
     }
 
-    // We build the state of the supergraph as we validate the supergraph.
-    // We do it for better performance (less iterations and shit like that).
-    let subgraph_states: SubgraphStates = subgraph_state_builders
-        .into_iter()
-        .map(|(id, builder)| {
-            (
-                id,
-                Rc::new(clean_subgraph_state_from_federation_spec(
-                    clean_subgraph_state_from_link_spec(builder.into_state()),
-                )),
-            )
-        })
-        .collect();
-    // The supergraph state borrows from the subgraph states, so it is created after them.
-    let mut state = create_supergraph_state_builder();
+    // The subgraphs that were not merged while validating (subgraphs sharing an id, see
+    // `validate_subgraphs`), in graph order.
+    for (_, builder) in subgraph_state_builders {
+        merge(builder)?;
+    }
     let supergraph_errors = validate_supergraph(subgraph_states, &mut state, internal)?;
 
     // If supergraph-level errors are detected, we skip the generation of a supergraph.

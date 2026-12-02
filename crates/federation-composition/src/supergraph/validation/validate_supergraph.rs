@@ -61,11 +61,9 @@ pub fn validate_supergraph(
     state: &mut SupergraphStateBuilder,
     internal: Option<&InternalOptions>,
 ) -> JsResult<Vec<GraphQLError>> {
-    let mut context = create_supergraph_validation_context(subgraph_states.clone());
-
-    for subgraph_state in subgraph_states.values() {
-        state.add_subgraph(subgraph_state.clone())?;
-    }
+    // The subgraphs are already merged into `state` (`SupergraphStateBuilder::merge_subgraph`),
+    // and `subgraph_states` are their states without types.
+    let mut context = create_supergraph_validation_context(subgraph_states);
 
     let rules_to_skip: Vec<String> = internal
         .and_then(|i| i.disable_validation_rules.clone())
@@ -77,24 +75,6 @@ pub fn validate_supergraph(
         }
         rule(&mut context);
     }
-
-    // Once visited, a subgraph's types are in the supergraph state, which has what the rules
-    // and the supergraph read from them, so each subgraph state is replaced by one without its
-    // types right away (every holder at once, so the full state is freed).
-    let mut subgraph_states = subgraph_states;
-    for index in 0..subgraph_states.len() {
-        let (id, full) = subgraph_states
-            .get_index(index)
-            .map(|(id, s)| (id.clone(), s.clone()))
-            .expect("in range");
-        state.visit_subgraph_state(&full);
-        let without_types = std::rc::Rc::new(full.without_types());
-        drop(full);
-        state.replace_subgraph_state(&id, &without_types);
-        context.subgraph_states.insert(id.clone(), without_types.clone());
-        subgraph_states.insert(id, without_types);
-    }
-    drop(subgraph_states);
 
     state.compose_supergraph_state()?;
     state.shrink_to_fit();

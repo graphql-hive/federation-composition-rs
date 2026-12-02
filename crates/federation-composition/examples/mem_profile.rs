@@ -6,7 +6,13 @@
 //! takes the live heap past it sleeps `pause-secs` (default 20) so `malloc_history -callTree` can
 //! read the process at that point (run with `MallocStackLogging=1`).
 
-use std::alloc::{GlobalAlloc, Layout, System};
+use std::alloc::{GlobalAlloc, Layout};
+
+// The allocator under the counting one: the system's, or mimalloc with `--features mimalloc`.
+#[cfg(feature = "mimalloc")]
+use mimalloc::MiMalloc as Inner;
+#[cfg(not(feature = "mimalloc"))]
+use std::alloc::System as Inner;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
@@ -27,20 +33,23 @@ unsafe impl GlobalAlloc for Counting {
         if live >= PAUSE_AT.load(Relaxed) && !PAUSED.swap(true, Relaxed) {
             std::thread::sleep(Duration::from_secs(PAUSE_SECS.load(Relaxed) as u64));
         }
-        unsafe { System.alloc(layout) }
+        unsafe { Inner.alloc(layout) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         LIVE.fetch_sub(layout.size(), Relaxed);
-        unsafe { System.dealloc(ptr, layout) }
+        unsafe { Inner.dealloc(ptr, layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         if new_size > layout.size() {
             let live = LIVE.fetch_add(new_size - layout.size(), Relaxed) + new_size - layout.size();
             PEAK.fetch_max(live, Relaxed);
+            if live >= PAUSE_AT.load(Relaxed) && !PAUSED.swap(true, Relaxed) {
+                std::thread::sleep(Duration::from_secs(PAUSE_SECS.load(Relaxed) as u64));
+            }
         } else {
             LIVE.fetch_sub(layout.size() - new_size, Relaxed);
         }
-        unsafe { System.realloc(ptr, layout, new_size) }
+        unsafe { Inner.realloc(ptr, layout, new_size) }
     }
 }
 

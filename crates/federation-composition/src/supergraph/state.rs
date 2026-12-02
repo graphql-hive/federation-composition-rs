@@ -157,6 +157,21 @@ impl SupergraphStateBuilder {
 
     /// `composeSupergraphState()`: runs the builders' `composeSupergraphState` over every
     /// type state (objects, then interfaces; the other builders have none).
+    /// `addSubgraph(subgraph)` then `visitSubgraphState(subgraph)`, then the subgraph's state is
+    /// replaced by the same state without its types ([`SubgraphState::without_types`]), which is
+    /// returned: the supergraph state holds what is read from the types afterwards, so the full
+    /// state is freed here. A subgraph's visit reads no other subgraph, so each is merged as soon
+    /// as it is built.
+    pub fn merge_subgraph(&mut self, full: Rc<SubgraphState>) -> JsResult<Rc<SubgraphState>> {
+        self.add_subgraph(full.clone())?;
+        self.visit_subgraph_state(&full);
+        let without_types = Rc::new(full.without_types());
+        let id = without_types.graph.id.clone();
+        drop(full);
+        self.replace_subgraph_state(&id, &without_types);
+        Ok(without_types)
+    }
+
     /// Replaces the state of subgraph `id` with `subgraph`, the same subgraph without its types
     /// ([`SubgraphState::without_types`]), so the full state can be dropped.
     pub fn replace_subgraph_state(&mut self, id: &str, subgraph: &Rc<SubgraphState>) {
@@ -856,6 +871,7 @@ mod tests {
                 version: FederationVersion::V2_3,
                 imports: vec![],
             },
+            type_kinds: Vec::new(),
         }
     }
 

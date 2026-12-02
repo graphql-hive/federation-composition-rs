@@ -25,7 +25,7 @@ use super::edge::{
     assert_abstract_edge, assert_field_edge, is_abstract_edge, Edge, EdgeId, EdgeResolvabilityResult, Resolvability,
 };
 use super::helpers::{is_truthy_str, score_key_fields};
-use super::moves::{FieldMove, FieldMoveOverride, Move, Moves};
+use super::moves::{FieldMove, FieldMoveOverride, Move, MoveId, Moves};
 use super::node::{
     push_edge_index, EdgeIndexes, FieldName, FieldNames, GraphNameId, GraphNameSet, GraphNames, Node, NodeId,
     NodeTypeState,
@@ -228,6 +228,19 @@ impl FieldEdges {
             Err(_) => &[],
         }
     }
+}
+
+/// The move of an edge `joinSubgraphs` makes: an existing edge's move, or a new one.
+enum JoinMove<'s> {
+    Same(MoveId),
+    Entity(Rc<Selection<'s>>),
+    Abstract(Rc<Selection<'s>>),
+}
+
+/// A run of [`Graph::generate_join_edges`]: a dry run only counts the edges.
+struct JoinRun {
+    dry: bool,
+    count: usize,
 }
 
 /// Nodes with more indirect edges than this get a [`WideIndirectEdges`].
@@ -590,11 +603,26 @@ impl<'s> Graph<'s> {
         }
     }
 
+    /// Adds an edge made by `join_subgraphs` at the end of the edge array, without indexing it;
+    /// a dry run only counts it (and makes no move).
+    fn emit_join_edge(&mut self, run: &mut JoinRun, head: NodeId, r#move: JoinMove<'s>, tail: NodeId) {
+        run.count += 1;
+        if run.dry {
+            return;
+        }
+        let r#move = match r#move {
+            JoinMove::Same(r#move) => r#move,
+            JoinMove::Entity(key_fields) => self.moves.entity(key_fields),
+            JoinMove::Abstract(key_fields) => self.moves.abstract_move(Some(key_fields)),
+        };
+        self.edges.push(Edge::new(head, r#move, tail));
+    }
+
     fn connect_union_or_interface(
         &mut self,
         node_index: usize,
         same_type_name_node_indexes: &[usize],
-        edges_to_add: &mut Vec<Edge>,
+        run: &mut JoinRun,
     ) {
         // `nodesByTypeIndex[nodeIndex]` holds a single node.
         let head_node = NodeId::new(node_index);
@@ -615,8 +643,8 @@ impl<'s> Graph<'s> {
             }
 
             for &edge in &edges {
-                let e = self.edge(edge);
-                edges_to_add.push(Edge::new(e.head, e.r#move, tail_node));
+                let e = *self.edge(edge);
+                self.emit_join_edge(run, e.head, JoinMove::Same(e.r#move), tail_node);
             }
         }
     }
@@ -629,7 +657,7 @@ impl<'s> Graph<'s> {
         node_index: usize,
         same_type_name_node_indexes: &[usize],
         tail_keys: &mut [Option<TailKeys<'s>>],
-        edges_to_add: &mut Vec<Edge>,
+        run: &mut JoinRun,
     ) -> JsResult<()> {
         let head_node = NodeId::new(node_index);
 
@@ -650,11 +678,11 @@ impl<'s> Graph<'s> {
 
             for key_fields in keys.keys.iter() {
                 let r#move = if keys.is_object {
-                    self.moves.entity(key_fields.clone())
+                    JoinMove::Entity(key_fields.clone())
                 } else {
-                    self.moves.abstract_move(Some(key_fields.clone()))
+                    JoinMove::Abstract(key_fields.clone())
                 };
-                edges_to_add.push(Edge::new(head_node, r#move, tail_node));
+                self.emit_join_edge(run, head_node, r#move, tail_node);
             }
         }
 
@@ -947,12 +975,9 @@ impl<'s> Graph<'s> {
         Ok(())
     }
 
-    pub fn join_subgraphs(&mut self) -> JsResult<&mut Self> {
-        // for each entity type, we want to assign one entity node to a matching entity node in other subgraphs
-        // for each interface type, we want to assign one interface node to a matching interface node in other subgraphs
-        let mut edges_to_add: Vec<Edge> = Vec::new();
-        let mut tail_keys: Vec<Option<TailKeys<'s>>> = vec![None; self.nodes.len()];
-
+    /// The edges `joinSubgraphs` connects the subgraphs with, in the order the TS makes them,
+    /// given to [`Self::emit_join_edge`].
+    fn generate_join_edges(&mut self, tail_keys: &mut [Option<TailKeys<'s>>], run: &mut JoinRun) -> JsResult<()> {
         for i in 0..self.nodes.len() {
             let type_node = NodeId::new(i);
             let Some(type_state) = self.node(type_node).type_state else {
@@ -970,7 +995,7 @@ impl<'s> Graph<'s> {
             };
 
             if let Some(interfaces) = entity_interfaces {
-                self.connect_entities(i, &other_nodes_indexes, &mut tail_keys, &mut edges_to_add)?;
+                self.connect_entities(i, &other_nodes_indexes, tail_keys, run)?;
 
                 for &h in &other_nodes_indexes {
                     let head = NodeId::new(h);
@@ -1022,26 +1047,43 @@ impl<'s> Graph<'s> {
                                 }
 
                                 let key_fields = self.selection_resolver.resolve(interface_name, &key.fields)?;
-                                let r#move = self.moves.abstract_move(Some(key_fields));
-                                edges_to_add.push(Edge::new(head, r#move, interface_node));
+                                self.emit_join_edge(run, head, JoinMove::Abstract(key_fields), interface_node);
                             }
                         }
                     }
                 }
             } else if matches!(type_state, NodeTypeState::Union(_) | NodeTypeState::Interface(_)) {
-                self.connect_union_or_interface(i, &other_nodes_indexes, &mut edges_to_add);
+                self.connect_union_or_interface(i, &other_nodes_indexes, run);
             }
         }
 
-        drop(tail_keys);
+        Ok(())
+    }
+
+    pub fn join_subgraphs(&mut self) -> JsResult<&mut Self> {
+        // for each entity type, we want to assign one entity node to a matching entity node in other subgraphs
+        // for each interface type, we want to assign one interface node to a matching interface node in other subgraphs
+        //
+        // PERF: the TS collects the new edges, then adds them last to first. Here a dry run counts
+        // them first (resolving the same keys, so it throws what the TS throws, where it
+        // throws), the edge array grows once to fit them, and the second run writes them at its
+        // end; that region is reversed and indexed in order, which gives each edge the id and
+        // the places in the indexes the TS gives it. No list of edges is held on the side.
+        let mut tail_keys: Vec<Option<TailKeys<'s>>> = vec![None; self.nodes.len()];
+        let mut dry = JoinRun { dry: true, count: 0 };
+        self.generate_join_edges(&mut tail_keys, &mut dry)?;
         // The `@provides` rewiring below adds a few more edges (copies of nodes' edges); the
         // headroom keeps them from doubling the whole array.
-        self.edges
-            .reserve_exact(edges_to_add.len() + edges_to_add.len() / 32 + 1024);
-        while let Some(edge) = edges_to_add.pop() {
-            self.add_edge(edge);
+        self.edges.reserve_exact(dry.count + dry.count / 32 + 1024);
+        let start = self.edges.len();
+        let mut run = JoinRun { dry: false, count: 0 };
+        self.generate_join_edges(&mut tail_keys, &mut run)?;
+        debug_assert_eq!(run.count, dry.count, "the dry run counts every edge");
+        drop(tail_keys);
+        self.edges[start..].reverse();
+        for id in start..self.edges.len() {
+            self.index_edge(EdgeId::new(id));
         }
-        drop(edges_to_add);
 
         // iterate over all edges
         let head_edges_length = self.nodes.len();
@@ -1454,7 +1496,11 @@ impl<'s> Graph<'s> {
     /// Lays out `indirectEdgesOfHead` of every node (see [`Graph::indirect_edges_of_head`]).
     /// Called once the graph is built; edges added or ignored afterwards are not seen.
     pub fn index_indirect_edges(&mut self) {
-        let mut edges = Vec::new();
+        // Counted first, so the array is made at its size instead of growing to it.
+        let count: usize = (0..self.nodes.len())
+            .map(|i| self.scan_indirect_edges(NodeId::new(i)).count())
+            .sum();
+        let mut edges = Vec::with_capacity(count);
         let mut offsets = Vec::with_capacity(self.nodes.len() + 1);
         offsets.push(0);
         for i in 0..self.nodes.len() {
@@ -2136,8 +2182,17 @@ impl<'s> Graph<'s> {
     }
 
     fn add_edge(&mut self, edge: Edge) -> EdgeId {
-        let (head, tail) = (edge.head, edge.tail);
         let edge_id = EdgeId::new(self.edges.len());
+        self.edges.push(edge);
+        self.index_edge(edge_id);
+        edge_id
+    }
+
+    /// Puts an edge already in the edge array into the head and tail lists and the head's
+    /// children index (the indexing part of `addEdge`).
+    fn index_edge(&mut self, edge_id: EdgeId) {
+        let edge = self.edges[edge_id.index()];
+        let (head, tail) = (edge.head, edge.tail);
 
         let head_edges = self.edges_by_head_type_index.list_mut(head.index());
         let edge_index = head_edges.len();
@@ -2162,9 +2217,6 @@ impl<'s> Graph<'s> {
             Move::Entity(_) => {}
             Move::Abstract(_) => push_edge_index(&mut head_node.abstract_edge_indexes, edge_index),
         }
-
-        self.edges.push(edge);
-        edge_id
     }
 
     fn get_indexes_of_type(&self, type_name: &str) -> Option<&Vec<usize>> {

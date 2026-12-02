@@ -1,6 +1,6 @@
 //! Port of `src/supergraph/validation/rules/types-of-the-same-kind-rule.ts`.
 
-use crate::subgraph::state::{SubgraphType, TypeKind};
+use crate::subgraph::state::TypeKind;
 use crate::supergraph::validation::validation_context::SupergraphValidationContext;
 use crate::utils::collections::{IndexMap, IndexSet};
 use graphql_core::Atom;
@@ -13,12 +13,10 @@ pub fn types_of_the_same_kind_rule(context: &mut SupergraphValidationContext) {
         IndexMap::default();
     let mut types_with_conflict: IndexSet<Atom> = IndexSet::default();
 
+    // The subgraph states are the ones without types by now; `type_kinds` lists their types.
     for (_graph, state) in &context.subgraph_states {
-        for ty in state.types.values() {
-            let is_interface_object = match ty {
-                SubgraphType::Interface(i) => i.is_interface_object,
-                _ => false,
-            };
+        for ty in &state.type_kinds {
+            let is_interface_object = ty.is_interface_object;
 
             // `context.graphIdToName(graph)`: `graph` is a key of `subgraphStates`, so this is
             // the name of `state`'s graph and cannot throw.
@@ -27,27 +25,27 @@ pub fn types_of_the_same_kind_rule(context: &mut SupergraphValidationContext) {
                 is_interface_object,
             };
 
-            if let Some(kind_to_graphs) = type_to_kind_with_graphs.get_mut(ty.name()) {
+            if let Some(kind_to_graphs) = type_to_kind_with_graphs.get_mut(ty.name.as_str()) {
                 // Seems like we've already seen this type
-                if let Some(graphs) = kind_to_graphs.get_mut(&ty.kind()) {
+                if let Some(graphs) = kind_to_graphs.get_mut(&ty.kind) {
                     // If we've already seen this kind
                     // Add the graph to the set.
                     graphs.push(graphs_value);
                 } else {
                     // Add the kind to the map of kinds for that type
-                    kind_to_graphs.insert(ty.kind(), vec![graphs_value]);
+                    kind_to_graphs.insert(ty.kind, vec![graphs_value]);
                 }
 
                 // If it has more than 1 kind
                 if kind_to_graphs.len() > 1 {
                     // Add it to the conflict set
-                    types_with_conflict.insert(ty.name().to_string().into());
+                    types_with_conflict.insert(ty.name.clone());
                 }
             } else {
                 // We haven't seen this type yet
                 let mut kinds = IndexMap::default();
-                kinds.insert(ty.kind(), vec![graphs_value]);
-                type_to_kind_with_graphs.insert(ty.name().to_string().into(), kinds);
+                kinds.insert(ty.kind, vec![graphs_value]);
+                type_to_kind_with_graphs.insert(ty.name.clone(), kinds);
             }
         }
     }
