@@ -12,6 +12,7 @@ use crate::specifications::federation::FederationVersion;
 use crate::specifications::link::print_link;
 use crate::specifications::{authenticated, context, cost, inaccessible, join, link, policy, requires_scopes, tag};
 use crate::subgraph::validation::validate_subgraph::InternalOptions;
+use crate::supergraph::state::SupergraphStateBuilder;
 use crate::types::{ParsedService, SubgraphSource};
 use crate::utils::js::{JsError, JsResult};
 use crate::validate::{validate_to_state, ValidatedSupergraph};
@@ -51,8 +52,21 @@ pub(crate) fn compose_sources(
         }
         Ok(validated) => validated,
     };
-    // PERF: the supergraph's definitions are printed as they are built, and each dropped right
-    // after (see the end), so the supergraph document is never in memory with the state.
+    Ok(CompositionResult::Success(create_supergraph(
+        &mut state,
+        federation_version,
+    )?))
+}
+
+/// `createCompositionSuccessReadCacheContainer(createSupergraphDocumentNode(validationResult))`:
+/// the composed types and directives of `state`, wrapped with the schema definition and the
+/// definitions of the specs (link, join, tag...) the supergraph uses.
+/// PERF: the supergraph's definitions are printed as they are built, and each dropped right
+/// after, so the supergraph document is never in memory with the state.
+pub(crate) fn create_supergraph(
+    state: &mut SupergraphStateBuilder,
+    federation_version: FederationVersion,
+) -> JsResult<CompositionSuccess> {
     state.prepare_build();
 
     // NOTE(port): the TS looks for definitions named `Query`, `Mutation` and `Subscription`
@@ -244,13 +258,9 @@ pub(crate) fn compose_sources(
         push(definition);
         Ok(())
     })?;
-    drop(state);
     supergraph_sdl.shrink_to_fit();
 
-    Ok(CompositionResult::Success(CompositionSuccess::from_sdl(
-        supergraph_sdl,
-        block_descriptions,
-    )))
+    Ok(CompositionSuccess::from_sdl(supergraph_sdl, block_descriptions))
 }
 
 /// The block-string descriptions of a printed supergraph, with their position among the

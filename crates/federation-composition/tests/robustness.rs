@@ -281,7 +281,7 @@ fn long_chain_of_object_types_composes() {
         assert!(result.is_success(), "{:?}", messages(&result));
         let filter = federation_composition::SchemaContractFilter::new(["public"], Vec::<String>::new());
         let services = [ServiceDefinition::new("a", sdl.clone())];
-        let contract = federation_composition::compose_schema_contract(&services, &filter, true).unwrap();
+        let contract = federation_composition::compose_schema_contract(&services, &filter, true, None).unwrap();
         assert!(contract.is_success(), "{:?}", messages(&contract));
     });
 }

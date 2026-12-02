@@ -359,11 +359,42 @@ pub struct TagFilterTransformResult {
     pub types_with_inaccessible_applied: IndexSet<Atom>,
 }
 
-/// `(filter.include.size && !hasIntersection(tagsOnNode, filter.include)) ||
-/// (filter.exclude.size && hasIntersection(tagsOnNode, filter.exclude))`.
-fn is_excluded_by_filter(filter: &SchemaContractFilter, tags_on_node: &IndexSet<Atom>) -> bool {
-    (!filter.include.is_empty() && !has_intersection(tags_on_node, &filter.include))
-        || (!filter.exclude.is_empty() && has_intersection(tags_on_node, &filter.exclude))
+// The decisions of a contract filter, shared by every implementation of it
+// (the subgraph transform below and the supergraph state filter), so they cannot drift apart.
+
+/// `isExcludedByFilter(tags, filter)`: fields, enum values, scalars and unions: excluded by
+/// `exclude`, or by a missing `include`.
+pub(crate) fn is_excluded_by_filter(tags: &IndexSet<Atom>, filter: &SchemaContractFilter) -> bool {
+    (!filter.include.is_empty() && !has_intersection(tags, &filter.include))
+        || is_excluded_by_exclude_filter(tags, filter)
+}
+
+/// `isExcludedByExcludeFilter(tags, filter)`: object, interface, input object and enum types:
+/// excluded only by `exclude`, never by a missing `include`.
+pub(crate) fn is_excluded_by_exclude_filter(tags: &IndexSet<Atom>, filter: &SchemaContractFilter) -> bool {
+    !filter.exclude.is_empty() && has_intersection(tags, &filter.exclude)
+}
+
+/// `isArgumentExcludedByFilter(argumentTags, getFieldTags, filter)`: field arguments: for
+/// `include`, an argument without its own `@tag` (in any subgraph) inherits the tags of its field.
+/// Otherwise, including a field would hide all of its untagged arguments (failing composition with
+/// REQUIRED_INACCESSIBLE for required ones). This matches the behavior of Apollo contracts.
+/// For `exclude` no inheritance is needed, as an excluded field is already hidden.
+pub(crate) fn is_argument_excluded_by_filter<'t>(
+    argument_tags: &'t IndexSet<Atom>,
+    get_field_tags: impl FnOnce() -> &'t IndexSet<Atom>,
+    filter: &SchemaContractFilter,
+) -> bool {
+    (!filter.include.is_empty()
+        && !has_intersection(
+            if !argument_tags.is_empty() {
+                argument_tags
+            } else {
+                get_field_tags()
+            },
+            &filter.include,
+        ))
+        || is_excluded_by_exclude_filter(argument_tags, filter)
 }
 
 /// `ObjectLikeNode`: object, interface and input object definitions and extensions.
@@ -473,20 +504,11 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
                 object_like_name, field_like_name, node.name.value
             ));
 
-            // For the include filter, an argument without its own `@tag` (in any subgraph)
-            // inherits the tags of its field. Otherwise, including a field would hide all of its
-            // untagged arguments (failing composition with REQUIRED_INACCESSIBLE for required ones).
-            // This matches the behavior of Apollo contracts.
-            // For the exclude filter no inheritance is needed, as an excluded field is already hidden.
-            let tags_for_include = if !tags_on_node.is_empty() {
-                tags_on_node
-            } else {
-                get_tags_for_schema_coordinate(&format!("{}.{}", object_like_name, field_like_name))
-            };
-
-            if (!filter.include.is_empty() && !has_intersection(tags_for_include, &filter.include))
-                || (!filter.exclude.is_empty() && has_intersection(tags_on_node, &filter.exclude))
-            {
+            if is_argument_excluded_by_filter(
+                tags_on_node,
+                || get_tags_for_schema_coordinate(&format!("{}.{}", object_like_name, field_like_name)),
+                filter,
+            ) {
                 return InputValueDefinition {
                     directives: transform_tag_directives.call(&node.directives, true),
                     ..node.clone()
@@ -550,7 +572,7 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
                     return field_node;
                 }
 
-                if is_excluded_by_filter(filter, tags_on_node) {
+                if is_excluded_by_filter(tags_on_node, filter) {
                     return FieldDefinition {
                         directives: transform_tag_directives.call(&field_node.directives, true),
                         ..field_node
@@ -589,7 +611,7 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
                     return field_node.clone();
                 }
 
-                if is_excluded_by_filter(filter, tags_on_node) {
+                if is_excluded_by_filter(tags_on_node, filter) {
                     return InputValueDefinition {
                         directives: transform_tag_directives.call(&field_node.directives, true),
                         ..field_node.clone()
@@ -613,7 +635,7 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
                 _ => {}
             }
 
-            let new_directives = if !filter.exclude.is_empty() && has_intersection(tags_on_node, &filter.exclude) {
+            let new_directives = if is_excluded_by_exclude_filter(tags_on_node, filter) {
                 let directives = transform_tag_directives
                     .call(node_directives, !types_with_inaccessible_applied.contains(type_name));
                 types_with_inaccessible_applied.insert(type_name.clone());
@@ -675,7 +697,7 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
                         let tags_on_node =
                             get_tags_for_schema_coordinate(&format!("{}.{}", node_name, value_node.name.value));
 
-                        if is_excluded_by_filter(filter, tags_on_node) {
+                        if is_excluded_by_filter(tags_on_node, filter) {
                             return EnumValueDefinition {
                                 directives: transform_tag_directives.call(&value_node.directives, true),
                                 ..value_node.clone()
@@ -691,7 +713,7 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
                     })
                     .collect();
 
-                if !filter.exclude.is_empty() && has_intersection(tags_on_node, &filter.exclude) {
+                if is_excluded_by_exclude_filter(tags_on_node, filter) {
                     if let Some(directives) = definition_directives_mut(&mut new_node) {
                         *directives = transform_tag_directives.call(node_directives, true);
                     }
@@ -713,7 +735,7 @@ pub fn apply_tag_filter_to_inaccessible_transform_on_subgraph_schema(
                 let tags_on_node = get_tags_for_schema_coordinate(definition_name(node));
                 let node_directives = definition_directives(node);
 
-                let directives = if is_excluded_by_filter(filter, tags_on_node) {
+                let directives = if is_excluded_by_filter(tags_on_node, filter) {
                     transform_tag_directives.call(node_directives, true)
                 } else {
                     transform_tag_directives.call(node_directives, false)

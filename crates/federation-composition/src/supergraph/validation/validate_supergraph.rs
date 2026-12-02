@@ -151,6 +151,31 @@ pub fn validate_supergraph(
 }
 
 /// Applies the supergraph state writes the rules recorded during a visit, in order.
+/// `validateInaccessibleUsage(subgraphStates, supergraph)`: runs only the rules whose outcome
+/// depends on `@inaccessible` (`inaccessibleRules`), on a supergraph state that already passed
+/// the full validation and then got more `@inaccessible` applied. Every other rule reads nothing
+/// a schema contract changes, so it passes for a contract whenever it passed for the graph the
+/// contract is made of.
+pub fn validate_inaccessible_usage(
+    subgraph_states: SubgraphStates,
+    supergraph: &SupergraphState,
+) -> JsResult<Vec<GraphQLError>> {
+    let mut context = create_supergraph_validation_context(subgraph_states);
+    {
+        let cx = &mut context;
+        let mut visitors: Vec<Box<dyn SupergraphVisitor<'_> + '_>> = vec![
+            supergraph_rule::<EnumValuesRule>(&[], cx, supergraph)?,
+            supergraph_rule::<DefaultValueUsesInaccessibleRule>(&[], cx, supergraph)?,
+            supergraph_rule::<OnlyInaccessibleChildrenRule>(&[], cx, supergraph)?,
+            supergraph_rule::<ReferencedInaccessibleRule>(&[], cx, supergraph)?,
+            supergraph_rule::<RequiredArgumentOrFieldIsNotInaccessibleRule>(&[], cx, supergraph)?,
+            supergraph_rule::<NoInaccessibleOnImplementedInterfaceFieldsRule>(&[], cx, supergraph)?,
+        ];
+        visit_supergraph_state(supergraph, cx, &mut visitors)?;
+    }
+    Ok(context.collect_reported_errors())
+}
+
 fn apply_state_updates(context: &mut SupergraphValidationContext, state: &mut SupergraphStateBuilder) {
     let updates = context.take_state_updates();
     if updates.is_empty() {

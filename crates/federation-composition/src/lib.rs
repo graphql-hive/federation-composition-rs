@@ -161,22 +161,46 @@ pub fn sort_sdl(doc: &crate::graphql_core::Document) -> Result<crate::graphql_co
 
 pub use contracts::tag_extraction::SchemaContractFilter;
 
+pub use contracts::schema_contract::{ComposeSchemaContractOptions, ComposedWithContracts, SchemaContract};
+
 /// Composes a schema contract: upstream's `composeSchemaContract(services, tagFilter,
-/// removeUnreachableTypes)`. The subgraphs are filtered with `tag_filter`
+/// removeUnreachableTypes, options)`. The subgraphs are filtered with `tag_filter`
 /// ([`apply_tag_filter_on_subgraphs`]) and composed; with `remove_unreachable_types` (upstream's
-/// default is `true`), types the public schema cannot reach become `@inaccessible`.
+/// default is `true`), types the public schema cannot reach become `@inaccessible`. See
+/// [`ComposeSchemaContractOptions`] for `options`.
 ///
 /// `Err` where upstream throws.
 pub fn compose_schema_contract(
     services: &[ServiceDefinition],
     tag_filter: &SchemaContractFilter,
     remove_unreachable_types: bool,
+    options: Option<&ComposeSchemaContractOptions>,
 ) -> Result<CompositionResult, Error> {
     let _scope = crate::graphql_core::InternScope::enter();
     Ok(contracts::schema_contract::compose_schema_contract(
         types::parse_services(services)?,
         tag_filter,
         remove_unreachable_types,
+        options,
+    )?)
+}
+
+/// Composes a supergraph and its schema contracts: upstream's
+/// `composeServicesWithContracts(services, contracts)`. The result is the same as
+/// [`compose_services`] followed by [`compose_schema_contract`] for each contract, but each
+/// contract is derived from the composed supergraph instead of composing all the subgraphs again,
+/// and only the rules about `@inaccessible` run for it. When the subgraphs fail to compose, each
+/// contract is composed from the subgraphs.
+///
+/// `Err` where upstream throws.
+pub fn compose_services_with_contracts(
+    services: &[ServiceDefinition],
+    contracts: &[SchemaContract],
+) -> Result<ComposedWithContracts, Error> {
+    let _scope = crate::graphql_core::InternScope::enter();
+    Ok(contracts::schema_contract::compose_services_with_contracts(
+        &types::parse_services(services)?,
+        contracts,
     )?)
 }
 
@@ -256,7 +280,7 @@ pub mod __internal {
 
         /// `src/contracts/schema-contract.ts`.
         pub mod schema_contract {
-            pub use crate::contracts::schema_contract::compose_schema_contract;
+            pub use crate::contracts::schema_contract::{compose_schema_contract, compose_services_with_contracts};
         }
 
         /// `src/contracts/tag-extraction.ts`.

@@ -320,12 +320,14 @@ pub fn contains_supergraph_spec(sdl: &str) -> bool {
 
 // contracts/
 
-/// `composeSchemaContract(services, tagFilter, removeUnreachableTypes)` → `CompositionOut`.
+/// `composeSchemaContract(services, tagFilter, removeUnreachableTypes, { skipSatisfiability })`
+/// → `CompositionOut`.
 #[wasm_bindgen]
 pub fn compose_schema_contract(
     services_json: &[u8],
     tag_filter_json: &str,
     remove_unreachable_types: bool,
+    skip_satisfiability: bool,
 ) -> JsResult<JsValue> {
     let services = services(services_json)?;
     let filter = tag_filter(tag_filter_json)?;
@@ -333,9 +335,42 @@ pub fn compose_schema_contract(
         services,
         &filter,
         remove_unreachable_types,
+        Some(&fc::ComposeSchemaContractOptions { skip_satisfiability }),
     )
     .map_err(thrown)?;
     Ok(composition_out(result))
+}
+
+/// A contract of `composeServicesWithContracts`: its filter's tags and `removeUnreachableTypes`.
+#[derive(Deserialize)]
+struct ContractIn {
+    include: Vec<String>,
+    exclude: Vec<String>,
+    #[serde(rename = "removeUnreachableTypes")]
+    remove_unreachable_types: Option<bool>,
+}
+
+/// `composeServicesWithContracts(services, contracts)` → the `CompositionOut` of the supergraph,
+/// then those of the contracts, in their order.
+#[wasm_bindgen]
+pub fn compose_services_with_contracts(services_json: &[u8], contracts_json: &str) -> JsResult<js_sys::Array> {
+    let services = services(services_json)?;
+    let contracts: Vec<ContractIn> = from_json("contracts", contracts_json.as_bytes())?;
+    let contracts: Vec<fc::SchemaContract> = contracts
+        .into_iter()
+        .map(|contract| fc::SchemaContract {
+            filter: SchemaContractFilter::new(contract.include, contract.exclude),
+            remove_unreachable_types: contract.remove_unreachable_types,
+        })
+        .collect();
+    let result = fc::__internal::contracts::schema_contract::compose_services_with_contracts(&services, &contracts)
+        .map_err(thrown)?;
+    let out = js_sys::Array::new();
+    out.push(&composition_out(result.supergraph));
+    for contract in result.contracts {
+        out.push(&composition_out(contract));
+    }
+    Ok(out)
 }
 
 /// `addInaccessibleToUnreachableTypes(resolveName, compositionResult)` → the

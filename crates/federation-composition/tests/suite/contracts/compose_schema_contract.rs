@@ -3,6 +3,7 @@
 use crate::shared::*;
 
 use federation_composition::__internal::contracts::schema_contract::compose_schema_contract;
+use federation_composition::ComposeSchemaContractOptions;
 
 // TS: the spec file's top-level `describe` block has the file's name.
 #[allow(clippy::module_inception)]
@@ -39,6 +40,7 @@ mod compose_schema_contract {
             ],
             &contract_filter(&["a"], &[]),
             true,
+            None,
         )
         .unwrap();
 
@@ -151,6 +153,7 @@ mod compose_schema_contract {
             )],
             &contract_filter(&[], &["internal"]),
             true,
+            None,
         )
         .unwrap();
 
@@ -209,6 +212,7 @@ mod compose_schema_contract {
             ],
             &contract_filter(&[], &["exclude"]),
             true,
+            None,
         )
         .unwrap();
 
@@ -340,6 +344,7 @@ mod compose_schema_contract {
             ],
             &contract_filter(&[], &["exclude"]),
             true,
+            None,
         )
         .unwrap();
 
@@ -475,6 +480,7 @@ mod compose_schema_contract {
             ],
             &contract_filter(&["include"], &[]),
             true,
+            None,
         )
         .unwrap();
 
@@ -606,6 +612,7 @@ mod compose_schema_contract {
             ],
             &contract_filter(&["include"], &[]),
             true,
+            None,
         )
         .unwrap();
 
@@ -739,6 +746,7 @@ mod compose_schema_contract {
             ],
             &contract_filter(&["include"], &[]),
             false,
+            None,
         )
         .unwrap();
 
@@ -857,6 +865,7 @@ mod compose_schema_contract {
             )],
             &contract_filter(&["public"], &[]),
             true,
+            None,
         )
         .unwrap();
 
@@ -893,6 +902,7 @@ mod compose_schema_contract {
             )],
             &contract_filter(&["public"], &[]),
             true,
+            None,
         )
         .unwrap();
 
@@ -930,6 +940,7 @@ mod compose_schema_contract {
             )],
             &contract_filter(&["public"], &[]),
             true,
+            None,
         )
         .unwrap();
 
@@ -967,6 +978,7 @@ mod compose_schema_contract {
             )],
             &contract_filter(&[], &["internal"]),
             true,
+            None,
         )
         .unwrap();
 
@@ -1003,6 +1015,7 @@ mod compose_schema_contract {
             )],
             &contract_filter(&["public"], &[]),
             true,
+            None,
         )
         .unwrap();
 
@@ -1014,5 +1027,176 @@ mod compose_schema_contract {
       ]
     "#,
         );
+    }
+}
+
+// TS: `describe("composeSchemaContract: errors introduced by the contract")`.
+mod compose_schema_contract_errors_introduced_by_the_contract {
+    use super::*;
+
+    const LINK: &str = r#"
+    extend schema
+      @link(
+        url: "https://specs.apollo.dev/federation/v2.3"
+        import: ["@key", "@tag"]
+      )
+  "#;
+
+    // These compose as a base graph but fail as a contract. They come from the
+    // @inaccessible rules, which must keep running when satisfiability is skipped.
+
+    /// `excluded type is still referenced by an included field`.
+    const REFERENCED: &str = r#"
+        type Query {
+          a: A @tag(name: "public")
+        }
+        type A @tag(name: "internal") {
+          id: ID!
+        }
+      "#;
+
+    /// `required argument is excluded`.
+    const REQUIRED: &str = r#"
+        type Query {
+          a(id: ID! @tag(name: "internal")): String @tag(name: "public")
+        }
+      "#;
+
+    /// `every Query field is excluded`.
+    const ONLY_CHILDREN: &str = r#"
+        type Query {
+          a: String @tag(name: "internal")
+        }
+      "#;
+
+    /// The body of each `test`: `composeSchemaContract([{ name: "a", typeDefs: parse(link + sdl) }],
+    /// excludeInternal, true, { skipSatisfiability })` reports `code`.
+    fn check(sdl: &str, code: &str, skip_satisfiability: bool) {
+        let result = compose_schema_contract(
+            vec![service("a", parse(&format!("{LINK}{sdl}")).unwrap())],
+            &contract_filter(&[], &["internal"]),
+            true,
+            Some(&ComposeSchemaContractOptions { skip_satisfiability }),
+        )
+        .unwrap();
+
+        assert_errors_contain(result.errors(), &[ErrorMatcher::new().code(code)]);
+    }
+
+    // TS: `excluded type is still referenced by an included field (skipSatisfiability: false)`.
+    #[test]
+    fn excluded_type_is_still_referenced_by_an_included_field_skip_satisfiability_false() {
+        check(REFERENCED, "REFERENCED_INACCESSIBLE", false);
+    }
+
+    // TS: `excluded type is still referenced by an included field (skipSatisfiability: true)`.
+    #[test]
+    fn excluded_type_is_still_referenced_by_an_included_field_skip_satisfiability_true() {
+        check(REFERENCED, "REFERENCED_INACCESSIBLE", true);
+    }
+
+    // TS: `required argument is excluded (skipSatisfiability: false)`.
+    #[test]
+    fn required_argument_is_excluded_skip_satisfiability_false() {
+        check(REQUIRED, "REQUIRED_INACCESSIBLE", false);
+    }
+
+    // TS: `required argument is excluded (skipSatisfiability: true)`.
+    #[test]
+    fn required_argument_is_excluded_skip_satisfiability_true() {
+        check(REQUIRED, "REQUIRED_INACCESSIBLE", true);
+    }
+
+    // TS: `every Query field is excluded (skipSatisfiability: false)`.
+    #[test]
+    fn every_query_field_is_excluded_skip_satisfiability_false() {
+        check(ONLY_CHILDREN, "ONLY_INACCESSIBLE_CHILDREN", false);
+    }
+
+    // TS: `every Query field is excluded (skipSatisfiability: true)`.
+    #[test]
+    fn every_query_field_is_excluded_skip_satisfiability_true() {
+        check(ONLY_CHILDREN, "ONLY_INACCESSIBLE_CHILDREN", true);
+    }
+}
+
+// TS: `describe("composeSchemaContract: skipSatisfiability")`.
+mod compose_schema_contract_skip_satisfiability {
+    use super::*;
+
+    // An unsatisfiable graph: "feed" requires User.name, but cannot reach "users"
+    // because the key includes a field "feed" only has as @external.
+    fn services() -> Vec<ServiceDefinition> {
+        vec![
+            service(
+                "users",
+                parse(
+                    r#"
+        extend schema
+          @link(
+            url: "https://specs.apollo.dev/federation/v2.3"
+            import: ["@key"]
+          )
+
+        type Query {
+          users: [User]
+        }
+
+        type User @key(fields: "id name") {
+          id: ID!
+          name: String!
+        }
+      "#,
+                )
+                .unwrap(),
+            ),
+            service(
+                "feed",
+                parse(
+                    r#"
+        extend schema
+          @link(
+            url: "https://specs.apollo.dev/federation/v2.3"
+            import: ["@key", "@external", "@requires"]
+          )
+
+        type Query {
+          usersByIds(ids: [ID!]!): [User!]!
+        }
+
+        extend type User @key(fields: "id") {
+          id: ID @external
+          name: String! @external
+          comments: [String] @requires(fields: "name")
+        }
+      "#,
+                )
+                .unwrap(),
+            ),
+        ]
+    }
+
+    #[test]
+    fn runs_satisfiability_by_default() {
+        let result = compose_schema_contract(services(), &contract_filter(&[], &[]), true, None).unwrap();
+
+        assert_errors_contain(result.errors(), &[ErrorMatcher::new().code("SATISFIABILITY_ERROR")]);
+    }
+
+    #[test]
+    fn skips_satisfiability_when_asked() {
+        // Only safe when the base graph already passed composition.
+        // This graph does not, which is how the test can see the check was skipped.
+        let result = compose_schema_contract(
+            services(),
+            &contract_filter(&[], &[]),
+            true,
+            Some(&ComposeSchemaContractOptions {
+                skip_satisfiability: true,
+            }),
+        )
+        .unwrap();
+
+        assert_eq!(result.errors(), None);
     }
 }

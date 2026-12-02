@@ -669,6 +669,10 @@ pub struct SubgraphState {
     /// Every type's name, kind and whether it is an `@interfaceObject`, in `types` order: what
     /// `TypesOfTheSameKindRule` reads. Set by [`SubgraphState::without_types`], empty before.
     pub type_kinds: Vec<TypeKindEntry>,
+    /// The `@tag`s of the fields that have any, by type and field name: what the contract filter
+    /// of `composeServicesWithContracts` reads of a subgraph's types
+    /// (`getFieldTagsInGraph`). Set by [`SubgraphState::without_types`], empty before.
+    pub field_tags: IndexMap<Atom, IndexMap<Atom, IndexSet<Atom>>>,
 }
 
 /// A type of a subgraph as `TypesOfTheSameKindRule` sees it, see [`SubgraphState::type_kinds`].
@@ -710,6 +714,23 @@ impl SubgraphState {
                     name: Atom::from(ty.name()),
                     kind: ty.kind(),
                     is_interface_object: matches!(ty, SubgraphType::Interface(i) if i.is_interface_object),
+                })
+                .collect(),
+            field_tags: self
+                .types
+                .iter()
+                .filter_map(|(name, ty)| {
+                    let tags: IndexMap<Atom, IndexSet<Atom>> = match ty {
+                        SubgraphType::Object(t) => tagged_fields(t.fields.iter().map(|(n, f)| (n, &f.details().tags))),
+                        SubgraphType::Interface(t) => {
+                            tagged_fields(t.fields.iter().map(|(n, f)| (n, &f.details().tags)))
+                        }
+                        SubgraphType::InputObject(t) => {
+                            tagged_fields(t.fields.iter().map(|(n, f)| (n, &f.details().tags)))
+                        }
+                        _ => return None,
+                    };
+                    (!tags.is_empty()).then(|| (name.clone(), tags))
                 })
                 .collect(),
         }
@@ -889,6 +910,7 @@ pub fn create_subgraph_state_builder(
             imports: federation_link.map(|link| link.imports.clone()).unwrap_or_default(),
         },
         type_kinds: Vec::new(),
+        field_tags: IndexMap::default(),
     };
 
     let schema_def = type_defs.definitions.iter().find_map(is_schema_definition);
@@ -3440,6 +3462,14 @@ fn decide_on_root_type_name(schema_def: Option<&SchemaDefinition>, kind: Operati
 /// `hasInterfaceObjectDirective(node)` for an object type definition.
 fn has_interface_object_directive(directives: &[DirectiveNode]) -> bool {
     directives.iter().any(|d| d.name.value == "interfaceObject")
+}
+
+/// The fields with `@tag`s, and their tags (see [`SubgraphState::field_tags`]).
+fn tagged_fields<'a>(fields: impl Iterator<Item = (&'a Atom, &'a IndexSet<Atom>)>) -> IndexMap<Atom, IndexSet<Atom>> {
+    fields
+        .filter(|(_, tags)| !tags.is_empty())
+        .map(|(name, tags)| (name.clone(), tags.clone()))
+        .collect()
 }
 
 #[cfg(test)]
