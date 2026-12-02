@@ -168,14 +168,21 @@ pub struct FieldMoveOverride<'s> {
 pub struct FieldMove<'s> {
     pub type_name: &'s str,
     pub field_name: FieldName<'s>,
-    pub requires: Option<Rc<Selection<'s>>>,
-    pub provides: Option<Rc<Selection<'s>>>,
-    /// `_override` (the `override` getter/setter). Boxed: few fields have one.
-    pub r#override: Option<Box<FieldMoveOverride<'s>>>,
     pub provided: bool,
+    /// `requires`, `provides`, `override` and the required contexts, which few fields have:
+    /// `None` when the field has none of them.
+    rare: Option<Box<FieldMoveRare<'s>>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct FieldMoveRare<'s> {
+    requires: Option<Rc<Selection<'s>>>,
+    provides: Option<Rc<Selection<'s>>>,
+    /// `_override` (the `override` getter/setter).
+    r#override: Option<FieldMoveOverride<'s>>,
     /// Mask of contexts that have to be set by an ancestor for the field's `@fromContext`
-    /// arguments to be resolvable; `None` for none (most fields).
-    required_contexts: Option<Box<ContextMask>>,
+    /// arguments to be resolvable.
+    required_contexts: ContextMask,
 }
 
 impl<'s> FieldMove<'s> {
@@ -188,21 +195,40 @@ impl<'s> FieldMove<'s> {
         provided: bool,
         required_contexts: ContextMask,
     ) -> Self {
+        let rare = FieldMoveRare {
+            requires,
+            provides,
+            r#override,
+            required_contexts,
+        };
         FieldMove {
             type_name,
             field_name,
-            requires,
-            provides,
-            r#override: r#override.map(Box::new),
             provided,
-            required_contexts: (!required_contexts.is_zero()).then(|| Box::new(required_contexts)),
+            rare: (rare != FieldMoveRare::default()).then(|| Box::new(rare)),
         }
+    }
+
+    pub fn requires(&self) -> Option<&Rc<Selection<'s>>> {
+        self.rare.as_ref()?.requires.as_ref()
+    }
+
+    pub fn provides(&self) -> Option<&Rc<Selection<'s>>> {
+        self.rare.as_ref()?.provides.as_ref()
+    }
+
+    pub fn r#override(&self) -> Option<&FieldMoveOverride<'s>> {
+        self.rare.as_ref()?.r#override.as_ref()
+    }
+
+    pub fn set_override(&mut self, r#override: FieldMoveOverride<'s>) {
+        self.rare.get_or_insert_with(Box::default).r#override = Some(r#override);
     }
 
     /// The mask of contexts the field's `@fromContext` arguments need.
     pub fn required_contexts(&self) -> &ContextMask {
         static ZERO: std::sync::LazyLock<ContextMask> = std::sync::LazyLock::new(ContextMask::zero);
-        self.required_contexts.as_deref().unwrap_or(&ZERO)
+        self.rare.as_ref().map_or(&ZERO, |rare| &rare.required_contexts)
     }
 }
 
@@ -211,11 +237,11 @@ impl fmt::Display for FieldMove<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.field_name.as_str())?;
 
-        if let Some(requires) = &self.requires {
+        if let Some(requires) = self.requires() {
             write!(f, " @require({requires})")?;
         }
 
-        if let Some(provides) = &self.provides {
+        if let Some(provides) = self.provides() {
             write!(f, " @provides({provides})")?;
         }
 
@@ -223,7 +249,7 @@ impl fmt::Display for FieldMove<'_> {
             f.write_str(" @provided")?;
         }
 
-        if let Some(r#override) = &self.r#override {
+        if let Some(r#override) = self.r#override() {
             // `${null}` is "null".
             write!(f, " @override(label: {}", r#override.label.unwrap_or("null"))?;
             write!(f, ", on: {})", r#override.value)?;

@@ -346,7 +346,7 @@ impl<'s> MoveValidator<'s> {
         let Some(field_move) = self.supergraph.move_of(edge).as_field() else {
             return true;
         };
-        let Some(r#override) = &field_move.r#override else {
+        let Some(r#override) = field_move.r#override() else {
             return true;
         };
 
@@ -427,7 +427,7 @@ impl<'s> MoveValidator<'s> {
             }
         }
 
-        let resolvability = graph.get_resolvability(edge, visited_graphs, tail.graph_name_id, label_values);
+        let resolvability = graph.get_resolvability(edge, visited_graphs, tail.graph_name_id(), label_values);
 
         if let Some(resolvability) = resolvability {
             self.logger.group_end(|| {
@@ -442,11 +442,11 @@ impl<'s> MoveValidator<'s> {
         }
 
         if let Move::Field(field_move) = graph.move_of(edge) {
-            if let Some(requires) = &field_move.requires {
+            if let Some(requires) = field_move.requires() {
                 self.logger.log("Detected @requires");
 
                 let new_visited_graphs = if graph.is_cross_graph_edge(edge) {
-                    visited_graphs.with(tail.graph_name_id)
+                    visited_graphs.with(tail.graph_name_id())
                 } else {
                     visited_graphs.clone()
                 };
@@ -497,7 +497,7 @@ impl<'s> MoveValidator<'s> {
             return Ok(graph.set_resolvable(edge, true, visited_graphs, label_values));
         };
 
-        let new_visited_graphs = visited_graphs.with(tail.graph_name_id);
+        let new_visited_graphs = visited_graphs.with(tail.graph_name_id());
         let new_visited_fields = concat_if_not_exists_fields(visited_fields, key_fields);
 
         self.logger.log("Detected @key");
@@ -549,8 +549,8 @@ pub fn is_external(graph: &Graph<'_>, edge: EdgeId) -> bool {
         return false;
     };
 
-    let object_type_state_in_graph = type_state.by_graph.get(head.graph_id);
-    let field_state_in_graph = field_state.by_graph.get(head.graph_id);
+    let object_type_state_in_graph = type_state.by_graph.get(head.graph_id());
+    let field_state_in_graph = field_state.by_graph.get(head.graph_id());
 
     let (Some(field_state_in_graph), Some(object_type_state_in_graph)) =
         (field_state_in_graph, object_type_state_in_graph)

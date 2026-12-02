@@ -41,7 +41,7 @@ impl<'s> WalkTracker<'s> {
     pub fn r#move(&self, supergraph: &Graph<'s>, edge: EdgeId) -> JsResult<WalkTracker<'s>> {
         match supergraph.move_of(edge) {
             Move::Field(field_move) => {
-                if let Some(r#override) = &field_move.r#override {
+                if let Some(r#override) = field_move.r#override() {
                     if let Some(label) = r#override.label.filter(|l| !l.is_empty()) {
                         return Ok(WalkTracker::new(
                             self.super_path.moved(supergraph, edge),
@@ -345,14 +345,14 @@ impl<'s> Walker<'s> {
                 merged_graph
                     .move_of(edge)
                     .as_field()
-                    .is_some_and(|m| m.provides.is_some())
+                    .is_some_and(|m| m.provides().is_some())
             });
 
             // `${tailGraphName}#provides${contextsKey}` or `${tailGraphName}${contextsKey}`
             let combo = GraphCombo {
-                graph: merged_graph.node(tail).graph_name_id,
+                graph: merged_graph.node(tail).graph_name_id(),
                 has_provides,
-                contexts: p.contexts().clone(),
+                contexts: (!p.contexts().is_zero()).then(|| Box::new(p.contexts().clone())),
             };
             if !graphs_leading_to_node.contains(&combo) {
                 graphs_leading_to_node.push(combo);
@@ -404,7 +404,7 @@ impl<'s> Walker<'s> {
         }
 
         if let Move::Field(field_move) = supergraph.move_of(super_edge) {
-            if let Some(r#override) = &field_move.r#override {
+            if let Some(r#override) = field_move.r#override() {
                 if let Some(label) = r#override.label.filter(|l| !l.is_empty()) {
                     let label_value = state.label_values.get(label);
                     if label_value.is_some_and(|v| v != r#override.value) {

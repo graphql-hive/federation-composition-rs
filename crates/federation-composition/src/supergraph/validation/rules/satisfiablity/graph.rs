@@ -27,8 +27,8 @@ use super::edge::{
 use super::helpers::{is_truthy_str, score_key_fields};
 use super::moves::{FieldMove, FieldMoveOverride, Move, MoveId, Moves};
 use super::node::{
-    push_edge_index, EdgeIndexes, FieldName, FieldNames, GraphNameId, GraphNameSet, GraphNames, Node, NodeId,
-    NodeTypeState,
+    push_edge_index, EdgeIndexes, FieldName, FieldNames, GraphNameId, GraphNameSet, GraphNames, GraphOrigin, Node,
+    NodeId, NodeTypeState,
 };
 use super::selection::{Field, Fragment, Selection, SelectionNode, SelectionResolver};
 use crate::specifications::federation::FederationVersion;
@@ -131,8 +131,6 @@ pub struct IndirectEdge {
     pub edge: EdgeId,
     /// The tail's graph, with [`ABSTRACT_EDGE`] and [`FIELD_EDGE`].
     tail: u32,
-    /// The [`Selection::id`] of the move's key fields, [`u32::MAX`] if it has none.
-    key_fields: u32,
 }
 
 const ABSTRACT_EDGE: u32 = 1 << 31;
@@ -141,10 +139,6 @@ const FIELD_EDGE: u32 = 1 << 30;
 impl IndirectEdge {
     pub fn tail_graph(&self) -> GraphNameId {
         GraphNameId::from_index(self.tail & !(ABSTRACT_EDGE | FIELD_EDGE))
-    }
-
-    pub fn key_fields(&self) -> Option<u32> {
-        (self.key_fields != u32::MAX).then_some(self.key_fields)
     }
 
     pub fn is_abstract(&self) -> bool {
@@ -261,6 +255,9 @@ pub struct Graph<'s> {
     resolvability: RefCell<Resolvability<'s>>,
     edges_by_head_type_index: Adjacency,
     field_edges: FieldEdges,
+    /// `field__X` of each node's `childrenIndex` while the graph is built, sorted by field id;
+    /// laid out in `field_edges` by [`Graph::freeze`].
+    building_field_edges: Vec<Vec<(u32, EdgeIndexes)>>,
     /// Only read while the graph is built: [`Graph::freeze`] drops it.
     edges_by_tail_type_index: Adjacency,
     /// `indirectEdgesOfHead` of every node, laid out by [`Graph::index_indirect_edges`] once the
@@ -270,18 +267,20 @@ pub struct Graph<'s> {
     /// Per node, its position in `wide_indirect_edges`, `u32::MAX` if it has few indirect edges.
     wide_indirect_edges_at: Vec<u32>,
     wide_indirect_edges: Vec<WideIndirectEdges>,
-    type_name_to_node_indexes: IndexMap<&'s str, Vec<usize>>,
+    /// The nodes of each type; few types have more than two (one per subgraph in the merged
+    /// graph).
+    type_name_to_node_indexes: IndexMap<&'s str, SmallVec<[u32; 2]>>,
     is_subgraph: bool,
     /// `idSymbol`.
     id: GraphId<'s>,
     /// `id`: the subgraph id, or the symbol's `toString()`.
     id_str: &'s str,
-    pub name: &'s str,
     /// The interned graph names of the `Supergraph` this graph belongs to.
     pub graph_names: Rc<GraphNames<'s>>,
     /// The interned field names of the `Supergraph` this graph belongs to.
     field_names: Rc<FieldNames<'s>>,
-    name_id: GraphNameId,
+    /// What the nodes created by this graph share.
+    origin: Rc<GraphOrigin<'s>>,
     supergraph_state: &'s SupergraphState,
     selection_resolver: Rc<SelectionResolver<'s>>,
     ignore_inaccessible: bool,
@@ -359,6 +358,7 @@ impl<'s> Graph<'s> {
             resolvability: RefCell::default(),
             edges_by_head_type_index: Adjacency::default(),
             field_edges: FieldEdges::default(),
+            building_field_edges: Vec::new(),
             edges_by_tail_type_index: Adjacency::default(),
             indirect_edges: Vec::new(),
             indirect_edge_offsets: Vec::new(),
@@ -368,10 +368,13 @@ impl<'s> Graph<'s> {
             is_subgraph,
             id,
             id_str,
-            name,
             graph_names,
             field_names,
-            name_id,
+            origin: Rc::new(GraphOrigin {
+                id: id_str,
+                name,
+                name_id,
+            }),
             supergraph_state,
             selection_resolver,
             ignore_inaccessible,
@@ -433,7 +436,7 @@ impl<'s> Graph<'s> {
     /// `edge.isCrossGraphEdge()`.
     pub fn is_cross_graph_edge(&self, edge: EdgeId) -> bool {
         let e = self.edge(edge);
-        self.node(e.head).graph_id != self.node(e.tail).graph_id
+        self.node(e.head).graph_id() != self.node(e.tail).graph_id()
     }
 
     /// `edge.toString()`: `${head} -(${move})-> ${tail}`.
@@ -621,7 +624,7 @@ impl<'s> Graph<'s> {
     fn connect_union_or_interface(
         &mut self,
         node_index: usize,
-        same_type_name_node_indexes: &[usize],
+        same_type_name_node_indexes: &[u32],
         run: &mut JoinRun,
     ) {
         // `nodesByTypeIndex[nodeIndex]` holds a single node.
@@ -633,6 +636,7 @@ impl<'s> Graph<'s> {
         }
 
         for &other_node_index in same_type_name_node_indexes {
+            let other_node_index = other_node_index as usize;
             if node_index == other_node_index {
                 continue;
             }
@@ -655,13 +659,14 @@ impl<'s> Graph<'s> {
     fn connect_entities(
         &mut self,
         node_index: usize,
-        same_type_name_node_indexes: &[usize],
+        same_type_name_node_indexes: &[u32],
         tail_keys: &mut [Option<TailKeys<'s>>],
         run: &mut JoinRun,
     ) -> JsResult<()> {
         let head_node = NodeId::new(node_index);
 
         for &other_node_index in same_type_name_node_indexes {
+            let other_node_index = other_node_index as usize;
             if node_index == other_node_index {
                 continue;
             }
@@ -698,12 +703,12 @@ impl<'s> Graph<'s> {
         let (is_entity, keys, is_object) = match tail.type_state {
             Some(NodeTypeState::Object(ts)) => (
                 ts.is_entity,
-                ts.by_graph.get(tail.graph_id).map(|g| g.keys.as_slice()),
+                ts.by_graph.get(tail.graph_id()).map(|g| g.keys.as_slice()),
                 true,
             ),
             Some(NodeTypeState::Interface(ts)) => (
                 ts.is_entity,
-                ts.by_graph.get(tail.graph_id).map(|g| g.keys.as_slice()),
+                ts.by_graph.get(tail.graph_id()).map(|g| g.keys.as_slice()),
                 false,
             ),
             _ => (false, None, false),
@@ -955,8 +960,8 @@ impl<'s> Graph<'s> {
             let r#move = self.moves.field(FieldMove::new(
                 field_move.type_name,
                 field_move.field_name,
-                field_move.requires,
-                field_move.provides,
+                field_move.requires().cloned(),
+                field_move.provides().cloned(),
                 None,
                 true,
                 required_contexts,
@@ -998,7 +1003,7 @@ impl<'s> Graph<'s> {
                 self.connect_entities(i, &other_nodes_indexes, tail_keys, run)?;
 
                 for &h in &other_nodes_indexes {
-                    let head = NodeId::new(h);
+                    let head = NodeId::new(h as usize);
 
                     // For example, if we have
                     // Subgraph 1:
@@ -1036,7 +1041,7 @@ impl<'s> Graph<'s> {
                                 )));
                             };
 
-                            let keys = match interface_state.by_graph.get(node.graph_id).map(|g| &g.keys) {
+                            let keys = match interface_state.by_graph.get(node.graph_id()).map(|g| &g.keys) {
                                 Some(keys) if !keys.is_empty() => keys,
                                 _ => continue,
                             };
@@ -1098,7 +1103,7 @@ impl<'s> Graph<'s> {
                 }
 
                 // ignore non-field edges
-                let Some(provides) = self.move_of(edge).as_field().and_then(|m| m.provides.clone()) else {
+                let Some(provides) = self.move_of(edge).as_field().and_then(|m| m.provides().cloned()) else {
                     continue;
                 };
 
@@ -1219,7 +1224,7 @@ impl<'s> Graph<'s> {
         for field_with_override in self.field_edges_with_progressive_override.clone() {
             let (head_type_name, field_name, from_graph_id) = {
                 let m = self.field_move_of(field_with_override);
-                let Some(r#override) = &m.r#override else {
+                let Some(r#override) = m.r#override() else {
                     return Err(JsError::error("Expected edge.move.override to be defined"));
                 };
 
@@ -1239,7 +1244,7 @@ impl<'s> Graph<'s> {
 
             let nodes = self.nodes_of(head_type_name, true)?;
             for node in nodes {
-                if self.node(node).graph_id != from_graph_id {
+                if self.node(node).graph_id() != from_graph_id {
                     // We're not in the right graph
                     continue;
                 }
@@ -1253,7 +1258,7 @@ impl<'s> Graph<'s> {
 
                     // `fieldWithOverride.move.override` is read again for every edge, as in TS
                     // (the edge itself may have been updated by this loop).
-                    let (label, value) = match &self.field_move_of(field_with_override).r#override {
+                    let (label, value) = match self.field_move_of(field_with_override).r#override() {
                         Some(o) => (o.label, o.value),
                         None => {
                             return Err(JsError::type_error("Cannot read properties of null (reading 'label')"));
@@ -1277,7 +1282,7 @@ impl<'s> Graph<'s> {
         for field_with_override in self.field_edges_with_override.clone() {
             let (head_type_name, field_name, from_graph_id) = {
                 let m = self.field_move_of(field_with_override);
-                let Some(r#override) = &m.r#override else {
+                let Some(r#override) = m.r#override() else {
                     return Err(JsError::error("Expected edge.move.override to be defined"));
                 };
 
@@ -1297,7 +1302,7 @@ impl<'s> Graph<'s> {
 
             let nodes = self.nodes_of(head_type_name, true)?;
             for node in nodes {
-                if self.node(node).graph_id != from_graph_id {
+                if self.node(node).graph_id() != from_graph_id {
                     // We're not in the right graph
                     continue;
                 }
@@ -1327,17 +1332,17 @@ impl<'s> Graph<'s> {
             )));
         };
         let mut m = m.clone();
-        m.r#override = Some(Box::new(r#override));
+        m.set_override(r#override);
         self.edges[edge.index()].r#move = self.moves.field(m);
         Ok(())
     }
 
     fn duplicate_node(&mut self, original_node: NodeId) -> NodeId {
-        let (type_name, type_state, graph_id, graph_name, graph_name_id) = {
+        let (type_name, type_state, origin) = {
             let n = self.node(original_node);
-            (n.type_name, n.type_state, n.graph_id, n.graph_name, n.graph_name_id)
+            (n.type_name, n.type_state, n.graph().clone())
         };
-        let new_node = self.create_node(type_name, type_state, graph_id, graph_name, graph_name_id);
+        let new_node = self.create_node(type_name, type_state, origin);
 
         for edge in self.edges_of_head(original_node) {
             let e = self.edge(edge);
@@ -1386,7 +1391,7 @@ impl<'s> Graph<'s> {
             )));
         }
 
-        Ok(Some(NodeId::new(indexes[0])))
+        Ok(Some(NodeId::new(indexes[0] as usize)))
     }
 
     /// `nodesOf(typeName, failIfMissing = true)`.
@@ -1402,7 +1407,7 @@ impl<'s> Graph<'s> {
             return Ok(Vec::new());
         };
 
-        Ok(indexes.iter().map(|&i| NodeId::new(i)).collect())
+        Ok(indexes.iter().map(|&i| NodeId::new(i as usize)).collect())
     }
 
     /// `getSameGraphEdgesOfIndex(head, indexes, kind)`: the edges at these positions of the
@@ -1414,7 +1419,7 @@ impl<'s> Graph<'s> {
     where
         I: Iterator<Item = (u32, &'static str)> + 'a,
     {
-        let head_graph = self.node(head).graph_name_id;
+        let head_graph = self.node(head).graph_name_id();
         let head_edges = self.edges_by_head_type_index.of(head.index());
         indexes.filter_map(move |(i, kind)| {
             let edge = head_edges[i as usize];
@@ -1423,7 +1428,7 @@ impl<'s> Graph<'s> {
             }
             let e = self.edge(edge);
 
-            if self.node(e.head).graph_name_id == head_graph {
+            if self.node(e.head).graph_name_id() == head_graph {
                 return Some(edge);
             }
 
@@ -1442,7 +1447,11 @@ impl<'s> Graph<'s> {
     /// The positions of the field's edges in the head's edge list.
     fn field_edge_positions(&self, head: NodeId, field_name: FieldName<'_>) -> &[u32] {
         if self.field_edges.nodes.is_empty() {
-            self.node(head).field_edge_indexes(field_name)
+            let fields = &self.building_field_edges[head.index()];
+            match fields.binary_search_by_key(&field_name.id(), |(id, _)| *id) {
+                Ok(i) => &fields[i].1,
+                Err(_) => &[],
+            }
         } else {
             self.field_edges.of(head.index(), field_name.id())
         }
@@ -1475,7 +1484,7 @@ impl<'s> Graph<'s> {
             .of(head.index())
             .iter()
             .enumerate()
-            .filter(|&(_, &edge)| self.node(self.edge(edge).tail).graph_id != node.graph_id)
+            .filter(|&(_, &edge)| self.node(self.edge(edge).tail).graph_id() != node.graph_id())
             .map(|(i, _)| i as u32)
             .collect();
         let abstract_only = node
@@ -1506,14 +1515,13 @@ impl<'s> Graph<'s> {
         for i in 0..self.nodes.len() {
             edges.extend(self.scan_indirect_edges(NodeId::new(i)).map(|edge| {
                 let e = self.edge(edge);
-                let tail_graph = self.node(e.tail).graph_name_id.index() as u32;
+                let tail_graph = self.node(e.tail).graph_name_id().index() as u32;
                 debug_assert!(tail_graph < FIELD_EDGE);
                 IndirectEdge {
                     edge,
                     tail: tail_graph
                         | if is_abstract_edge(e) { ABSTRACT_EDGE } else { 0 }
                         | if e.r#move.is_field() { FIELD_EDGE } else { 0 },
-                    key_fields: self.moves.get(e.r#move).key_fields().map_or(u32::MAX, |k| k.id()),
                 }
             }));
             offsets.push(edges.len() as u32);
@@ -1554,8 +1562,8 @@ impl<'s> Graph<'s> {
         field_edges.nodes.reserve_exact(self.nodes.len() + 1);
         field_edges.nodes.push(0);
         field_edges.starts.push(0);
-        for node in &mut self.nodes {
-            for (field, positions) in node.take_field_edge_indexes() {
+        for fields in std::mem::take(&mut self.building_field_edges) {
+            for (field, positions) in fields {
                 field_edges.fields.push(field);
                 field_edges.positions.extend(positions);
                 field_edges.starts.push(field_edges.positions.len() as u32);
@@ -1813,7 +1821,7 @@ impl<'s> Graph<'s> {
             )));
         }
 
-        Ok(Some(NodeId::new(indexes[0])))
+        Ok(Some(NodeId::new(indexes[0] as usize)))
     }
 
     /// `createNodesAndEdgesForObjectType(typeState)` up to its loop over the fields.
@@ -1946,7 +1954,7 @@ impl<'s> Graph<'s> {
         tail: NodeId,
     ) -> JsResult<()> {
         let head_type_name = self.node(head).type_name;
-        let field_state_in_graph = field.by_graph.get(self.node(head).graph_id);
+        let field_state_in_graph = field.by_graph.get(self.node(head).graph_id());
         let requires = field_state_in_graph.and_then(|f| f.requires.as_deref());
         let provides = field_state_in_graph.and_then(|f| f.provides.as_deref());
 
@@ -1987,12 +1995,12 @@ impl<'s> Graph<'s> {
         let mut required_contexts = ContextMask::zero();
         let head_node = self.node(head);
 
-        for from_context in from_contexts_in_graph(field, head_node.graph_id) {
+        for from_context in from_contexts_in_graph(field, head_node.graph_id()) {
             let Some(from_context) = from_context else {
                 continue;
             };
 
-            let context_name = format!("{}__{}", head_node.graph_name, from_context.context);
+            let context_name = format!("{}__{}", head_node.graph_name(), from_context.context);
 
             required_contexts.or_assign(&contexts.mask_of(&context_name));
         }
@@ -2069,7 +2077,7 @@ impl<'s> Graph<'s> {
             return Ok(());
         }
 
-        let field_state_in_graph = field.by_graph.get(self.node(head).graph_id);
+        let field_state_in_graph = field.by_graph.get(self.node(head).graph_id());
         let requires = field_state_in_graph.and_then(|f| f.requires.as_deref());
         let provides = field_state_in_graph.and_then(|f| f.provides.as_deref());
         let r#override = field_state_in_graph.and_then(|f| f.r#override());
@@ -2123,16 +2131,14 @@ impl<'s> Graph<'s> {
             )));
         }
 
-        Ok(self.create_node(type_name, type_state, self.id_str, self.name, self.name_id))
+        Ok(self.create_node(type_name, type_state, self.origin.clone()))
     }
 
     fn create_node(
         &mut self,
         type_name: &'s str,
         type_state: Option<NodeTypeState<'s>>,
-        graph_id: &'s str,
-        graph_name: &'s str,
-        graph_name_id: GraphNameId,
+        origin: Rc<GraphOrigin<'s>>,
     ) -> NodeId {
         let contexts = self
             .contexts
@@ -2140,15 +2146,7 @@ impl<'s> Graph<'s> {
             .and_then(|c| c.by_type_name.get(type_name).cloned())
             .unwrap_or_default();
         let index = NodeId::new(self.nodes.len());
-        self.add_node(Node::new(
-            index,
-            type_name,
-            type_state,
-            graph_id,
-            graph_name,
-            graph_name_id,
-            contexts,
-        ))
+        self.add_node(Node::new(index, type_name, type_state, origin, contexts))
     }
 
     /// `addNode(node)`: appends a node (new or from another graph), giving it a new index.
@@ -2158,8 +2156,9 @@ impl<'s> Graph<'s> {
         self.type_name_to_node_indexes
             .entry(node.type_name)
             .or_default()
-            .push(index.index());
+            .push(index.index() as u32);
         self.nodes.push(node);
+        self.building_field_edges.push(Vec::new());
         self.edges_by_head_type_index.push_node();
         self.edges_by_tail_type_index.push_node();
         index
@@ -2203,7 +2202,7 @@ impl<'s> Graph<'s> {
 
         match self.moves.get(edge.r#move) {
             Move::Field(field_move) => {
-                if let Some(r#override) = &field_move.r#override {
+                if let Some(r#override) = field_move.r#override() {
                     if r#override.label.is_some_and(|label| !label.is_empty()) {
                         self.field_edges_with_progressive_override.push(edge_id);
                     } else {
@@ -2211,7 +2210,16 @@ impl<'s> Graph<'s> {
                     }
                 }
 
-                head_node.add_field_edge(field_move.field_name, edge_index);
+                let fields = &mut self.building_field_edges[head.index()];
+                let id = field_move.field_name.id();
+                let i = match fields.binary_search_by_key(&id, |(f, _)| *f) {
+                    Ok(i) => i,
+                    Err(i) => {
+                        fields.insert(i, (id, EdgeIndexes::new()));
+                        i
+                    }
+                };
+                push_edge_index(&mut fields[i].1, edge_index);
             }
             // `entity__X` of `childrenIndex`: nothing reads it.
             Move::Entity(_) => {}
@@ -2219,7 +2227,7 @@ impl<'s> Graph<'s> {
         }
     }
 
-    fn get_indexes_of_type(&self, type_name: &str) -> Option<&Vec<usize>> {
+    fn get_indexes_of_type(&self, type_name: &str) -> Option<&SmallVec<[u32; 2]>> {
         self.type_name_to_node_indexes.get(type_name)
     }
 

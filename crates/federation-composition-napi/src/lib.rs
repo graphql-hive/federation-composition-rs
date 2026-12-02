@@ -12,9 +12,9 @@
 //! `node crates/federation-composition-napi/build.mjs` builds the addon.
 #![cfg(not(target_family = "wasm"))]
 
-use federation_composition::ServiceDefinition;
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
 use federation_composition::CompositionResult as CoreResult;
+use federation_composition::ServiceDefinition;
 use napi_derive::napi;
 
 // The addon is a final artifact, so it picks the allocator: mimalloc (v2) returns freed memory to

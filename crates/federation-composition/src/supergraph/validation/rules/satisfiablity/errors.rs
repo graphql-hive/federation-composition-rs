@@ -192,7 +192,7 @@ impl<'s> LazyError<'s> {
         let field_error = |edge: EdgeId, of_tail: bool| {
             let e = graph.edge(edge);
             let m = graph.move_of(edge).as_field().expect("a field edge's error");
-            let graph_name = graph.node(if of_tail { e.tail } else { e.head }).graph_name;
+            let graph_name = graph.node(if of_tail { e.tail } else { e.head }).graph_name();
             (graph_name, m.type_name, m.field_name.as_str())
         };
         let error = match self {
@@ -205,7 +205,7 @@ impl<'s> LazyError<'s> {
                     .key_fields()
                     .map(|k| k.to_string())
                     .unwrap_or_default();
-                SatisfiabilityError::for_key(head.graph_name, tail.graph_name, head.type_name, &key_fields)
+                SatisfiabilityError::for_key(head.graph_name(), tail.graph_name(), head.type_name, &key_fields)
             }
             LazyError::Require(edge) => {
                 let (g, t, f) = field_error(edge, false);
@@ -225,7 +225,7 @@ impl<'s> LazyError<'s> {
             }
             LazyError::NoImplementation(node) => {
                 let node = graph.node(node);
-                SatisfiabilityError::for_no_implementation(node.graph_name, node.type_name)
+                SatisfiabilityError::for_no_implementation(node.graph_name(), node.type_name)
             }
             LazyError::MissingFieldOrNoKey {
                 tail,
@@ -246,7 +246,7 @@ fn build_missing_field_or_no_key<'s>(
     field_name: FieldName<'s>,
     out: &mut Vec<SatisfiabilityError>,
 ) -> JsResult<()> {
-    let tail_graph_name = graph.node(tail).graph_name;
+    let tail_graph_name = graph.node(tail).graph_name();
     // In case of no errors, we know that there were no edges matching the field name.
     out.push(SatisfiabilityError::for_missing_field(
         tail_graph_name,
@@ -270,7 +270,7 @@ fn build_missing_field_or_no_key<'s>(
             let resolvable_keys = match head.type_state {
                 Some(NodeTypeState::Object(type_state)) => type_state
                     .by_graph
-                    .get(head.graph_id)
+                    .get(head.graph_id())
                     .map_or(0, |g| g.keys.iter().filter(|key| key.resolvable).count()),
                 _ => 0,
             };
@@ -278,7 +278,7 @@ fn build_missing_field_or_no_key<'s>(
             if resolvable_keys == 0 {
                 out.push(SatisfiabilityError::for_no_key(
                     tail_graph_name,
-                    graph.node(e.tail).graph_name,
+                    graph.node(e.tail).graph_name(),
                     type_name,
                     field_name.as_str(),
                 ));

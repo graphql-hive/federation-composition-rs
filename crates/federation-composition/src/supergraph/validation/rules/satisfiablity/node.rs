@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::fmt;
+use std::rc::Rc;
 
 use smallvec::SmallVec;
 
@@ -197,7 +198,8 @@ impl<'s> GraphNames<'s> {
 pub struct GraphCombo {
     pub graph: GraphNameId,
     pub has_provides: bool,
-    pub contexts: ContextMask,
+    /// `None` for no contexts (most paths).
+    pub contexts: Option<Box<ContextMask>>,
 }
 
 /// `typeState` of a node (non-null): a reference into the supergraph state.
@@ -225,6 +227,16 @@ impl NodeTypeState<'_> {
     }
 }
 
+/// The graph a node was created in: shared by all of its nodes, which keep it when they are
+/// moved into the merged graph.
+#[derive(Debug)]
+pub struct GraphOrigin<'s> {
+    pub id: &'s str,
+    pub name: &'s str,
+    /// `name` interned, for the comparisons made while walking.
+    pub name_id: GraphNameId,
+}
+
 /// `Node`. Its names borrow from the supergraph state.
 #[derive(Debug)]
 pub struct Node<'s> {
@@ -232,10 +244,7 @@ pub struct Node<'s> {
     pub type_name: &'s str,
     /// `null` for specified scalars.
     pub type_state: Option<NodeTypeState<'s>>,
-    pub graph_id: &'s str,
-    pub graph_name: &'s str,
-    /// `graph_name` interned, for the comparisons made while walking.
-    pub graph_name_id: GraphNameId,
+    graph: Rc<GraphOrigin<'s>>,
     /// Contexts (`@context(name:)`) set by this type, including the ones inherited from
     /// implemented interfaces and from unions this type is a member of; `None` for none (most
     /// types).
@@ -245,10 +254,11 @@ pub struct Node<'s> {
     /// NOTE(port): the TS keys them by type name, but always the node's own one, so each is a
     /// plain list. `entity__X` is never read.
     pub abstract_edge_indexes: EdgeIndexes,
-    /// `field__X` of `childrenIndex`, sorted by field name id.
-    field_edge_indexes: Vec<(u32, EdgeIndexes)>,
-    /// When a Node is visited, the names of the graphs that lead to it with @provides.
-    visited_graph_combos: RefCell<Vec<Vec<GraphCombo>>>,
+    /// When a Node is visited, the names of the graphs that lead to it with @provides; `None`
+    /// until then (most nodes are never visited this way).
+    // One pointer per node instead of a `Vec`'s three words: few nodes get any combos.
+    #[allow(clippy::box_collection)]
+    visited_graph_combos: RefCell<Option<Box<Vec<Vec<GraphCombo>>>>>,
 }
 
 /// Positions in a head's edge list, in insertion order and without duplicates.
@@ -268,9 +278,7 @@ impl<'s> Node<'s> {
         index: NodeId,
         type_name: &'s str,
         type_state: Option<NodeTypeState<'s>>,
-        graph_id: &'s str,
-        graph_name: &'s str,
-        graph_name_id: GraphNameId,
+        graph: Rc<GraphOrigin<'s>>,
         contexts: ContextMask,
     ) -> Self {
         // NOTE(port): the TS throws when `typeState` is `undefined`; `Option` cannot express that
@@ -284,52 +292,40 @@ impl<'s> Node<'s> {
             index,
             type_name,
             type_state,
-            graph_id,
-            graph_name,
-            graph_name_id,
+            graph,
             contexts: (!contexts.is_zero()).then(|| Box::new(contexts)),
             is_leaf,
             abstract_edge_indexes: EdgeIndexes::new(),
-            field_edge_indexes: Vec::new(),
-            visited_graph_combos: RefCell::new(Vec::new()),
+            visited_graph_combos: RefCell::new(None),
         }
+    }
+
+    pub fn graph(&self) -> &Rc<GraphOrigin<'s>> {
+        &self.graph
+    }
+
+    pub fn graph_id(&self) -> &'s str {
+        self.graph.id
+    }
+
+    pub fn graph_name(&self) -> &'s str {
+        self.graph.name
+    }
+
+    pub fn graph_name_id(&self) -> GraphNameId {
+        self.graph.name_id
     }
 
     /// `withoutState()`: clears the children index and visited combos (used by `addSubgraph`).
     pub fn without_state(mut self) -> Self {
         self.abstract_edge_indexes.clear();
-        self.field_edge_indexes.clear();
-        self.visited_graph_combos = RefCell::new(Vec::new());
+        self.visited_graph_combos = RefCell::new(None);
         self
     }
 
-    /// The positions of the field's edges in this node's edge list.
-    pub fn field_edge_indexes(&self, field: FieldName<'_>) -> &[u32] {
-        match self.field_edge_indexes.binary_search_by_key(&field.id, |(id, _)| *id) {
-            Ok(i) => &self.field_edge_indexes[i].1,
-            Err(_) => &[],
-        }
-    }
-
-    /// Takes the field edge positions out of the node, by field id (see `Graph::freeze`).
     /// The contexts this type sets, see `contexts`.
     pub fn contexts(&self) -> Option<&ContextMask> {
         self.contexts.as_deref()
-    }
-
-    pub fn take_field_edge_indexes(&mut self) -> Vec<(u32, EdgeIndexes)> {
-        std::mem::take(&mut self.field_edge_indexes)
-    }
-
-    pub fn add_field_edge(&mut self, field: FieldName<'_>, edge_at: usize) {
-        let i = match self.field_edge_indexes.binary_search_by_key(&field.id, |(id, _)| *id) {
-            Ok(i) => i,
-            Err(i) => {
-                self.field_edge_indexes.insert(i, (field.id, EdgeIndexes::new()));
-                i
-            }
-        };
-        push_edge_index(&mut self.field_edge_indexes[i].1, edge_at);
     }
 
     /// Whether a combination of graph names and @provides that lead to the Node was already
@@ -342,11 +338,15 @@ impl<'s> Node<'s> {
         self.visited_graph_combos
             .borrow()
             .iter()
+            .flat_map(|combos| combos.iter())
             .any(|visited_graphs| visited_graphs.iter().all(|g| graph_name_provides_combos.contains(g)))
     }
 
     pub fn set_graph_combo_as_visited(&self, graph_names: Vec<GraphCombo>) {
-        self.visited_graph_combos.borrow_mut().push(graph_names);
+        self.visited_graph_combos
+            .borrow_mut()
+            .get_or_insert_with(Box::default)
+            .push(graph_names);
     }
 }
 
@@ -354,6 +354,6 @@ impl fmt::Display for Node<'_> {
     /// `toString()`: `${typeName}/${graphName}`. NOTE(port): the TS appends a `debugPostFix` to
     /// duplicated nodes; it only shows in debug logs, so it is dropped.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.type_name, self.graph_name)
+        write!(f, "{}/{}", self.type_name, self.graph.name)
     }
 }

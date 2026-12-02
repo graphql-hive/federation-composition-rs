@@ -224,8 +224,8 @@ pub fn compose_services_sdl(services_json: &[u8], internal_json: Option<String>)
         .collect();
     // Each subgraph's SDL is parsed when composition reads it and the document dropped right after;
     // a syntax error throws its `GraphQLError`. The parser enforces the input limits.
-    let result = fc::__internal::compose::compose_services_sdl(&services, internal(internal_json)?.as_ref())
-        .map_err(thrown)?;
+    let result =
+        fc::__internal::compose::compose_services_sdl(&services, internal(internal_json)?.as_ref()).map_err(thrown)?;
     drop(services);
 
     let out = js_sys::Object::new();

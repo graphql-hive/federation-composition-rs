@@ -184,7 +184,7 @@ impl<'s> PathFinder<'s> {
         let Some(field_name) = field_name else {
             if let Some(NodeTypeState::Interface(type_state)) = tail_node.type_state {
                 if type_state.has_interface_object {
-                    let type_state_in_graph = type_state.by_graph.get(tail_node.graph_id);
+                    let type_state_in_graph = type_state.by_graph.get(tail_node.graph_id());
 
                     if type_state_in_graph.is_some_and(|g| g.is_interface_object) {
                         // no subgraph can be reached to resolve the implementation type of @interfaceObject type
@@ -237,7 +237,7 @@ impl<'s> PathFinder<'s> {
         let key_fields = key_fields_of(graph.move_of(edge));
         let tail = graph.node(e.tail);
 
-        if resolved_graphs.contains(tail.graph_name_id) {
+        if resolved_graphs.contains(tail.graph_name_id()) {
             self.logger.group_end("Ignore: already resolved this graph");
             return Ok(());
         }
@@ -247,7 +247,7 @@ impl<'s> PathFinder<'s> {
             let field_in_edge = type_state
                 .fields
                 .get(field_name.as_str())
-                .and_then(|f| f.by_graph.get(tail.graph_id));
+                .and_then(|f| f.by_graph.get(tail.graph_id()));
 
             if field_in_edge.is_none() {
                 self.logger.group_end("Ignore edge: tail type does not have this field");
@@ -322,7 +322,7 @@ impl<'s> PathFinder<'s> {
         });
         let direct = self.find_direct_paths(&new_path, type_name, Some(field_name), &[edge], label_values)?;
 
-        let new_path_tail_graph_name = graph.node(graph.edge(edge).tail).graph_name_id;
+        let new_path_tail_graph_name = graph.node(graph.edge(edge).tail).graph_name_id();
 
         match direct {
             PathFinderResult::Success { paths } => {
@@ -344,7 +344,7 @@ impl<'s> PathFinder<'s> {
         self.logger
             .group_end(|| format!("Adding to queue: {}", new_path.to_string(graph)));
         queue.push((
-            visited_graphs.with(tail.graph_name_id),
+            visited_graphs.with(tail.graph_name_id()),
             match &key_fields {
                 Some(key_fields) => concat_if_not_exists_fields(visited_fields, key_fields),
                 None => VisitedFields::from_slice(visited_fields),
@@ -378,7 +378,7 @@ impl<'s> PathFinder<'s> {
 
         let tail = graph.node(e.tail);
 
-        if resolved_graphs.contains(tail.graph_name_id) {
+        if resolved_graphs.contains(tail.graph_name_id()) {
             self.logger.group_end("Already resolved the graph");
             return;
         }
@@ -396,7 +396,7 @@ impl<'s> PathFinder<'s> {
 
         // If the target is the tail of this edge, we have found a path
         if tail.type_name == type_name {
-            resolved_graphs.insert(tail.graph_name_id);
+            resolved_graphs.insert(tail.graph_name_id());
             final_paths.push(new_path);
         } else {
             // Otherwise, we need to continue searching for the target
@@ -426,7 +426,7 @@ impl<'s> PathFinder<'s> {
         let graph = &*self.graph;
         let mut errors = LazyErrors::new();
         let tail = path.tail_or_root(graph);
-        let source_graph_name = graph.node(tail).graph_name_id;
+        let source_graph_name = graph.node(tail).graph_name_id();
         // PERF: `id` is only used in log messages, so it is built inside the (lazy) message.
         let id = || match field_name {
             Some(field_name) => format!("{type_name}.{field_name}"),
@@ -502,7 +502,11 @@ impl<'s> PathFinder<'s> {
                     continue;
                 }
 
-                if let Some(key_fields) = indirect.key_fields() {
+                // Few paths have visited fields: only then is the edge's move read.
+                if let Some(key_fields) = (!visited_fields.is_empty())
+                    .then(|| graph.move_of(edge).key_fields().map(|k| k.id()))
+                    .flatten()
+                {
                     if visited_fields.iter().any(|f| f.id() == key_fields) {
                         self.logger.group_end("Ignore: already visited fields");
                         continue;
