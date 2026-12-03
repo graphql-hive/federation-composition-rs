@@ -164,25 +164,25 @@ enum Enum28 {
 This is an anonymized description
 """
 type Type62 implements Interface4 @directive1(arg47: "anonymous-string") {
-  field497: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field497: Type1868
   field498: Type75
-  field499: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field499: Type1868
   field500: Type75
   "This is an anonymized description"
-  field501: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field501: Type1868
   "This is an anonymized description"
   field502: Type75
   "This is an anonymized description"
   field510: Type1868 @deprecated(reason: "Anonymized deprecation reason")
   "This is an anonymized description"
   field511: Type75
-  field503: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field503: Type1868
   field504: Type75
   "This is an anonymized description"
-  field505: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field505: Type1868
   "This is an anonymized description"
   field506: Type75
-  field507: Int @deprecated(reason: "Anonymized deprecation reason")
+  field507: Int
   field508: Type76
   "This is an anonymized description"
   field509: Boolean
@@ -210,25 +210,25 @@ type Type64 {
 This is an anonymized description
 """
 type Type65 implements Interface4 @directive1(arg47: "anonymous-string") {
-  field497: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field497: Type1868
   field498: Type75
-  field499: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field499: Type1868
   field500: Type75
   "This is an anonymized description"
-  field501: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field501: Type1868
   "This is an anonymized description"
   field502: Type75
   "This is an anonymized description"
   field510: Type1868 @deprecated(reason: "Anonymized deprecation reason")
   "This is an anonymized description"
   field511: Type75
-  field503: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field503: Type1868
   field504: Type75
   "This is an anonymized description"
-  field505: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field505: Type1868
   "This is an anonymized description"
   field506: Type75
-  field507: Int @deprecated(reason: "Anonymized deprecation reason")
+  field507: Int
   field508: Type76
   "This is an anonymized description"
   field509: Boolean
@@ -240,25 +240,25 @@ type Type65 implements Interface4 @directive1(arg47: "anonymous-string") {
 This is an anonymized description
 """
 type Type66 implements Interface4 @directive1(arg47: "anonymous-string") {
-  field497: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field497: Type1868
   field498: Type75
-  field499: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field499: Type1868
   field500: Type75
   "This is an anonymized description"
-  field501: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field501: Type1868
   "This is an anonymized description"
   field502: Type75
   "This is an anonymized description"
   field510: Type1868 @deprecated(reason: "Anonymized deprecation reason")
   "This is an anonymized description"
   field511: Type75
-  field503: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field503: Type1868
   field504: Type75
   "This is an anonymized description"
-  field505: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field505: Type1868
   "This is an anonymized description"
   field506: Type75
-  field507: Int @deprecated(reason: "Anonymized deprecation reason")
+  field507: Int
   field508: Type76
   "This is an anonymized description"
   field509: Boolean
@@ -270,25 +270,25 @@ type Type66 implements Interface4 @directive1(arg47: "anonymous-string") {
 This is an anonymized description
 """
 type Type67 implements Interface4 @directive1(arg47: "anonymous-string") {
-  field497: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field497: Type1868
   field498: Type75
-  field499: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field499: Type1868
   field500: Type75
   "This is an anonymized description"
-  field501: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field501: Type1868
   "This is an anonymized description"
   field502: Type75
   "This is an anonymized description"
   field510: Type1868 @deprecated(reason: "Anonymized deprecation reason")
   "This is an anonymized description"
   field511: Type75
-  field503: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field503: Type1868
   field504: Type75
   "This is an anonymized description"
-  field505: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field505: Type1868
   "This is an anonymized description"
   field506: Type75
-  field507: Int @deprecated(reason: "Anonymized deprecation reason")
+  field507: Int
   field508: Type76
   "This is an anonymized description"
   field509: Boolean
@@ -300,21 +300,21 @@ type Type67 implements Interface4 @directive1(arg47: "anonymous-string") {
 This is an anonymized description
 """
 type Type68 implements Interface4 @directive1(arg47: "anonymous-string") {
-  field497: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field497: Type1868
   field498: Type75
-  field499: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field499: Type1868
   field500: Type75
   "This is an anonymized description"
-  field501: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field501: Type1868
   "This is an anonymized description"
   field502: Type75
-  field503: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field503: Type1868
   field504: Type75
   "This is an anonymized description"
-  field505: Type1868 @deprecated(reason: "Anonymized deprecation reason")
+  field505: Type1868
   "This is an anonymized description"
   field506: Type75
-  field507: Int @deprecated(reason: "Anonymized deprecation reason")
+  field507: Int
   field508: Type76
   "This is an anonymized description"
   field509: Boolean

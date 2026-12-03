@@ -987,14 +987,14 @@ type Type2491 implements Interface142 @key(fields: "field2") @directive1(arg47: 
   field303: Type3669
   field328: String
   field100: Enum692
-  field1240: Boolean @deprecated
-  field22: Boolean @deprecated
-  field6495: Boolean @deprecated
-  field11: String @deprecated
+  field1240: Boolean
+  field22: Boolean
+  field6495: Boolean
+  field11: String
   field3223: [Type3637]
   field5789: [Type3638]
-  field3222: [Type3639] @deprecated
-  field4521: String @deprecated
+  field3222: [Type3639]
+  field4521: String
 }
 
 enum Enum685 {

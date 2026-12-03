@@ -4659,11 +4659,11 @@ type Type8260 implements Interface151 & Interface363 & Interface345 {
   """
   This is an anonymized description
   """
-  field16907: ID! @deprecated(reason: "Anonymized deprecation reason")
+  field16907: ID!
   """
   This is an anonymized description
   """
-  field5135: ID! @deprecated(reason: "Anonymized deprecation reason")
+  field5135: ID!
   """
   This is an anonymized description
   """
@@ -4679,7 +4679,7 @@ type Type8260 implements Interface151 & Interface363 & Interface345 {
   """
   This is an anonymized description
   """
-  field2786: String @deprecated(reason: "Anonymized deprecation reason")
+  field2786: String
   """
   This is an anonymized description
   """
@@ -4691,7 +4691,7 @@ type Type8260 implements Interface151 & Interface363 & Interface345 {
   """
   This is an anonymized description
   """
-  field16908: String @deprecated(reason: "Anonymized deprecation reason")
+  field16908: String
   """
   This is an anonymized description
   """
@@ -13230,7 +13230,7 @@ interface Interface364 implements Interface151 & Interface338 & Interface346 {
   """
   This is an anonymized description
   """
-  field5135: ID! @deprecated(reason: "Anonymized deprecation reason")
+  field5135: ID!
   """
   This is an anonymized description
   """
@@ -13367,11 +13367,11 @@ interface Interface364 implements Interface151 & Interface338 & Interface346 {
   """
   This is an anonymized description
   """
-  field904: Type8130 @deprecated(reason: "Anonymized deprecation reason")
+  field904: Type8130
   """
   This is an anonymized description
   """
-  field16841: [Interface158!] @deprecated(reason: "Anonymized deprecation reason")
+  field16841: [Interface158!]
   """
   This is an anonymized description
   """
@@ -13603,7 +13603,7 @@ interface Interface365 implements Interface364 & Interface151 & Interface338 & I
   """
   This is an anonymized description
   """
-  field5135: ID! @deprecated(reason: "Anonymized deprecation reason")
+  field5135: ID!
   """
   This is an anonymized description
   """
@@ -13740,11 +13740,11 @@ interface Interface365 implements Interface364 & Interface151 & Interface338 & I
   """
   This is an anonymized description
   """
-  field904: Type8130 @deprecated(reason: "Anonymized deprecation reason")
+  field904: Type8130
   """
   This is an anonymized description
   """
-  field16841: [Interface158!] @deprecated(reason: "Anonymized deprecation reason")
+  field16841: [Interface158!]
   """
   This is an anonymized description
   """
@@ -14084,7 +14084,7 @@ type Type8509 implements Interface151 & Interface364 & Interface365 & Interface3
   """
   This is an anonymized description
   """
-  field5135: ID! @deprecated(reason: "Anonymized deprecation reason")
+  field5135: ID!
   """
   This is an anonymized description
   """
@@ -14221,480 +14221,11 @@ type Type8509 implements Interface151 & Interface364 & Interface365 & Interface3
   """
   This is an anonymized description
   """
-  field904: Type8130 @deprecated(reason: "Anonymized deprecation reason")
+  field904: Type8130
   """
   This is an anonymized description
   """
-  field16841: [Interface158!] @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field16898: [Interface339!] @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field270: Scalar45!
-  """
-  This is an anonymized description
-  """
-  field7791: Scalar45!
-  """
-  This is an anonymized description
-  """
-  field17386(
-  """
-  This is an anonymized description
-  """
-  arg26: Int
-  """
-  This is an anonymized description
-  """
-  arg25: String
-  """
-  This is an anonymized description
-  """
-  arg28: Int
-  """
-  This is an anonymized description
-  """
-  arg27: String
-  """
-  This is an anonymized description
-  """
-  arg6: String
-  """
-  This is an anonymized description
-  """
-  arg545: String
-  """
-  This is an anonymized description
-  """
-  arg737: [Input3692!]
-  """
-  This is an anonymized description
-  """
-  arg1542: Input3691
-  """
-  This is an anonymized description
-  """
-  arg174: Input1450): Type8164! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field16880(
-  """
-  This is an anonymized description
-  """
-  arg26: Int
-  """
-  This is an anonymized description
-  """
-  arg25: String
-  """
-  This is an anonymized description
-  """
-  arg28: Int
-  """
-  This is an anonymized description
-  """
-  arg27: String
-  """
-  This is an anonymized description
-  """
-  arg6: String
-  """
-  This is an anonymized description
-  """
-  arg545: String
-  """
-  This is an anonymized description
-  """
-  arg737: [Input3692!]
-  """
-  This is an anonymized description
-  """
-  arg1542: Input3691
-  """
-  This is an anonymized description
-  """
-  arg174: Input1450): Type8166! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field8148(
-  """
-  This is an anonymized description
-  """
-  arg26: Int
-  """
-  This is an anonymized description
-  """
-  arg25: String
-  """
-  This is an anonymized description
-  """
-  arg28: Int
-  """
-  This is an anonymized description
-  """
-  arg27: String
-  """
-  This is an anonymized description
-  """
-  arg6: String
-  """
-  This is an anonymized description
-  """
-  arg545: String
-  """
-  This is an anonymized description
-  """
-  arg737: [Input3692!]
-  """
-  This is an anonymized description
-  """
-  arg1542: Input3691
-  """
-  This is an anonymized description
-  """
-  arg174: Input1450): Type8402!
-  """
-  This is an anonymized description
-  """
-  field2770(
-  """
-  This is an anonymized description
-  """
-  arg26: Int
-  """
-  This is an anonymized description
-  """
-  arg25: String
-  """
-  This is an anonymized description
-  """
-  arg28: Int
-  """
-  This is an anonymized description
-  """
-  arg27: String
-  """
-  This is an anonymized description
-  """
-  arg6: String
-  """
-  This is an anonymized description
-  """
-  arg545: String
-  """
-  This is an anonymized description
-  """
-  arg737: [Input3692!]
-  """
-  This is an anonymized description
-  """
-  arg1542: Input3691
-  """
-  This is an anonymized description
-  """
-  arg174: Input1450): Type8286! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field2925: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17380: Boolean! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field310: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field512: Float @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17389: [Type8537!]
-  """
-  This is an anonymized description
-  """
-  field17390: Enum1992! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17381: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17391: Type8520 @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17392: Type8520 @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17393: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field16920: Type8541! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17394: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field1389: Float @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17382: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
-  field17383: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17384: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
-  field17385: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field9226: Type8515!
-  """
-  This is an anonymized description
-  """
-  field17395: String
-  """
-  This is an anonymized description
-  """
-  field17396(
-  arg26: Int
-  arg25: String
-  arg28: Int
-  arg27: String): Type8528
-  """
-  This is an anonymized description
-  """
-  field17397: Type8527
-  """
-  This is an anonymized description
-  """
-  field17398: Int @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17404(
-  """
-  This is an anonymized description
-  """
-  arg26: Int
-  """
-  This is an anonymized description
-  """
-  arg25: String
-  """
-  This is an anonymized description
-  """
-  arg28: Int
-  """
-  This is an anonymized description
-  """
-  arg27: String
-  """
-  This is an anonymized description
-  """
-  arg6: String
-  """
-  This is an anonymized description
-  """
-  arg174: Input3697): Type8517!
-  """
-  This is an anonymized description
-  """
-  field17405: [String!]! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17406: Int! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17407: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field13430: Type8260!
-  """
-  This is an anonymized description
-  """
-  field17309: Type1859! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17387: Boolean! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17388: Type8535
-}
-
-"""
-This is an anonymized description
-"""
-type Type8510 implements Interface151 & Interface364 & Interface366 & Interface365 & Interface363 & Interface338 & Interface346 {
-  """
-  This is an anonymized description
-  """
-  field2: ID! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field5135: ID! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field11: String! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field200: String! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field6265(
-  arg26: Int
-  arg25: String
-  arg28: Int
-  arg27: String): Type8310! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field6355: String
-  """
-  This is an anonymized description
-  """
-  field17372: Scalar45
-  """
-  This is an anonymized description
-  """
-  field17373: Interface158
-  """
-  This is an anonymized description
-  """
-  field11584: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field669: [String!]! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17368: Type8506!
-  """
-  This is an anonymized description
-  """
-  field4132: Type8503!
-  """
-  This is an anonymized description
-  """
-  field17138: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field1273: Type2300 @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17130: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field1785: [Union406!]
-  """
-  This is an anonymized description
-  """
-  field11109: String @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field80: Enum1995!
-  """
-  This is an anonymized description
-  """
-  field17374: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
-  field17375: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17376: Enum1996!
-  """
-  This is an anonymized description
-  """
-  field17377: Enum1993! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field4365(
-  """
-  This is an anonymized description
-  """
-  arg26: Int
-  """
-  This is an anonymized description
-  """
-  arg25: String
-  """
-  This is an anonymized description
-  """
-  arg28: Int
-  """
-  This is an anonymized description
-  """
-  arg27: String
-  """
-  This is an anonymized description
-  """
-  arg6: String
-  """
-  This is an anonymized description
-  """
-  arg545: String
-  """
-  This is an anonymized description
-  """
-  arg737: [Input3692!]
-  """
-  This is an anonymized description
-  """
-  arg1542: Input3691
-  """
-  This is an anonymized description
-  """
-  arg174: Input1450): Type8521! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17378: [Type8523!]! @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field17379: [Type8532!]!
-  """
-  This is an anonymized description
-  """
-  field16842: Boolean!
-  """
-  This is an anonymized description
-  """
-  field904: Type8130 @deprecated(reason: "Anonymized deprecation reason")
-  """
-  This is an anonymized description
-  """
-  field16841: [Interface158!] @deprecated(reason: "Anonymized deprecation reason")
+  field16841: [Interface158!]
   """
   This is an anonymized description
   """
@@ -14956,7 +14487,476 @@ type Type8510 implements Interface151 & Interface364 & Interface366 & Interface3
   """
   This is an anonymized description
   """
-  field9532: Boolean! @deprecated(reason: "Anonymized deprecation reason")
+  field17404(
+  """
+  This is an anonymized description
+  """
+  arg26: Int
+  """
+  This is an anonymized description
+  """
+  arg25: String
+  """
+  This is an anonymized description
+  """
+  arg28: Int
+  """
+  This is an anonymized description
+  """
+  arg27: String
+  """
+  This is an anonymized description
+  """
+  arg6: String
+  """
+  This is an anonymized description
+  """
+  arg174: Input3697): Type8517!
+  """
+  This is an anonymized description
+  """
+  field17405: [String!]! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17406: Int! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17407: String @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field13430: Type8260!
+  """
+  This is an anonymized description
+  """
+  field17309: Type1859! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17387: Boolean! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17388: Type8535
+}
+
+"""
+This is an anonymized description
+"""
+type Type8510 implements Interface151 & Interface364 & Interface366 & Interface365 & Interface363 & Interface338 & Interface346 {
+  """
+  This is an anonymized description
+  """
+  field2: ID! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field5135: ID!
+  """
+  This is an anonymized description
+  """
+  field11: String! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field200: String! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field6265(
+  arg26: Int
+  arg25: String
+  arg28: Int
+  arg27: String): Type8310! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field6355: String
+  """
+  This is an anonymized description
+  """
+  field17372: Scalar45
+  """
+  This is an anonymized description
+  """
+  field17373: Interface158
+  """
+  This is an anonymized description
+  """
+  field11584: String @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field669: [String!]! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17368: Type8506!
+  """
+  This is an anonymized description
+  """
+  field4132: Type8503!
+  """
+  This is an anonymized description
+  """
+  field17138: String @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field1273: Type2300 @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17130: String @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field1785: [Union406!]
+  """
+  This is an anonymized description
+  """
+  field11109: String @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field80: Enum1995!
+  """
+  This is an anonymized description
+  """
+  field17374: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
+  field17375: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17376: Enum1996!
+  """
+  This is an anonymized description
+  """
+  field17377: Enum1993! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field4365(
+  """
+  This is an anonymized description
+  """
+  arg26: Int
+  """
+  This is an anonymized description
+  """
+  arg25: String
+  """
+  This is an anonymized description
+  """
+  arg28: Int
+  """
+  This is an anonymized description
+  """
+  arg27: String
+  """
+  This is an anonymized description
+  """
+  arg6: String
+  """
+  This is an anonymized description
+  """
+  arg545: String
+  """
+  This is an anonymized description
+  """
+  arg737: [Input3692!]
+  """
+  This is an anonymized description
+  """
+  arg1542: Input3691
+  """
+  This is an anonymized description
+  """
+  arg174: Input1450): Type8521! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17378: [Type8523!]! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17379: [Type8532!]!
+  """
+  This is an anonymized description
+  """
+  field16842: Boolean!
+  """
+  This is an anonymized description
+  """
+  field904: Type8130
+  """
+  This is an anonymized description
+  """
+  field16841: [Interface158!]
+  """
+  This is an anonymized description
+  """
+  field16898: [Interface339!] @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field270: Scalar45!
+  """
+  This is an anonymized description
+  """
+  field7791: Scalar45!
+  """
+  This is an anonymized description
+  """
+  field17386(
+  """
+  This is an anonymized description
+  """
+  arg26: Int
+  """
+  This is an anonymized description
+  """
+  arg25: String
+  """
+  This is an anonymized description
+  """
+  arg28: Int
+  """
+  This is an anonymized description
+  """
+  arg27: String
+  """
+  This is an anonymized description
+  """
+  arg6: String
+  """
+  This is an anonymized description
+  """
+  arg545: String
+  """
+  This is an anonymized description
+  """
+  arg737: [Input3692!]
+  """
+  This is an anonymized description
+  """
+  arg1542: Input3691
+  """
+  This is an anonymized description
+  """
+  arg174: Input1450): Type8164! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field16880(
+  """
+  This is an anonymized description
+  """
+  arg26: Int
+  """
+  This is an anonymized description
+  """
+  arg25: String
+  """
+  This is an anonymized description
+  """
+  arg28: Int
+  """
+  This is an anonymized description
+  """
+  arg27: String
+  """
+  This is an anonymized description
+  """
+  arg6: String
+  """
+  This is an anonymized description
+  """
+  arg545: String
+  """
+  This is an anonymized description
+  """
+  arg737: [Input3692!]
+  """
+  This is an anonymized description
+  """
+  arg1542: Input3691
+  """
+  This is an anonymized description
+  """
+  arg174: Input1450): Type8166! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field8148(
+  """
+  This is an anonymized description
+  """
+  arg26: Int
+  """
+  This is an anonymized description
+  """
+  arg25: String
+  """
+  This is an anonymized description
+  """
+  arg28: Int
+  """
+  This is an anonymized description
+  """
+  arg27: String
+  """
+  This is an anonymized description
+  """
+  arg6: String
+  """
+  This is an anonymized description
+  """
+  arg545: String
+  """
+  This is an anonymized description
+  """
+  arg737: [Input3692!]
+  """
+  This is an anonymized description
+  """
+  arg1542: Input3691
+  """
+  This is an anonymized description
+  """
+  arg174: Input1450): Type8402!
+  """
+  This is an anonymized description
+  """
+  field2770(
+  """
+  This is an anonymized description
+  """
+  arg26: Int
+  """
+  This is an anonymized description
+  """
+  arg25: String
+  """
+  This is an anonymized description
+  """
+  arg28: Int
+  """
+  This is an anonymized description
+  """
+  arg27: String
+  """
+  This is an anonymized description
+  """
+  arg6: String
+  """
+  This is an anonymized description
+  """
+  arg545: String
+  """
+  This is an anonymized description
+  """
+  arg737: [Input3692!]
+  """
+  This is an anonymized description
+  """
+  arg1542: Input3691
+  """
+  This is an anonymized description
+  """
+  arg174: Input1450): Type8286! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field2925: String @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17380: Boolean! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field310: String
+  """
+  This is an anonymized description
+  """
+  field512: Float
+  """
+  This is an anonymized description
+  """
+  field17389: [Type8537!]
+  """
+  This is an anonymized description
+  """
+  field17390: Enum1992!
+  """
+  This is an anonymized description
+  """
+  field17381: String @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17391: Type8520
+  """
+  This is an anonymized description
+  """
+  field17392: Type8520
+  """
+  This is an anonymized description
+  """
+  field17393: String
+  """
+  This is an anonymized description
+  """
+  field16920: Type8541! @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17394: String
+  """
+  This is an anonymized description
+  """
+  field1389: Float
+  """
+  This is an anonymized description
+  """
+  field17382: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
+  field17383: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field17384: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
+  field17385: Scalar45 @deprecated(reason: "Anonymized deprecation reason")
+  """
+  This is an anonymized description
+  """
+  field9226: Type8515!
+  """
+  This is an anonymized description
+  """
+  field17395: String
+  """
+  This is an anonymized description
+  """
+  field17396(
+  arg26: Int
+  arg25: String
+  arg28: Int
+  arg27: String): Type8528
+  """
+  This is an anonymized description
+  """
+  field17397: Type8527
+  """
+  This is an anonymized description
+  """
+  field17398: Int
+  """
+  This is an anonymized description
+  """
+  field9532: Boolean!
   """
   This is an anonymized description
   """
@@ -14990,7 +14990,7 @@ type Type8511 implements Interface151 & Interface366 {
   """
   This is an anonymized description
   """
-  field5135: ID! @deprecated(reason: "Anonymized deprecation reason")
+  field5135: ID!
   """
   This is an anonymized description
   """
@@ -15010,11 +15010,11 @@ type Type8511 implements Interface151 & Interface366 {
   """
   This is an anonymized description
   """
-  field310: String @deprecated(reason: "Anonymized deprecation reason")
+  field310: String
   """
   This is an anonymized description
   """
-  field9532: Boolean! @deprecated(reason: "Anonymized deprecation reason")
+  field9532: Boolean!
   """
   This is an anonymized description
   """
@@ -15022,11 +15022,11 @@ type Type8511 implements Interface151 & Interface366 {
   """
   This is an anonymized description
   """
-  field270: Scalar45! @deprecated(reason: "Anonymized deprecation reason")
+  field270: Scalar45!
   """
   This is an anonymized description
   """
-  field7791: Scalar45! @deprecated(reason: "Anonymized deprecation reason")
+  field7791: Scalar45!
 }
 
 """
@@ -15210,7 +15210,7 @@ type Type8520 implements Interface151 & Interface363 {
   """
   This is an anonymized description
   """
-  field5135: ID! @deprecated(reason: "Anonymized deprecation reason")
+  field5135: ID!
   """
   This is an anonymized description
   """
@@ -15519,7 +15519,7 @@ type Type8534 implements Interface151 & Interface364 & Interface363 & Interface3
   """
   This is an anonymized description
   """
-  field5135: ID! @deprecated(reason: "Anonymized deprecation reason")
+  field5135: ID!
   """
   This is an anonymized description
   """
@@ -15656,11 +15656,11 @@ type Type8534 implements Interface151 & Interface364 & Interface363 & Interface3
   """
   This is an anonymized description
   """
-  field904: Type8130 @deprecated(reason: "Anonymized deprecation reason")
+  field904: Type8130
   """
   This is an anonymized description
   """
-  field16841: [Interface158!] @deprecated(reason: "Anonymized deprecation reason")
+  field16841: [Interface158!]
   """
   This is an anonymized description
   """

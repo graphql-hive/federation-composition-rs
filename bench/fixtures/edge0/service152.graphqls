@@ -927,9 +927,9 @@ type Type2315 implements Interface168 & Interface151 @key(fields: "field5135") {
   "This is an anonymized description"
   field147: String!
   "This is an anonymized description"
-  field2755: Type2309 @deprecated(reason: "Anonymized deprecation reason")
+  field2755: Type2309
   "This is an anonymized description"
-  field58: Int! @deprecated(reason: "Anonymized deprecation reason")
+  field58: Int!
   "This is an anonymized description"
   field270: Scalar14! @deprecated(reason: "Anonymized deprecation reason")
   "This is an anonymized description"
