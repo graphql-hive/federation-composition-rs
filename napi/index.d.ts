@@ -12,12 +12,12 @@ export interface CompositionError {
 }
 
 /**
- * A successful composition: upstream's `CompositionSuccess`, as SDL. `publicSdl`, the public
- * schema (the supergraph without the federation machinery and the `@inaccessible` elements), is
- * computed when first read, as upstream; it throws then where upstream throws.
+ * A successful composition: upstream's `CompositionSuccess`, as SDL. Both SDLs are read when
+ * first read, as upstream, and kept. `publicSdl`, the public schema (the supergraph without the
+ * federation machinery and the `@inaccessible` elements), throws then where upstream throws.
  */
 export interface CompositionSuccess {
-  supergraphSdl: string;
+  readonly supergraphSdl: string;
   readonly publicSdl: string;
   errors?: undefined;
 }

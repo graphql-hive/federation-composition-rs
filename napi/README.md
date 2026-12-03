@@ -44,8 +44,8 @@ nothing but strings crosses into Rust. A contract's `filter` has arrays where up
 Errors are `{ message, code }` objects, `code` being upstream's `extensions.code`.
 
 A success has `supergraphSdl` and `publicSdl`, the public schema (the supergraph without the
-federation machinery and the `@inaccessible` elements). As in upstream, `publicSdl` is computed
-when first read, and kept.
+federation machinery and the `@inaccessible` elements). As in upstream, both are getters: each is
+read from Rust (the public schema computed) when first read, and kept.
 
 ## Platforms
 

@@ -44,13 +44,18 @@ const addon = load();
 
 /**
  * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`. As upstream's
- * `CompositionSuccess`, `publicSdl` is computed when first read (it can throw then) and kept.
+ * `CompositionSuccess`, each SDL is read from Rust when first read here (`publicSdl` is computed
+ * then, and can throw) and kept.
  */
-function toResult({ supergraphSdl, success, errors }) {
+function toResult({ success, errors }) {
   if (errors) return { errors };
+  let supergraphSdl;
   let publicSdl;
   return {
-    supergraphSdl,
+    get supergraphSdl() {
+      if (supergraphSdl == null) supergraphSdl = success.supergraphSdl();
+      return supergraphSdl;
+    },
     get publicSdl() {
       if (publicSdl == null) publicSdl = success.publicSdl();
       return publicSdl;
