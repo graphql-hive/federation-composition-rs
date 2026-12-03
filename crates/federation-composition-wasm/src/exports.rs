@@ -321,7 +321,7 @@ pub fn contains_supergraph_spec(sdl: &str) -> bool {
 // contracts/
 
 /// `composeSchemaContract(services, tagFilter, removeUnreachableTypes, { skipSatisfiability })`
-/// → `CompositionOut`.
+/// -> `CompositionOut`.
 #[wasm_bindgen]
 pub fn compose_schema_contract(
     services_json: &[u8],
