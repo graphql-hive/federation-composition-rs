@@ -62,6 +62,8 @@ jobs:
         run: node napi/set-version.mts "${{ inputs.version }}"
       - name: pack
         run: |
+          # npm pack does not create the destination directory.
+          mkdir -p "$RUNNER_TEMP/pack"
           (cd napi && npm pack --pack-destination "$RUNNER_TEMP/pack")
           (cd "napi/platforms/${{ matrix.platform }}" && npm pack --pack-destination "$RUNNER_TEMP/pack")
           # npm pack leaves out a missing file of "files" without an error.

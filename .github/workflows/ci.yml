@@ -233,6 +233,7 @@ jobs:
       - name: pack the Node-API main package
         run: |
           node napi/set-version.mts 0.0.0-ci
+          mkdir -p "$RUNNER_TEMP/pack"
           (cd napi && npm pack --pack-destination "$RUNNER_TEMP/pack")
       - name: publish to and install from a local registry
         env:
