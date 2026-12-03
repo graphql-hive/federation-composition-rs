@@ -1,4 +1,4 @@
-//! Parses the corpus documents graphql-js times in `gen-corpus.mjs` and
+//! Parses the corpus documents graphql-js times in `gen-corpus.mts` and
 //! reports milliseconds per pass, next to graphql-js's figure.
 //!
 //! cargo run --release -p graphql --example parse_timing
@@ -9,10 +9,10 @@ fn main() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/graphql_core/corpus.json");
     let corpus: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(path)
-            .expect("run `node crates/federation-composition/tests/graphql_core/gen-corpus.mjs` first"),
+            .expect("run `node crates/federation-composition/tests/graphql_core/gen-corpus.mts` first"),
     )
     .unwrap();
-    // The same selection as gen-corpus.mjs: documents that parse, except the
+    // The same selection as gen-corpus.mts: documents that parse, except the
     // generated prefixes and mutations.
     let docs: Vec<&str> = corpus["documents"]
         .as_array()

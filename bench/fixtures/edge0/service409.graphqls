@@ -2037,13 +2037,13 @@ type Type10019 implements Interface412 {
   """
   field22180: [Type9977!]
   "This is an anonymized description"
-  field7675: String! @deprecated(reason: "Anonymized deprecation reason")
+  field7675: String!
   "This is an anonymized description"
   field566: String!
   "This is an anonymized description"
   field22129: Enum2477! @deprecated(reason: "Anonymized deprecation reason")
   "This is an anonymized description"
-  field4705: String! @deprecated(reason: "Anonymized deprecation reason")
+  field4705: String!
   "This is an anonymized description"
   field22535: [String!]
   "This is an anonymized description"

@@ -1,5 +1,5 @@
 // Runs upstream's unchanged test suite (conformance/upstream) on upstream's TypeScript with
-// capture-setup.ts, which records every composition it performs. Run by conformance/run.mjs
+// capture-setup.ts, which records every composition it performs. Run by conformance/run.mts
 // with upstream's own vitest and CAPTURE_FILE set, so this file imports nothing from vitest.
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

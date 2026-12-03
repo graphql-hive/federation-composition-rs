@@ -1,8 +1,8 @@
 // Runs upstream's unchanged test suite (conformance/upstream) against the npm package
-// @lemonberrylabs/federation-composition-wasm: every import of a module under upstream's src/ from a test
+// @graphql-hive/federation-composition-wasm: every import of a module under upstream's src/ from a test
 // module is redirected to the package's entry point for that module
-// (`@lemonberrylabs/federation-composition-wasm/internal/<path>`, the shim in npm/src/<path>.ts).
-// Build the package first (`pnpm wasm:build`). Run by conformance/run.mjs with upstream's
+// (`@graphql-hive/federation-composition-wasm/internal/<path>`, the shim in npm/src/<path>.ts).
+// Build the package first (`pnpm wasm:build`). Run by conformance/run.mts with upstream's
 // own vitest, so this file imports nothing from vitest.
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -54,7 +54,7 @@ const srcToWasm = {
     const rel = modulePath(target);
     try {
       return require.resolve(
-        `@lemonberrylabs/federation-composition-wasm/internal/${rel}`,
+        `@graphql-hive/federation-composition-wasm/internal/${rel}`,
       );
     } catch {
       // Never fall back to the TypeScript implementation.
@@ -68,7 +68,7 @@ const srcToWasm = {
     const file = id.split("?")[0];
     if (isUpstreamImplementation(file)) {
       this.error(
-        `Upstream's TypeScript implementation was loaded (${path.relative(root, file)}); the conformance run must only use @lemonberrylabs/federation-composition-wasm`,
+        `Upstream's TypeScript implementation was loaded (${path.relative(root, file)}); the conformance run must only use @graphql-hive/federation-composition-wasm`,
       );
     }
     return null;

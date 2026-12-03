@@ -31,7 +31,7 @@ import {
   run,
   upstreamDir,
   upstreamRepo,
-} from "./lib.mjs";
+} from "./lib.mts";
 
 const LABEL = "upstream-sync";
 // GitHub rejects issue bodies longer than 65,536 characters.
@@ -69,7 +69,7 @@ console.log(
 const status = run(
   process.execPath,
   [
-    path.join(here, "run.mjs"),
+    path.join(here, "run.mts"),
     latest,
     ...(options["skip-build"] ? ["--skip-build"] : []),
   ],

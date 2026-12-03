@@ -1,6 +1,6 @@
 // The upstream conformance check (`pnpm conformance [ref]`): checks out upstream at the ref in
 // UPSTREAM (or the given tag or commit) and runs
-//   wasm    upstream's unchanged test suite against the npm package @lemonberrylabs/federation-composition-wasm;
+//   wasm    upstream's unchanged test suite against the npm package @graphql-hive/federation-composition-wasm;
 //   capture upstream's test suite on its own TypeScript, recording every composition it performs
 //           and its output, plus the benchmark fixtures, into conformance/out/corpus.jsonl;
 //   native  crates/federation-composition/tests/corpus.rs, which requires native Rust output to
@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { rustEnv } from "../npm/rust-env.mjs";
+import { rustEnv } from "../npm/rust-env.mts";
 import {
   checkoutUpstream,
   corpusFile,
@@ -27,7 +27,7 @@ import {
   testKey,
   upstreamBin,
   upstreamDir,
-} from "./lib.mjs";
+} from "./lib.mts";
 
 const STEPS = ["wasm", "capture", "native"];
 const { values: options, positionals } = parseArgs({
@@ -85,7 +85,7 @@ process.exit(Object.values(summary.steps).every((s) => s.ok) ? 0 : 1);
 /** Upstream's test suite against the npm package. */
 function wasmStep() {
   if (!options["skip-build"]) {
-    const status = run(process.execPath, [path.join(repo, "npm/build.mjs")], {
+    const status = run(process.execPath, [path.join(repo, "npm/build.mts")], {
       cwd: repo,
     });
     if (status !== 0) {
@@ -99,7 +99,7 @@ function wasmStep() {
     [
       "run",
       "--config",
-      path.join(here, "vitest.wasm.config.mjs"),
+      path.join(here, "vitest.wasm.config.mts"),
       "--reporter=default",
       "--reporter=json",
       `--outputFile.json=${reportFile}`,
@@ -183,7 +183,7 @@ function captureStep() {
   fs.rmSync(raw, { force: true });
   const status = run(
     upstreamBin("vitest"),
-    ["run", "--config", path.join(here, "vitest.capture.config.mjs")],
+    ["run", "--config", path.join(here, "vitest.capture.config.mts")],
     { cwd: upstreamDir, env: { ...process.env, CAPTURE_FILE: raw } },
   );
   if (status !== 0) {

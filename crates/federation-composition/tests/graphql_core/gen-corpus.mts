@@ -2,7 +2,7 @@
 // results for them, the expected values of the Rust differential tests.
 //
 // Run from the repository root, after `pnpm conformance` (graphql-js and upstream's
-// tests come from its upstream checkout):  node crates/federation-composition/tests/graphql_core/gen-corpus.mjs
+// tests come from its upstream checkout):  node crates/federation-composition/tests/graphql_core/gen-corpus.mts
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";

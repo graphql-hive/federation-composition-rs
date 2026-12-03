@@ -1,7 +1,7 @@
 // Compacts a run-corpus.ts results file into the data the research site charts.
 //
 // Usage: pnpm bench:summarize <results.json> <out.json>
-// (node conformance/upstream-bin.mjs tsx bench/summarize.ts ...)
+// (node conformance/upstream-bin.mts tsx bench/summarize.ts ...)
 import { readFileSync, writeFileSync } from "node:fs";
 
 const [input, output] = process.argv.slice(2);

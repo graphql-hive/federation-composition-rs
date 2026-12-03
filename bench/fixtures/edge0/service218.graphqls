@@ -2521,7 +2521,7 @@ type Type2243 implements Interface240 @key(fields: "field2") @directive1(arg47: 
   """
   This is an anonymized description
   """
-  field11742: Scalar11 @deprecated
+  field11742: Scalar11
   """
   This is an anonymized description
   """
@@ -2709,7 +2709,7 @@ type Type2244 implements Interface240 @key(fields: "field2") @directive1(arg47: 
   """
   This is an anonymized description
   """
-  field11742: Scalar11 @deprecated
+  field11742: Scalar11
   """
   This is an anonymized description
   """

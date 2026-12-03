@@ -45,22 +45,22 @@ pnpm install
 
 ## Commands
 
-| Command                                                                                                   | What it does                                                                                                                                                                           |
-| --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cargo build --workspace`                                                                                 | Builds the crates. It must have no warnings.                                                                                                                                           |
-| `cargo fmt --all --check`                                                                                 | Formatting (`rustfmt.toml`, width 120). rustfmt can reindent raw strings inside macro bodies: check it never changes a string literal's value.                                         |
-| `cargo clippy --workspace --all-targets -- -D warnings`                                                   | Lints; must be clean.                                                                                                                                                                  |
-| `pnpm conformance`                                                                                        | The upstream conformance check ([conformance/README.md](conformance/README.md)). Also checks out upstream into `conformance/upstream/`, which the next commands need.                  |
-| `node crates/federation-composition/tests/graphql_core/gen-corpus.mjs`<br>`node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs` | Generates the `graphql_core` module's differential corpora from graphql-js and from the compositions upstream's tests perform. Run after `pnpm conformance` (or `pnpm conformance --only=capture`). |
-| `cargo test --workspace`                                                                                  | All Rust tests: upstream's test suite ported to Rust (`crates/federation-composition/tests/suite`) and the `graphql_core` module's differential tests (which need the corpora).                     |
-| `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`                                              | API docs; must have no warnings.                                                                                                                                                       |
-| `cargo build --release --target wasm32-unknown-unknown --workspace`                                       | The wasm32 build.                                                                                                                                                                      |
-| `pnpm wasm:build`                                                                                         | Builds the npm package (`npm/pkg`, `npm/dist`).                                                                                                                                        |
-| `pnpm test:npm`                                                                                           | The npm package's own tests (after `pnpm wasm:build`).                                                                                                                                 |
-| `cargo deny check`                                                                                        | Licenses, advisories, banned crates and sources ([deny.toml](deny.toml); `cargo install cargo-deny`).                                                                                  |
-| `cargo package --workspace`                                                                               | Packages each crate and builds it from its packaged files.                                                                                                                             |
-| `pnpm conformance:watch --dry-run`                                                                        | The upstream watcher: whether upstream has a newer release, and the porting task it would file.                                                                                        |
-| `node fuzz/seed-corpus.mjs`<br>`cargo +nightly fuzz run <target> -- -dict=fuzz/graphql.dict`              | Fuzzing ([fuzz/README.md](fuzz/README.md)): seeds the corpora, then runs one target (`parse`, `build_schema`, `compose`, `compose_ast`). Needs nightly and `cargo install cargo-fuzz`. |
+| Command                                                                                                                                                 | What it does                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo build --workspace`                                                                                                                               | Builds the crates. It must have no warnings.                                                                                                                                                        |
+| `cargo fmt --all --check`                                                                                                                               | Formatting (`rustfmt.toml`, width 120). rustfmt can reindent raw strings inside macro bodies: check it never changes a string literal's value.                                                      |
+| `cargo clippy --workspace --all-targets -- -D warnings`                                                                                                 | Lints; must be clean.                                                                                                                                                                               |
+| `pnpm conformance`                                                                                                                                      | The upstream conformance check ([conformance/README.md](conformance/README.md)). Also checks out upstream into `conformance/upstream/`, which the next commands need.                               |
+| `node crates/federation-composition/tests/graphql_core/gen-corpus.mts`<br>`node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts` | Generates the `graphql_core` module's differential corpora from graphql-js and from the compositions upstream's tests perform. Run after `pnpm conformance` (or `pnpm conformance --only=capture`). |
+| `cargo test --workspace`                                                                                                                                | All Rust tests: upstream's test suite ported to Rust (`crates/federation-composition/tests/suite`) and the `graphql_core` module's differential tests (which need the corpora).                     |
+| `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`                                                                                            | API docs; must have no warnings.                                                                                                                                                                    |
+| `cargo build --release --target wasm32-unknown-unknown --workspace`                                                                                     | The wasm32 build.                                                                                                                                                                                   |
+| `pnpm wasm:build`                                                                                                                                       | Builds the npm package (`npm/pkg`, `npm/dist`).                                                                                                                                                     |
+| `pnpm test:npm`                                                                                                                                         | The npm package's own tests (after `pnpm wasm:build`).                                                                                                                                              |
+| `cargo deny check`                                                                                                                                      | Licenses, advisories, banned crates and sources ([deny.toml](deny.toml); `cargo install cargo-deny`).                                                                                               |
+| `cargo package --workspace`                                                                                                                             | Packages each crate and builds it from its packaged files.                                                                                                                                          |
+| `pnpm conformance:watch --dry-run`                                                                                                                      | The upstream watcher: whether upstream has a newer release, and the porting task it would file.                                                                                                     |
+| `node fuzz/seed-corpus.mts`<br>`cargo +nightly fuzz run <target> -- -dict=fuzz/graphql.dict`                                                            | Fuzzing ([fuzz/README.md](fuzz/README.md)): seeds the corpora, then runs one target (`parse`, `build_schema`, `compose`, `compose_ast`). Needs nightly and `cargo install cargo-fuzz`.              |
 
 On a fresh clone, run them in this order: `pnpm install`, `pnpm conformance`, the two corpus
 generators, then `cargo test --workspace`.
@@ -82,14 +82,14 @@ fine when a change needs a newer Rust; say so in the pull request and update thi
 
 ## Continuous integration
 
-| Workflow                                                                                           | When                                                                | What                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [CI](.github/workflows/ci.yml)                                                                     | pull requests, pushes to `main`                                     | rustfmt; clippy (native and wasm32); `cargo test --workspace`, with the graphql-js corpora generated once from upstream, on Linux, and also on Windows for pushes to `main`; the MSRV check; docs with `-D warnings`; the wasm32 build, the npm package build, its tests, and the packed tarball installed alone with Node 22 and 24 and graphql 16 and 17; cargo-deny; `cargo package --workspace`. |
-| [Conformance](.github/workflows/conformance.yml)                                                   | pull requests, pushes to `main`, weekly, by hand (any upstream ref) | `pnpm conformance`. Results are uploaded as the `conformance` artifact.                                                                                                                                                                                                                                                                                                                                |
-| [Upstream watch](.github/workflows/upstream-watch.yml)                                             | weekly, by hand                                                     | `node conformance/watch.mjs --issue`: when upstream has a release newer than `UPSTREAM`, runs conformance against it and opens or updates the issue "Port upstream vX.Y.Z".                                                                                                                                                                                                                            |
-| [Fuzz](.github/workflows/fuzz.yml)                                                                 | daily, by hand                                                      | A two-minute run of every cargo-fuzz target in `fuzz/` from the seed corpus ([fuzz/README.md](fuzz/README.md)).                                                                                                                                                                                                                                                                                        |
-| [Pages](.github/workflows/pages.yml)                                                               | pushes to `main` that change `research/`                            | Builds the research journal and deploys it to GitHub Pages.                                                                                                                                                                                                                                                                                                                                            |
-| [Release-plz](.github/workflows/release-plz.yml), [npm publish](.github/workflows/npm-publish.yml) | pushes to `main`, release tags                                      | Releasing (below). Off until `RELEASE_ENABLED` is set.                                                                                                                                                                                                                                                                                                                                                 |
+| Workflow                                                                                           | When                                                                | What                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [CI](.github/workflows/ci.yml)                                                                     | pull requests, pushes to `main`                                     | rustfmt; clippy (native and wasm32); `cargo test --workspace`, with the graphql-js corpora generated once from upstream, on Linux, and also on Windows for pushes to `main`; the MSRV check; docs with `-D warnings`; the wasm32 build, the npm package build, its tests, and the packed tarball installed alone with graphql 16 and 17; cargo-deny; `cargo package --workspace`. |
+| [Conformance](.github/workflows/conformance.yml)                                                   | pull requests, pushes to `main`, weekly, by hand (any upstream ref) | `pnpm conformance`. Results are uploaded as the `conformance` artifact.                                                                                                                                                                                                                                                                                                           |
+| [Upstream watch](.github/workflows/upstream-watch.yml)                                             | weekly, by hand                                                     | `node conformance/watch.mts --issue`: when upstream has a release newer than `UPSTREAM`, runs conformance against it and opens or updates the issue "Port upstream vX.Y.Z".                                                                                                                                                                                                       |
+| [Fuzz](.github/workflows/fuzz.yml)                                                                 | daily, by hand                                                      | A two-minute run of every cargo-fuzz target in `fuzz/` from the seed corpus ([fuzz/README.md](fuzz/README.md)).                                                                                                                                                                                                                                                                   |
+| [Pages](.github/workflows/pages.yml)                                                               | pushes to `main` that change `research/`                            | Builds the research journal and deploys it to GitHub Pages.                                                                                                                                                                                                                                                                                                                       |
+| [Release-plz](.github/workflows/release-plz.yml), [npm publish](.github/workflows/npm-publish.yml) | pushes to `main`, release tags                                      | Releasing (below). Off until `RELEASE_ENABLED` is set.                                                                                                                                                                                                                                                                                                                            |
 
 ## Porting upstream changes
 
@@ -112,14 +112,21 @@ in an edit to an upstream test.
 
 Nothing is released automatically until the owner turns it on. Releases of the Rust crates are
 made by [release-plz](https://release-plz.dev) ([release-plz.toml](release-plz.toml),
-[release-plz.yml](.github/workflows/release-plz.yml)); the npm package is published by
+[release-plz.yml](.github/workflows/release-plz.yml)); the npm packages are published by
 [npm-publish.yml](.github/workflows/npm-publish.yml).
 
-| Package                                             | Where                                                    | Version source                                                     |
-| --------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------ |
-| `federation-composition`                            | crates.io                                                | `crates/federation-composition/Cargo.toml`                         |
-| `federation-composition-wasm` (crate)               | not published (`publish = false`); tagged by release-plz | `crates/federation-composition-wasm/Cargo.toml`                    |
-| `@lemonberrylabs/federation-composition-wasm` (npm) | npm, with provenance                                     | the crate's version: the publish job sets `npm/package.json` to it |
+| Package                                                                     | Where                                                    | Version source                                                          |
+| --------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `federation-composition`                                                    | crates.io                                                | `crates/federation-composition/Cargo.toml`                              |
+| `federation-composition-wasm` (crate)                                       | not published (`publish = false`); tagged by release-plz | `crates/federation-composition-wasm/Cargo.toml`                         |
+| `@graphql-hive/federation-composition-wasm` (npm)                           | npm, with provenance                                     | the wasm crate's version: the publish job sets `npm/package.json` to it |
+| `@graphql-hive/federation-composition-napi` and its platform packages (npm) | npm, with provenance                                     | the wasm crate's version too (`napi/set-version.mts`)                   |
+
+The Node-API packages are released in lockstep with the WebAssembly one: there is no separate tag
+for them, and the crate `federation-composition-napi` is never released (`release = false`). The
+addon is published for `linux-x64-gnu`, `linux-arm64-gnu` (built on Ubuntu 24.04, so glibc 2.39 or
+later) and `darwin-arm64`, each in its own package (`napi/platforms/<platform>`), which the main
+package lists as optional dependencies so that npm installs only the matching one.
 
 How a release goes:
 
@@ -133,8 +140,33 @@ How a release goes:
 3. The tag `federation-composition-wasm-vX.Y.Z` runs npm-publish.yml: it checks the tag against
    the crate's version, sets `npm/package.json` to that version, builds the package, runs its
    tests and the packed-tarball smoke test, and publishes it with `npm publish --provenance`
-   (prerelease versions under the `next` dist-tag). It can also be run by hand for an existing
-   tag.
+   (prerelease versions under the `next` dist-tag). The same run builds the Node-API addon on a
+   runner of each platform ([napi-build.yml](.github/workflows/napi-build.yml)), smoke-tests the
+   packed tarballs there, and publishes the platform packages, then
+   `@graphql-hive/federation-composition-napi`, at the same version. It can also be run by hand for an
+   existing tag; versions already on npm are skipped.
+
+Pull requests get alpha releases from the same workflow: every push to a pull request from a
+branch of this repository publishes all five npm packages as
+`<next patch>-alpha-<UTC timestamp>-<commit>` (for example
+`0.1.2-alpha-20261203130207-33581bd…`) under the `alpha` dist-tag, and a comment on the pull
+request lists them (updated on each push). Pull requests from forks get no alphas: GitHub gives
+them no OIDC token. Alphas never touch `latest` or `next`, and nothing is tagged in git or
+released to crates.io.
+
+The publishing itself is [`.github/scripts/npm-publish.sh`](.github/scripts/npm-publish.sh), and CI
+runs it on every pull request against a local [Verdaccio](https://verdaccio.org) registry
+([`e2e/`](e2e), the job `e2e-registry` of ci.yml): it publishes the packed packages, checks that a
+rerun skips them, and installs them from the registry. Verdaccio runs in a Docker container (the
+official `verdaccio/verdaccio` image, pinned by digest in `e2e/registry.test.mts`, with
+`e2e/verdaccio/config.yaml`), so it is not a dependency of the workspace; the test starts and
+removes the container. To run it locally, with Docker running:
+
+```sh
+pnpm wasm:build && pnpm napi:build   # either or both
+pnpm --filter e2e tarballs           # packs what is built into e2e/pack, at 0.0.0-e2e
+pnpm --filter e2e test
+```
 
 Publishing uses trusted publishing on both registries
 ([crates.io](https://crates.io/docs/trusted-publishing),
@@ -143,26 +175,31 @@ token, and no registry token is stored in the repository. Both registries can ad
 publisher only to a package that already exists, so the first version of each package is
 published once by hand.
 
-These steps were done for the 0.1.0 releases on 2026-10-20 and are needed again only for a new
-package. To turn releases on, the owner:
+These steps were done for the 0.1.0 releases on 2026-10-20 under the original
+`@lemonberrylabs` scope; for the `@graphql-hive` packages they are needed again for each of the five
+npm packages (`@graphql-hive/federation-composition-wasm`, `@graphql-hive/federation-composition-napi` and
+`@graphql-hive/federation-composition-napi-{linux-x64-gnu,linux-arm64-gnu,darwin-arm64}`). To turn
+releases on, the owner:
 
 1.  Publishes the first versions by hand, from a clean checkout of `main`:
     - the crate: `cargo publish -p federation-composition`;
-    - a placeholder `0.0.0` of the npm package, so that every real version is built and
+    - a placeholder `0.0.0` of each npm package, so that every real version is built and
       published by CI with provenance. From an empty directory, with a `package.json` that has the
       package's name, version `0.0.0`, its license and repository, and a README saying it is a
       placeholder: `npm publish --access public`, then
-      `npm deprecate @lemonberrylabs/federation-composition-wasm@0.0.0 "Placeholder; use a later version."`.
+      `npm deprecate <package>@0.0.0 "Placeholder; use a later version."`.
 2.  Adds the trusted publishers:
     - on crates.io, for each crate (Settings → Trusted Publishing): repository owner
-      `lemonberrylabs`, repository `federation-composition`, workflow `release-plz.yml`, no
+      `graphql-hive`, repository `federation-composition-rs`, workflow `release-plz.yml`, no
       environment;
     - on npm (npm 11.15 or later, two-factor authentication on the account), or with the same
       values under the package's Settings → Trusted publishing:
 
       ```sh
-      npm trust github @lemonberrylabs/federation-composition-wasm --file npm-publish.yml \
-        --repository lemonberrylabs/federation-composition --env npm --allow-publish
+      for p in wasm napi napi-linux-x64-gnu napi-linux-arm64-gnu napi-darwin-arm64; do
+        npm trust github "@graphql-hive/federation-composition-$p" --file npm-publish.yml \
+          --repository graphql-hive/federation-composition-rs --env npm --allow-publish
+      done
       ```
 
       npm expires a trusted publisher that has not published within two days, so do this step
@@ -173,7 +210,7 @@ package. To turn releases on, the owner:
 | Setting                                                    | Kind                                     | For                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `RELEASE_ENABLED` = `true`                                 | Actions variable                         | Both release workflows run only when it is set.                                                                                                                                                                                                                                        |
-| `npm`                                                      | Environment                              | npm-publish.yml's job runs in it; the npm trusted publisher names it. Add required reviewers to it to approve each npm publish by hand.                                                                                                                                                |
+| `npm`                                                      | Environment                              | npm-publish.yml's publish job runs in it, for releases and pull request alphas; the npm trusted publisher names it. Its deployment branches must allow pull request branches, or the alphas fail. Required reviewers on it would gate every alpha as well as every release.            |
 | `RELEASE_PLZ_TOKEN` (optional)                             | Actions secret                           | A fine-grained token with `contents: write` and `pull-requests: write`. Tags and pull requests made with the default `GITHUB_TOKEN` do not trigger other workflows, so without it CI does not run on the release pull request and npm-publish.yml must be run by hand after a release. |
 | "Allow GitHub Actions to create and approve pull requests" | Actions → General → Workflow permissions | release-plz's release pull request (when `RELEASE_PLZ_TOKEN` is not set).                                                                                                                                                                                                              |
 | Pages source: "GitHub Actions"                             | Pages                                    | pages.yml.                                                                                                                                                                                                                                                                             |

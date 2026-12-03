@@ -1,0 +1,146 @@
+// Runs by package name (through "exports"), so it also checks a packed, installed tarball
+// (.github/scripts/napi-smoke.sh).
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import test from "node:test";
+import {
+  composeServices,
+  composeServicesWithContracts,
+} from "@graphql-hive/federation-composition-napi";
+
+const users = {
+  name: "users",
+  url: "http://users",
+  sdl: `
+    extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+    type User @key(fields: "id") { id: ID! name: String! }
+    type Query { users: [User] }
+  `,
+};
+const reviews = {
+  name: "reviews",
+  sdl: `
+    extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+    type User @key(fields: "id") { id: ID! reviews: [String] }
+  `,
+};
+
+test("composes a supergraph", () => {
+  const result = composeServices([users, reviews]);
+  assert.equal(result.errors ?? undefined, undefined);
+  assert.ok(result.supergraphSdl);
+  assert.match(
+    result.supergraphSdl,
+    /join__graph\(name: "users", url: "http:\/\/users"\)/,
+  );
+  assert.match(result.supergraphSdl, /reviews: \[String\]/);
+});
+
+test("returns composition errors with their codes", () => {
+  const result = composeServices([
+    users,
+    { name: "other", sdl: "type Query { users: Int }" },
+  ]);
+  assert.equal(result.supergraphSdl ?? undefined, undefined);
+  assert.ok(result.errors && result.errors.length > 0);
+  for (const e of result.errors) {
+    assert.equal(typeof e.message, "string");
+    assert.equal(typeof e.code, "string");
+  }
+});
+
+test("throws for SDL that does not parse", () => {
+  assert.throws(() =>
+    composeServices([{ name: "broken", sdl: "type Query {" }]),
+  );
+});
+
+const products = {
+  name: "products",
+  url: "http://products",
+  sdl: `
+    extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@tag"])
+    type Query { products: [Product] stats: Stats @tag(name: "internal") }
+    type Product @key(fields: "id") { id: ID! name: String! }
+    type Stats { count: Int }
+  `,
+};
+const withoutInternal = { filter: { include: [], exclude: ["internal"] } };
+
+/** The lines of a supergraph SDL that mention `stats` or `Stats`. */
+function statsLines(sdl: string | null | undefined): string[] {
+  assert.ok(sdl);
+  return sdl.split("\n").filter((line) => /stats/i.test(line));
+}
+
+test("composes the supergraph and its contracts in one go", () => {
+  const result = composeServicesWithContracts(
+    [products],
+    [withoutInternal, { ...withoutInternal, removeUnreachableTypes: false }],
+  );
+  // The supergraph is the one composeServices composes.
+  assert.equal(
+    result.supergraph.supergraphSdl,
+    composeServices([products]).supergraphSdl,
+  );
+  assert.equal(result.contracts.length, 2);
+  const [hidden, kept] = result.contracts.map((c) =>
+    statsLines(c.supergraphSdl),
+  );
+  // The excluded field is inaccessible, and so is the type only it reaches...
+  assert.match(hidden[0], /stats: Stats @inaccessible/);
+  assert.match(hidden[1], /type Stats .*@inaccessible/);
+  // ...unless removeUnreachableTypes is false.
+  assert.match(kept[0], /stats: Stats @inaccessible/);
+  assert.doesNotMatch(kept[1], /@inaccessible/);
+});
+
+test("publicSdl is the public schema, computed when read", () => {
+  const result = composeServices([
+    {
+      name: "a",
+      sdl: `
+        extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@inaccessible"])
+        type Query { visible: Int hidden: Int @inaccessible }
+      `,
+    },
+  ]);
+  assert.ok(result.publicSdl);
+  assert.equal(result.publicSdl, "type Query {\n  visible: Int\n}");
+  // Read again: the same string, kept after the first read.
+  assert.equal(result.publicSdl, result.publicSdl);
+  // A failure has no public schema.
+  const failure = composeServices([
+    { name: "a", sdl: "type Query { a: Int }" },
+    { name: "b", sdl: "type Query { a: String }" },
+  ]);
+  assert.equal(failure.publicSdl, undefined);
+});
+
+test("each contract has its own public schema", () => {
+  const { supergraph, contracts } = composeServicesWithContracts(
+    [products],
+    [withoutInternal],
+  );
+  assert.match(supergraph.publicSdl ?? "", /stats: Stats/);
+  assert.doesNotMatch(contracts[0].publicSdl ?? "", /stats|Stats/);
+  assert.match(contracts[0].publicSdl ?? "", /products: \[Product\]/);
+});
+
+test("returns the errors of a failing composition for every contract", () => {
+  const result = composeServicesWithContracts(
+    [products, { name: "other", sdl: "type Query { products: Int }" }],
+    [withoutInternal],
+  );
+  assert.ok(result.supergraph.errors && result.supergraph.errors.length > 0);
+  assert.ok(
+    result.contracts[0].errors && result.contracts[0].errors.length > 0,
+  );
+});
+
+test("loads with require()", () => {
+  const require = createRequire(import.meta.url);
+  const napi = require("@graphql-hive/federation-composition-napi");
+  assert.equal(typeof napi.composeServices, "function");
+  assert.equal(typeof napi.composeServicesWithContracts, "function");
+});

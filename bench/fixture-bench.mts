@@ -2,7 +2,7 @@
 // with one implementation. Run under /usr/bin/time -l for the process's peak memory.
 //
 //   node --expose-gc --import ./conformance/upstream/node_modules/tsx/dist/esm/index.mjs \
-//     bench/fixture-bench.mjs <guild-ts|guild-wasm|guild-wasm-sdl|guild-napi|none> <dir> <runs>
+//     bench/fixture-bench.mts <guild-ts|guild-wasm|guild-wasm-sdl|guild-napi|none> <dir> <runs>
 //
 // `none` only reads the files: the process's own baseline.
 import { readdirSync, readFileSync } from "node:fs";

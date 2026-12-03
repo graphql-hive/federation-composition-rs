@@ -1,5 +1,5 @@
-// The environment for running cargo and the wasm-bindgen CLI, shared by build.mjs and
-// conformance/run.mjs.
+// The environment for running cargo and the wasm-bindgen CLI, shared by build.mts and
+// conformance/run.mts.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

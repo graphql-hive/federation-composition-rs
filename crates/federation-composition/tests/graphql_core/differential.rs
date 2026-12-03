@@ -1,6 +1,6 @@
 //! Differential tests against graphql-js 17.0.2. The expected values are in
-//! `corpus.json`, built by `gen-corpus.mjs` (run it from the repository root
-//! with `node crates/federation-composition/tests/graphql_core/gen-corpus.mjs`).
+//! `corpus.json`, built by `gen-corpus.mts` (run it from the repository root
+//! with `node crates/federation-composition/tests/graphql_core/gen-corpus.mts`).
 
 use std::sync::OnceLock;
 
@@ -13,7 +13,7 @@ fn corpus() -> &'static Json {
     CORPUS.get_or_init(|| {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/graphql_core/corpus.json");
         let text = std::fs::read_to_string(path).unwrap_or_else(|_| {
-            panic!("{path} is missing; run `node crates/federation-composition/tests/graphql_core/gen-corpus.mjs` from the repository root")
+            panic!("{path} is missing; run `node crates/federation-composition/tests/graphql_core/gen-corpus.mts` from the repository root")
         });
         serde_json::from_str(&text).unwrap()
     })
@@ -457,7 +457,7 @@ impl EditVisitor for EditTracer<'_> {
 }
 
 // Editing scenarios; each mirrors the function of the same name in
-// gen-corpus.mjs.
+// gen-corpus.mts.
 
 /// A visitor made of two closures.
 struct FnEdit<E, L> {

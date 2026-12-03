@@ -5,16 +5,16 @@
 //! boundary:
 //!
 //! ```js
-//! const { composeServices } = require("./federation-composition.node");
+//! const { composeServices } = require("@graphql-hive/federation-composition-napi");
 //! const { supergraphSdl, errors } = composeServices([{ name: "users", sdl: "type Query { me: String }" }]);
 //! ```
 //!
-//! `node crates/federation-composition-napi/build.mjs` builds the addon.
+//! `pnpm napi:build` builds the addon; napi/ is the npm package @graphql-hive/federation-composition-napi.
 #![cfg(not(target_family = "wasm"))]
 
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
 use federation_composition::CompositionResult as CoreResult;
-use federation_composition::ServiceDefinition;
+use federation_composition::{SchemaContract as CoreSchemaContract, SchemaContractFilter, ServiceDefinition};
 use napi_derive::napi;
 
 // The addon is a final artifact, so it picks the allocator: mimalloc (v2) returns freed memory to
@@ -59,11 +59,40 @@ pub struct CompositionError {
     pub code: Option<String>,
 }
 
-/// `supergraphSdl` on success, `errors` on failure.
-#[napi(object)]
+/// `success` or `errors`. index.js turns it into upstream's shape: `{ supergraphSdl, publicSdl }`
+/// or `{ errors }`.
+// Only returned to JS, never received from it.
+#[napi(object, object_from_js = false)]
 pub struct CompositionResult {
-    pub supergraph_sdl: Option<String>,
+    pub success: Option<CompositionSuccess>,
     pub errors: Option<Vec<CompositionError>>,
+}
+
+/// A composition's success: the crate's own `CompositionSuccess`, kept on the Rust side. Its SDLs
+/// are read when JS asks for them (index.js reads each once), and the public schema is the crate's
+/// own, descriptions included, not one rebuilt from the printed SDL.
+#[napi]
+pub struct CompositionSuccess {
+    inner: federation_composition::CompositionSuccess,
+}
+
+#[napi]
+impl CompositionSuccess {
+    /// The supergraph SDL: upstream's `supergraphSdl` getter.
+    #[napi(catch_unwind)]
+    pub fn supergraph_sdl(&self) -> String {
+        self.inner.supergraph_sdl().to_string()
+    }
+
+    /// The public schema's SDL: upstream's `publicSdl` getter. Throws where upstream's
+    /// `transformSupergraphToPublicSchema` throws.
+    #[napi(catch_unwind)]
+    pub fn public_sdl(&self) -> napi::Result<String> {
+        self.inner
+            .public_sdl()
+            .map(str::to_string)
+            .map_err(|e| napi::Error::from_reason(e.message()))
+    }
 }
 
 /// Parses each subgraph's SDL and composes them: upstream's `composeServices(services, __internal?)`.
@@ -72,14 +101,7 @@ pub struct CompositionResult {
 #[napi(catch_unwind)]
 pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions>) -> napi::Result<CompositionResult> {
     purge_freed_memory_at_once();
-    let services: Vec<ServiceDefinition> = services
-        .into_iter()
-        .map(|s| ServiceDefinition {
-            name: s.name,
-            url: s.url,
-            sdl: s.sdl,
-        })
-        .collect();
+    let services = service_definitions(services);
 
     // Each subgraph's SDL is parsed when composition reads it and the document dropped right after;
     // a syntax error throws. The parser enforces the input limits (nesting depth). Only upstream's
@@ -91,13 +113,82 @@ pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions
         .map_err(|e| napi::Error::from_reason(e.message()))?;
     drop(services);
 
-    Ok(match result {
+    Ok(composition_result(result))
+}
+
+/// The tag filter of a contract: upstream's `{ include: Set<string>, exclude: Set<string> }`, as
+/// arrays.
+#[napi(object)]
+pub struct ContractFilter {
+    pub include: Vec<String>,
+    pub exclude: Vec<String>,
+}
+
+/// A schema contract: upstream's `{ filter, removeUnreachableTypes? }`.
+#[napi(object)]
+pub struct SchemaContract {
+    pub filter: ContractFilter,
+    /// Whether types the contract's public schema cannot reach become `@inaccessible`; `true`
+    /// when omitted, as upstream.
+    pub remove_unreachable_types: Option<bool>,
+}
+
+/// The supergraph's composition and each contract's, in the order of the contracts.
+// Only returned to JS, never received from it.
+#[napi(object, object_from_js = false)]
+pub struct CompositionWithContractsResult {
+    pub supergraph: CompositionResult,
+    pub contracts: Vec<CompositionResult>,
+}
+
+/// Parses each subgraph's SDL and composes the supergraph and its schema contracts in one go:
+/// upstream's `composeServicesWithContracts(services, contracts)`. The results are the same as
+/// `composeServices` and then a `composeSchemaContract` per contract, but each contract is derived
+/// from the composed supergraph instead of composing every subgraph again.
+///
+/// Throws where upstream throws, and for SDL that does not parse.
+#[napi(catch_unwind)]
+pub fn compose_services_with_contracts(
+    services: Vec<Service>,
+    contracts: Vec<SchemaContract>,
+) -> napi::Result<CompositionWithContractsResult> {
+    purge_freed_memory_at_once();
+    let services = service_definitions(services);
+    let contracts: Vec<CoreSchemaContract> = contracts
+        .into_iter()
+        .map(|c| CoreSchemaContract {
+            filter: SchemaContractFilter::new(c.filter.include, c.filter.exclude),
+            remove_unreachable_types: c.remove_unreachable_types,
+        })
+        .collect();
+    let result = federation_composition::compose_services_with_contracts(&services, &contracts)
+        .map_err(|e| napi::Error::from_reason(e.message()))?;
+    drop(services);
+    Ok(CompositionWithContractsResult {
+        supergraph: composition_result(result.supergraph),
+        contracts: result.contracts.into_iter().map(composition_result).collect(),
+    })
+}
+
+fn service_definitions(services: Vec<Service>) -> Vec<ServiceDefinition> {
+    services
+        .into_iter()
+        .map(|s| ServiceDefinition {
+            name: s.name,
+            url: s.url,
+            sdl: s.sdl,
+        })
+        .collect()
+}
+
+fn composition_result(result: CoreResult) -> CompositionResult {
+    match result {
         CoreResult::Success(success) => CompositionResult {
-            supergraph_sdl: Some(success.supergraph_sdl().to_string()),
+            success: Some(CompositionSuccess { inner: success }),
             errors: None,
         },
         CoreResult::Failure(failure) => CompositionResult {
-            supergraph_sdl: None,
+            success: None,
             errors: Some(
                 failure
                     .errors()
@@ -109,5 +200,5 @@ pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions
                     .collect(),
             ),
         },
-    })
+    }
 }

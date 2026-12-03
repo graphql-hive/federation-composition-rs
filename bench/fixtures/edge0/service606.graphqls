@@ -824,7 +824,7 @@ type Type2477 implements Interface881 @key(fields: "field5334") @key(fields: "fi
   """
   This is an anonymized description
   """
-  field100: String @deprecated
+  field100: String
   field30365: Enum3659
   field8123: Boolean
   field128: Type26

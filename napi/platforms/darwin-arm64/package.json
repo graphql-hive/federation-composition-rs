@@ -1,0 +1,27 @@
+{
+  "name": "@graphql-hive/federation-composition-napi-darwin-arm64",
+  "version": "0.0.0",
+  "description": "The darwin-arm64 binary of @graphql-hive/federation-composition-napi",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/graphql-hive/federation-composition-rs.git",
+    "directory": "napi/platforms/darwin-arm64"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "main": "./federation-composition.darwin-arm64.node",
+  "files": [
+    "federation-composition.darwin-arm64.node"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

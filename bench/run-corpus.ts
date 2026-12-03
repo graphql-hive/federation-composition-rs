@@ -2,12 +2,12 @@
 // upstream's test suite plus the benchmark fixtures) and records per-case timings.
 //
 // Usage: pnpm bench:corpus <implementation> [out.json]
-// (node conformance/upstream-bin.mjs tsx --expose-gc bench/run-corpus.ts ...), where
+// (node conformance/upstream-bin.mts tsx --expose-gc bench/run-corpus.ts ...), where
 // <implementation> is "guild-ts" (upstream's TypeScript in conformance/upstream/src),
-// "guild-wasm" (the npm package @lemonberrylabs/federation-composition-wasm as built in npm/dist, so AST
+// "guild-wasm" (the npm package @graphql-hive/federation-composition-wasm as built in npm/dist, so AST
 // conversion across the boundary is included), "guild-wasm-sdl" (the same package's
 // composeServicesFromSdl, which parses and prints in WebAssembly) or "guild-napi" (the napi-rs
-// addon built by `node crates/federation-composition-napi/build.mjs`). Run `pnpm conformance`
+// addon built by `pnpm napi:build`). Run `pnpm conformance`
 // first; it checks out upstream, builds the package and records the corpus.
 //
 // BENCH_MODE=e2e times what a schema service does instead: from each subgraph's SDL string to the
@@ -36,7 +36,8 @@ type Case = {
 
 const [implementation = "guild-ts", outArg] = process.argv.slice(2);
 // These take SDL strings, so they always run end to end.
-const sdlOnly = implementation === "guild-napi" || implementation === "guild-wasm-sdl";
+const sdlOnly =
+  implementation === "guild-napi" || implementation === "guild-wasm-sdl";
 const e2e = process.env.BENCH_MODE === "e2e" || sdlOnly;
 const label = e2e && !sdlOnly ? `${implementation}-e2e` : implementation;
 const outFile = outArg ?? `bench/results-${label}.json`;
@@ -48,10 +49,7 @@ const implementations = {
     const { composeServicesFromSdl } = await import("../npm/dist/compose.js");
     return { composeServices: composeServicesFromSdl };
   },
-  "guild-napi": async () =>
-    createRequire(import.meta.url)(
-      "../crates/federation-composition-napi/federation-composition.node",
-    ),
+  "guild-napi": async () => createRequire(import.meta.url)("../napi/index.js"),
 };
 if (!(implementation in implementations)) {
   throw new Error(`Unknown implementation "${implementation}"`);

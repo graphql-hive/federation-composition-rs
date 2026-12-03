@@ -16,11 +16,11 @@ release recorded in [`UPSTREAM`](../UPSTREAM).
 federation-composition (with graphql_core)  <--  federation-composition-wasm  <--  npm/ (TypeScript shim)
 ```
 
-| Crate or package                                                              | Ports                                              | Notes                                                                                                   |
-| ----------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Crate or package                                                              | Ports                                                                                    | Notes                                                                                                        |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | [`crates/federation-composition`](../crates/federation-composition)           | upstream's `src/`, and in `src/graphql_core` graphql-js 17.0.2 (the parts upstream uses) | The product. Nothing in it exists only to serve the bindings. `graphql_core` uses nothing else in the crate. |
-| [`crates/federation-composition-wasm`](../crates/federation-composition-wasm) | nothing; it is glue                                | wasm-bindgen exports, JSON conversion in the shapes of the TypeScript objects, the talc allocator.      |
-| [`npm/`](../npm)                                                              | the public modules of upstream's `src/`, as a shim | `npm/src/<path>.ts` has the same exports as upstream's `src/<path>.ts` and calls the WebAssembly build. |
+| [`crates/federation-composition-wasm`](../crates/federation-composition-wasm) | nothing; it is glue                                                                      | wasm-bindgen exports, JSON conversion in the shapes of the TypeScript objects, the talc allocator.           |
+| [`npm/`](../npm)                                                              | the public modules of upstream's `src/`, as a shim                                       | `npm/src/<path>.ts` has the same exports as upstream's `src/<path>.ts` and calls the WebAssembly build.      |
 
 Everything specific to JavaScript (converting to and from JSON, rebuilding `GraphQLError` objects,
 lazy getters, class wrappers) lives in `crates/federation-composition-wasm` and `npm/src`.
@@ -237,7 +237,7 @@ returned as bytes and decoded by the shim only when `supergraphDocumentNode` is 
 `JsError` is rethrown by the shim as a JavaScript `Error` or `GraphQLError` with the same message.
 
 The shim in `npm/src` mirrors upstream's `src/` paths so that the conformance check can redirect
-each upstream import to `@lemonberrylabs/federation-composition-wasm/internal/<path>`. The package's `.` export
+each upstream import to `@graphql-hive/federation-composition-wasm/internal/<path>`. The package's `.` export
 matches upstream's `src/index.ts`; the `internal/*` entry points are not a stable API.
 
 ## Tests
@@ -247,7 +247,7 @@ matches upstream's `src/index.ts`; the `internal/*` entry points are not a stabl
 | [`crates/federation-composition/tests/suite`](../crates/federation-composition/tests/suite)                     | Upstream's tests ported to Rust. Its module tree mirrors upstream's `__tests__/`; porting rules in PORTING.md. |
 | [`crates/federation-composition/tests/corpus.rs`](../crates/federation-composition/tests/corpus.rs)             | Native output against upstream's recorded TypeScript output, on every composition upstream's tests perform.    |
 | [`crates/federation-composition/tests/js_semantics.rs`](../crates/federation-composition/tests/js_semantics.rs) | `locale_compare` and `number_to_string` against Node.                                                          |
-| [`crates/federation-composition/tests/graphql_core`](../crates/federation-composition/tests/graphql_core)                                                     | Differential tests against graphql-js, the visitor tests, and the generators of the expected values.           |
+| [`crates/federation-composition/tests/graphql_core`](../crates/federation-composition/tests/graphql_core)       | Differential tests against graphql-js, the visitor tests, and the generators of the expected values.           |
 | [`npm/test`](../npm/test)                                                                                       | The JavaScript-to-Rust bridge checks and a smoke test of the package.                                          |
 | [`conformance/`](../conformance)                                                                                | Upstream's unchanged test suite against the npm package, and the capture of the corpus.                        |
 

@@ -1829,7 +1829,7 @@ type Type943 implements Interface56 & Interface59 {
 type Type944 implements Interface56 & Interface59 {
   field797: Boolean
   field2858: String
-  field1732: String @deprecated
+  field1732: String
   field2805: Type424 @deprecated
   field2907: String @deprecated
   field1407: Type426

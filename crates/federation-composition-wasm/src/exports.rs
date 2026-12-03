@@ -766,7 +766,7 @@ pub fn extract_link_matches_implementation(links_json: &str, identity: &str, ver
     Ok(implementations.matches_implementation(identity, &version))
 }
 
-// Bridge self-checks, used by npm/test/runtime.test.mjs.
+// Bridge self-checks, used by npm/test/runtime.test.mts.
 
 /// Parses and reserializes a document: the JSON conversion both ways.
 #[wasm_bindgen]

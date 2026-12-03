@@ -67,7 +67,7 @@ everything below follows it.
    shim in `npm/src/<same path>.ts`. A test importing a module with no shim fails the conformance
    run with "No WebAssembly shim for src/<path>": add `npm/src/<path>.ts`. If the public entry
    (`src/index.ts`) changed, update `npm/src/index.ts` and the export list in
-   `npm/test/smoke.test.mjs`.
+   `npm/test/smoke.test.mts`.
 
 4. **Port new and changed upstream tests into `crates/federation-composition/tests/suite`.**
    `__tests__/x/Y-Z.spec.ts` is `tests/suite/x/y_z.rs` (and a new file is added to the module tree
@@ -85,8 +85,8 @@ everything below follows it.
    ```sh
    pnpm conformance vX.Y.Z                       # upstream's tests on wasm; corpus differential
    pnpm test:npm                                 # the npm package's own tests
-   node crates/federation-composition/tests/graphql_core/gen-corpus.mjs   # graphql-js differential corpora, from the checkout
-   node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs
+   node crates/federation-composition/tests/graphql_core/gen-corpus.mts   # graphql-js differential corpora, from the checkout
+   node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts
    cargo test --workspace
    cargo fmt --all --check
    cargo clippy --workspace --all-targets -- -D warnings

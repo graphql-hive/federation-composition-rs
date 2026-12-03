@@ -1,12 +1,12 @@
 {
-  "name": "@lemonberrylabs/federation-composition-wasm",
+  "name": "@graphql-hive/federation-composition-wasm",
   "version": "0.1.0",
   "description": "Apollo Federation composition in WebAssembly: a drop-in replacement for @theguild/federation-composition, built from its Rust port",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lemonberrylabs/federation-composition.git",
+    "url": "git+https://github.com/graphql-hive/federation-composition-rs.git",
     "directory": "npm"
   },
   "keywords": [
@@ -16,7 +16,7 @@
     "webassembly"
   ],
   "engines": {
-    "node": ">=22.12"
+    "node": ">=26"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -42,14 +42,14 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node build.mjs",
-    "test": "node --test test/*.test.mjs"
+    "build": "node build.mts",
+    "test": "node --test test/*.test.mts"
   },
   "peerDependencies": {
     "graphql": "^16.0.0 || ^17.0.0"
   },
   "devDependencies": {
-    "@types/node": "24.12.0",
+    "@types/node": "26.6.11",
     "graphql": "17.0.2",
     "typescript": "5.9.3"
   },
