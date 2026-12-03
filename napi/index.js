@@ -40,5 +40,5 @@ function load() {
   }
 }
 
-const { composeServices } = load();
-module.exports = { composeServices };
+const { composeServices, composeServicesWithContracts } = load();
+module.exports = { composeServices, composeServicesWithContracts };

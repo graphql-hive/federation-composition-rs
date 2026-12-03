@@ -18,10 +18,30 @@ const { supergraphSdl, errors } = composeServices([
 ]);
 ```
 
+To compose the supergraph and its schema contracts in one go, as upstream's
+`composeServicesWithContracts` does:
+
+```js
+import { composeServicesWithContracts } from "@graphql-hive/federation-composition-napi";
+
+const { supergraph, contracts } = composeServicesWithContracts(services, [
+  { filter: { include: ["public"], exclude: [] } },
+  {
+    filter: { include: [], exclude: ["internal"] },
+    removeUnreachableTypes: false,
+  },
+]);
+// supergraph and contracts[i]: { supergraphSdl } or { errors }, as composeServices returns.
+```
+
+The results are the same as `composeServices` and then a `composeSchemaContract` per contract,
+but each contract is derived from the composed supergraph instead of composing every subgraph
+again.
+
 Unlike `@theguild/federation-composition` (and `@graphql-hive/federation-composition-wasm`), it only
-exports `composeServices`, and that takes each subgraph's SDL as a string, not a `DocumentNode`:
-nothing but strings crosses into Rust. Errors are `{ message, code }` objects, `code` being
-upstream's `extensions.code`.
+exports these two functions, and they take each subgraph's SDL as a string, not a `DocumentNode`:
+nothing but strings crosses into Rust. A contract's `filter` has arrays where upstream has `Set`s.
+Errors are `{ message, code }` objects, `code` being upstream's `extensions.code`.
 
 ## Platforms
 

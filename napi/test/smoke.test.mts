@@ -3,7 +3,10 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { composeServices } from "@graphql-hive/federation-composition-napi";
+import {
+  composeServices,
+  composeServicesWithContracts,
+} from "@graphql-hive/federation-composition-napi";
 
 const users = {
   name: "users",
@@ -52,10 +55,60 @@ test("throws for SDL that does not parse", () => {
   );
 });
 
+const products = {
+  name: "products",
+  url: "http://products",
+  sdl: `
+    extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@tag"])
+    type Query { products: [Product] stats: Stats @tag(name: "internal") }
+    type Product @key(fields: "id") { id: ID! name: String! }
+    type Stats { count: Int }
+  `,
+};
+const withoutInternal = { filter: { include: [], exclude: ["internal"] } };
+
+/** The lines of a supergraph SDL that mention `stats` or `Stats`. */
+function statsLines(sdl: string | null | undefined): string[] {
+  assert.ok(sdl);
+  return sdl.split("\n").filter((line) => /stats/i.test(line));
+}
+
+test("composes the supergraph and its contracts in one go", () => {
+  const result = composeServicesWithContracts(
+    [products],
+    [withoutInternal, { ...withoutInternal, removeUnreachableTypes: false }],
+  );
+  // The supergraph is the one composeServices composes.
+  assert.equal(
+    result.supergraph.supergraphSdl,
+    composeServices([products]).supergraphSdl,
+  );
+  assert.equal(result.contracts.length, 2);
+  const [hidden, kept] = result.contracts.map((c) =>
+    statsLines(c.supergraphSdl),
+  );
+  // The excluded field is inaccessible, and so is the type only it reaches...
+  assert.match(hidden[0], /stats: Stats @inaccessible/);
+  assert.match(hidden[1], /type Stats .*@inaccessible/);
+  // ...unless removeUnreachableTypes is false.
+  assert.match(kept[0], /stats: Stats @inaccessible/);
+  assert.doesNotMatch(kept[1], /@inaccessible/);
+});
+
+test("returns the errors of a failing composition for every contract", () => {
+  const result = composeServicesWithContracts(
+    [products, { name: "other", sdl: "type Query { products: Int }" }],
+    [withoutInternal],
+  );
+  assert.ok(result.supergraph.errors && result.supergraph.errors.length > 0);
+  assert.ok(
+    result.contracts[0].errors && result.contracts[0].errors.length > 0,
+  );
+});
+
 test("loads with require()", () => {
   const require = createRequire(import.meta.url);
-  assert.equal(
-    typeof require("@graphql-hive/federation-composition-napi").composeServices,
-    "function",
-  );
+  const napi = require("@graphql-hive/federation-composition-napi");
+  assert.equal(typeof napi.composeServices, "function");
+  assert.equal(typeof napi.composeServicesWithContracts, "function");
 });
