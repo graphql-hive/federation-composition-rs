@@ -199,6 +199,30 @@ test("a rerun skips the versions already published", async () => {
   assert.doesNotMatch(output, /^publishing /m);
 });
 
+test("NPM_DIST_TAG overrides the dist-tag (pull request alphas)", async () => {
+  // A copy of the first tarball at a new version, as the alpha job would publish it.
+  const { file, name, version } = tarballs[0];
+  const alpha = `${version.split("-")[0]}-alpha-e2e`;
+  const dir = fs.mkdtempSync(path.join(tmp, "alpha-"));
+  await run("tar", ["-xzf", file, "-C", dir]);
+  const manifest = path.join(dir, "package/package.json");
+  const pkg = JSON.parse(fs.readFileSync(manifest, "utf8"));
+  fs.writeFileSync(
+    manifest,
+    JSON.stringify({ ...pkg, version: alpha }, null, 2),
+  );
+  const tarball = path.join(dir, "alpha.tgz");
+  await run("tar", ["-czf", tarball, "-C", dir, "package"]);
+
+  await run(path.join(repo, ".github/scripts/npm-publish.sh"), [tarball], {
+    env: { ...env, NPM_DIST_TAG: "alpha" },
+  });
+  const tags = await npmView(name, "dist-tags");
+  assert.equal(tags.alpha, alpha);
+  // The other dist-tags are untouched.
+  assert.equal(tags[version.includes("-") ? "next" : "latest"], version);
+});
+
 /** Installs the packages into an empty project and runs a smoke test there. */
 async function installAndSmokeTest(
   specs: string[],

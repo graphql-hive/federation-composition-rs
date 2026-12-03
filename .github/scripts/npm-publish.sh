@@ -7,8 +7,9 @@
 #
 # The name and version come from each tarball's package.json. A version that is already on the
 # registry is skipped, so a rerun is not an error. A prerelease version goes to the "next"
-# dist-tag, any other to "latest". npm's own configuration picks the registry, credentials and
-# provenance (npm_config_registry, npm_config_provenance...).
+# dist-tag, any other to "latest", unless NPM_DIST_TAG names the dist-tag (the pull request
+# alphas: "alpha"). npm's own configuration picks the registry, credentials and provenance
+# (npm_config_registry, npm_config_provenance...).
 set -euo pipefail
 
 for tarball in "$@"; do
@@ -19,7 +20,13 @@ for tarball in "$@"; do
     echo "::notice::$name@$version is already published; skipping"
     continue
   fi
-  if [[ "$version" == *-* ]]; then dist=next; else dist=latest; fi
+  if [ -n "${NPM_DIST_TAG:-}" ]; then
+    dist="$NPM_DIST_TAG"
+  elif [[ "$version" == *-* ]]; then
+    dist=next
+  else
+    dist=latest
+  fi
   echo "publishing $name@$version (dist-tag $dist)"
   npm publish "$tarball" --access public --tag "$dist"
 done

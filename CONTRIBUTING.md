@@ -146,6 +146,14 @@ How a release goes:
    `@graphql-hive/federation-composition-napi`, at the same version. It can also be run by hand for an
    existing tag; versions already on npm are skipped.
 
+Pull requests get alpha releases from the same workflow: every push to a pull request from a
+branch of this repository publishes all five npm packages as
+`<next patch>-alpha-<UTC timestamp>-<commit>` (for example
+`0.1.2-alpha-20261203130207-33581bd…`) under the `alpha` dist-tag, and a comment on the pull
+request lists them (updated on each push). Pull requests from forks get no alphas: GitHub gives
+them no OIDC token. Alphas never touch `latest` or `next`, and nothing is tagged in git or
+released to crates.io.
+
 The publishing itself is [`.github/scripts/npm-publish.sh`](.github/scripts/npm-publish.sh), and CI
 runs it on every pull request against a local [Verdaccio](https://verdaccio.org) registry
 ([`e2e/`](e2e), the job `e2e-registry` of ci.yml): it publishes the packed packages, checks that a
@@ -202,7 +210,7 @@ releases on, the owner:
 | Setting                                                    | Kind                                     | For                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `RELEASE_ENABLED` = `true`                                 | Actions variable                         | Both release workflows run only when it is set.                                                                                                                                                                                                                                        |
-| `npm`                                                      | Environment                              | npm-publish.yml's job runs in it; the npm trusted publisher names it. Add required reviewers to it to approve each npm publish by hand.                                                                                                                                                |
+| `npm`                                                      | Environment                              | npm-publish.yml's publish job runs in it, for releases and pull request alphas; the npm trusted publisher names it. Its deployment branches must allow pull request branches, or the alphas fail. Required reviewers on it would gate every alpha as well as every release.            |
 | `RELEASE_PLZ_TOKEN` (optional)                             | Actions secret                           | A fine-grained token with `contents: write` and `pull-requests: write`. Tags and pull requests made with the default `GITHUB_TOKEN` do not trigger other workflows, so without it CI does not run on the release pull request and npm-publish.yml must be run by hand after a release. |
 | "Allow GitHub Actions to create and approve pull requests" | Actions → General → Workflow permissions | release-plz's release pull request (when `RELEASE_PLZ_TOKEN` is not set).                                                                                                                                                                                                              |
 | Pages source: "GitHub Actions"                             | Pages                                    | pages.yml.                                                                                                                                                                                                                                                                             |
