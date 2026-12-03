@@ -6,6 +6,7 @@ use super::rules::auth_on_context_rule::AuthOnContextRule;
 use super::rules::auth_on_requires_rule::AuthOnRequiresRule;
 use super::rules::contextual_argument_rule::ContextualArgumentRule;
 use super::rules::default_value_uses_inaccessible_rule::DefaultValueUsesInaccessibleRule;
+use super::rules::deprecated_interface_field_implementation_rule::DeprecatedInterfaceFieldImplementationRule;
 use super::rules::directive_composition_rule::DirectiveCompositionRule;
 use super::rules::enum_values_rule::EnumValuesRule;
 use super::rules::extension_with_base::ExtensionWithBaseRule;
@@ -110,6 +111,7 @@ pub fn validate_supergraph(
             supergraph_rule::<SubgraphNameRule>(skip, cx, supergraph)?,
             supergraph_rule::<RequiredArgumentOrFieldIsNotInaccessibleRule>(skip, cx, supergraph)?,
             supergraph_rule::<InterfaceSubtypeRule>(skip, cx, supergraph)?,
+            supergraph_rule::<DeprecatedInterfaceFieldImplementationRule>(skip, cx, supergraph)?,
             supergraph_rule::<NoInaccessibleOnImplementedInterfaceFieldsRule>(skip, cx, supergraph)?,
             supergraph_rule::<ListSizeSlicingArgumentsRule>(skip, cx, supergraph)?,
             supergraph_rule::<ContextualArgumentRule>(skip, cx, supergraph)?,
@@ -149,6 +151,31 @@ pub fn validate_supergraph(
 }
 
 /// Applies the supergraph state writes the rules recorded during a visit, in order.
+/// `validateInaccessibleUsage(subgraphStates, supergraph)`: runs only the rules whose outcome
+/// depends on `@inaccessible` (`inaccessibleRules`), on a supergraph state that already passed
+/// the full validation and then got more `@inaccessible` applied. Every other rule reads nothing
+/// a schema contract changes, so it passes for a contract whenever it passed for the graph the
+/// contract is made of.
+pub fn validate_inaccessible_usage(
+    subgraph_states: SubgraphStates,
+    supergraph: &SupergraphState,
+) -> JsResult<Vec<GraphQLError>> {
+    let mut context = create_supergraph_validation_context(subgraph_states);
+    {
+        let cx = &mut context;
+        let mut visitors: Vec<Box<dyn SupergraphVisitor<'_> + '_>> = vec![
+            supergraph_rule::<EnumValuesRule>(&[], cx, supergraph)?,
+            supergraph_rule::<DefaultValueUsesInaccessibleRule>(&[], cx, supergraph)?,
+            supergraph_rule::<OnlyInaccessibleChildrenRule>(&[], cx, supergraph)?,
+            supergraph_rule::<ReferencedInaccessibleRule>(&[], cx, supergraph)?,
+            supergraph_rule::<RequiredArgumentOrFieldIsNotInaccessibleRule>(&[], cx, supergraph)?,
+            supergraph_rule::<NoInaccessibleOnImplementedInterfaceFieldsRule>(&[], cx, supergraph)?,
+        ];
+        visit_supergraph_state(supergraph, cx, &mut visitors)?;
+    }
+    Ok(context.collect_reported_errors())
+}
+
 fn apply_state_updates(context: &mut SupergraphValidationContext, state: &mut SupergraphStateBuilder) {
     let updates = context.take_state_updates();
     if updates.is_empty() {

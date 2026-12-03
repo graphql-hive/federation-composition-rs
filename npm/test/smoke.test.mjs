@@ -62,6 +62,7 @@ test("exports the public API of @theguild/federation-composition", () => {
     "composeSchemaContract",
     "composeServices",
     "composeServicesFromSdl",
+    "composeServicesWithContracts",
     "compositionHasErrors",
     "containsSupergraphSpec",
     "createCompositionSuccessReadCacheContainer",

@@ -437,7 +437,7 @@ fn graphql_rule<'a, R: SimpleRule<'a>>(
 
 /// `enrichErrorWithSubgraphName(error, subgraphName)`: prefixes `[name] ` and sets
 /// `extensions.subgraphName`, unless already set (truthy).
-fn enrich_error_with_subgraph_name(mut error: GraphQLError, subgraph_name: &str) -> GraphQLError {
+pub(crate) fn enrich_error_with_subgraph_name(mut error: GraphQLError, subgraph_name: &str) -> GraphQLError {
     // Not if it's already enriched
     if error.extensions.get("subgraphName").is_some_and(is_truthy) {
         return error;

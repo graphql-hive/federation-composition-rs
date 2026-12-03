@@ -111,7 +111,7 @@ let products = ServiceDefinition::new(
 );
 
 let filter = SchemaContractFilter::new(["public"], Vec::<String>::new());
-let contract = compose_schema_contract(&[products], &filter, true)?
+let contract = compose_schema_contract(&[products], &filter, true, None)?
     .into_result()?;
 let public_sdl = contract.public_sdl()?;
 assert!(public_sdl.contains("products: [Product!]!"));
@@ -133,7 +133,7 @@ The public API is the TypeScript library's `src/index.ts` export list, with Rust
 | `validate(subgraphs)`, `validateSubgraph(subgraph)` | `validate` → `ValidationResult`, `validate_subgraph` |
 | `extractLinkImplementations`, `LinkVersion`, `FEDERATION_V1` | `extract_link_implementations` → `LinkImplementations`, `LinkVersion`, `FEDERATION_V1` |
 | `transformSupergraphToPublicSchema`, `containsSupergraphSpec`, `sortSDL` | `transform_supergraph_to_public_schema`, `contains_supergraph_spec`, `sort_sdl` |
-| `composeSchemaContract`, `addInaccessibleToUnreachableTypes`, `applyTagFilterOnSubgraphs` | `compose_schema_contract`, `add_inaccessible_to_unreachable_types`, `apply_tag_filter_on_subgraphs` with `SchemaContractFilter` |
+| `composeSchemaContract`, `composeServicesWithContracts`, `addInaccessibleToUnreachableTypes`, `applyTagFilterOnSubgraphs` | `compose_schema_contract` (with `ComposeSchemaContractOptions`), `compose_services_with_contracts` (with `SchemaContract`), `add_inaccessible_to_unreachable_types`, `apply_tag_filter_on_subgraphs` with `SchemaContractFilter` |
 
 The TypeScript functions' `__internal` options (such as `disableValidationRules`) are not part of the Rust API. The crate also has a hidden `__internal` module, used by this repository's tests and WebAssembly bindings; it is not part of the public API and can change in any release.
 

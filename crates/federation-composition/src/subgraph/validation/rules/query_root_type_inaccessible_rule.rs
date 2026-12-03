@@ -68,14 +68,19 @@ impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for QueryRootTypeInaccessibl
                     .iter()
                     .any(|directive| cx.is_available_federation_directive("inaccessible", &directive.name.value))
                 {
-                    cx.report_error(GraphQLError::with_code(
-                        "Type \"Query\" is @inaccessible but is the root query type, which must be in the API schema.",
-                        "QUERY_ROOT_TYPE_INACCESSIBLE",
-                    ));
+                    cx.report_error(create_query_root_type_inaccessible_error());
                 }
             }
             _ => {}
         }
         VisitAction::Continue
     }
+}
+
+/// `createQueryRootTypeInaccessibleError(node)`. NOTE(port): the error's `nodes` are not kept.
+pub(crate) fn create_query_root_type_inaccessible_error() -> GraphQLError {
+    GraphQLError::with_code(
+        "Type \"Query\" is @inaccessible but is the root query type, which must be in the API schema.",
+        "QUERY_ROOT_TYPE_INACCESSIBLE",
+    )
 }

@@ -872,6 +872,7 @@ mod tests {
                 imports: vec![],
             },
             type_kinds: Vec::new(),
+            field_tags: IndexMap::default(),
         }
     }
 
