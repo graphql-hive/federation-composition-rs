@@ -40,5 +40,34 @@ function load() {
   }
 }
 
-const { composeServices, composeServicesWithContracts } = load();
+const addon = load();
+
+/**
+ * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`. As upstream's
+ * `CompositionSuccess`, `publicSdl` is computed when first read (it can throw then) and kept.
+ */
+function toResult({ supergraphSdl, success, errors }) {
+  if (errors) return { errors };
+  let publicSdl;
+  return {
+    supergraphSdl,
+    get publicSdl() {
+      if (publicSdl == null) publicSdl = success.publicSdl();
+      return publicSdl;
+    },
+  };
+}
+
+function composeServices(services, internal) {
+  return toResult(addon.composeServices(services, internal));
+}
+
+function composeServicesWithContracts(services, contracts) {
+  const { supergraph, contracts: results } = addon.composeServicesWithContracts(
+    services,
+    contracts,
+  );
+  return { supergraph: toResult(supergraph), contracts: results.map(toResult) };
+}
+
 module.exports = { composeServices, composeServicesWithContracts };

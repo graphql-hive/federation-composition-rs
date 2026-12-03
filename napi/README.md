@@ -12,7 +12,7 @@ npm install @graphql-hive/federation-composition-napi
 ```js
 import { composeServices } from "@graphql-hive/federation-composition-napi";
 
-const { supergraphSdl, errors } = composeServices([
+const { supergraphSdl, publicSdl, errors } = composeServices([
   { name: "users", url: "http://users", sdl: usersSdl },
   { name: "reviews", url: "http://reviews", sdl: reviewsSdl },
 ]);
@@ -31,7 +31,7 @@ const { supergraph, contracts } = composeServicesWithContracts(services, [
     removeUnreachableTypes: false,
   },
 ]);
-// supergraph and contracts[i]: { supergraphSdl } or { errors }, as composeServices returns.
+// supergraph and contracts[i]: { supergraphSdl, publicSdl } or { errors }, as composeServices returns.
 ```
 
 The results are the same as `composeServices` and then a `composeSchemaContract` per contract,
@@ -42,6 +42,10 @@ Unlike `@theguild/federation-composition` (and `@graphql-hive/federation-composi
 exports these two functions, and they take each subgraph's SDL as a string, not a `DocumentNode`:
 nothing but strings crosses into Rust. A contract's `filter` has arrays where upstream has `Set`s.
 Errors are `{ message, code }` objects, `code` being upstream's `extensions.code`.
+
+A success has `supergraphSdl` and `publicSdl`, the public schema (the supergraph without the
+federation machinery and the `@inaccessible` elements). As in upstream, `publicSdl` is computed
+when first read, and kept.
 
 ## Platforms
 

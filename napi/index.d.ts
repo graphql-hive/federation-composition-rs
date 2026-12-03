@@ -11,11 +11,25 @@ export interface CompositionError {
   code?: string | null;
 }
 
-/** `supergraphSdl` on success, `errors` on failure. */
-export interface CompositionResult {
-  supergraphSdl?: string | null;
-  errors?: CompositionError[] | null;
+/**
+ * A successful composition: upstream's `CompositionSuccess`, as SDL. `publicSdl`, the public
+ * schema (the supergraph without the federation machinery and the `@inaccessible` elements), is
+ * computed when first read, as upstream; it throws then where upstream throws.
+ */
+export interface CompositionSuccess {
+  supergraphSdl: string;
+  readonly publicSdl: string;
+  errors?: undefined;
 }
+
+/** A failed composition: upstream's `CompositionFailure`. */
+export interface CompositionFailure {
+  supergraphSdl?: undefined;
+  publicSdl?: undefined;
+  errors: CompositionError[];
+}
+
+export type CompositionResult = CompositionSuccess | CompositionFailure;
 
 /** Upstream's `__internal` argument of `composeServices` (upstream's test suite only). */
 export interface InternalOptions {

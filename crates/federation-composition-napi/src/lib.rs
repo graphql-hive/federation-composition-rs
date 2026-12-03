@@ -59,11 +59,35 @@ pub struct CompositionError {
     pub code: Option<String>,
 }
 
-/// `supergraphSdl` on success, `errors` on failure.
-#[napi(object)]
+/// `supergraphSdl` (and the `success` that computes the rest) on success, `errors` on failure.
+/// index.js turns it into upstream's shape: `{ supergraphSdl, publicSdl }` or `{ errors }`.
+// Only returned to JS, never received from it.
+#[napi(object, object_from_js = false)]
 pub struct CompositionResult {
     pub supergraph_sdl: Option<String>,
+    pub success: Option<CompositionSuccess>,
     pub errors: Option<Vec<CompositionError>>,
+}
+
+/// A composition's success, kept on the Rust side for what upstream's `CompositionSuccess`
+/// computes only when read: the public schema. It is the crate's own success (not one rebuilt from
+/// the SDL), so the public schema is exactly the crate's, descriptions included.
+#[napi]
+pub struct CompositionSuccess {
+    inner: federation_composition::CompositionSuccess,
+}
+
+#[napi]
+impl CompositionSuccess {
+    /// The public schema's SDL: upstream's `publicSdl` getter. Throws where upstream's
+    /// `transformSupergraphToPublicSchema` throws.
+    #[napi(catch_unwind)]
+    pub fn public_sdl(&self) -> napi::Result<String> {
+        self.inner
+            .public_sdl()
+            .map(str::to_string)
+            .map_err(|e| napi::Error::from_reason(e.message()))
+    }
 }
 
 /// Parses each subgraph's SDL and composes them: upstream's `composeServices(services, __internal?)`.
@@ -105,7 +129,8 @@ pub struct SchemaContract {
 }
 
 /// The supergraph's composition and each contract's, in the order of the contracts.
-#[napi(object)]
+// Only returned to JS, never received from it.
+#[napi(object, object_from_js = false)]
 pub struct CompositionWithContractsResult {
     pub supergraph: CompositionResult,
     pub contracts: Vec<CompositionResult>,
@@ -155,10 +180,12 @@ fn composition_result(result: CoreResult) -> CompositionResult {
     match result {
         CoreResult::Success(success) => CompositionResult {
             supergraph_sdl: Some(success.supergraph_sdl().to_string()),
+            success: Some(CompositionSuccess { inner: success }),
             errors: None,
         },
         CoreResult::Failure(failure) => CompositionResult {
             supergraph_sdl: None,
+            success: None,
             errors: Some(
                 failure
                     .errors()

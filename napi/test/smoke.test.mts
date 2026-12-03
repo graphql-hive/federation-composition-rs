@@ -95,6 +95,38 @@ test("composes the supergraph and its contracts in one go", () => {
   assert.doesNotMatch(kept[1], /@inaccessible/);
 });
 
+test("publicSdl is the public schema, computed when read", () => {
+  const result = composeServices([
+    {
+      name: "a",
+      sdl: `
+        extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@inaccessible"])
+        type Query { visible: Int hidden: Int @inaccessible }
+      `,
+    },
+  ]);
+  assert.ok(result.publicSdl);
+  assert.equal(result.publicSdl, "type Query {\n  visible: Int\n}");
+  // Read again: the same string, kept after the first read.
+  assert.equal(result.publicSdl, result.publicSdl);
+  // A failure has no public schema.
+  const failure = composeServices([
+    { name: "a", sdl: "type Query { a: Int }" },
+    { name: "b", sdl: "type Query { a: String }" },
+  ]);
+  assert.equal(failure.publicSdl, undefined);
+});
+
+test("each contract has its own public schema", () => {
+  const { supergraph, contracts } = composeServicesWithContracts(
+    [products],
+    [withoutInternal],
+  );
+  assert.match(supergraph.publicSdl ?? "", /stats: Stats/);
+  assert.doesNotMatch(contracts[0].publicSdl ?? "", /stats|Stats/);
+  assert.match(contracts[0].publicSdl ?? "", /products: \[Product\]/);
+});
+
 test("returns the errors of a failing composition for every contract", () => {
   const result = composeServicesWithContracts(
     [products, { name: "other", sdl: "type Query { products: Int }" }],
