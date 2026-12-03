@@ -8,7 +8,7 @@
 // `parse` and `build_schema` get each schema on its own, `compose` each group joined with NUL
 // bytes (the target's subgraph separator), and `compose_ast` each group with a few names that
 // are not GraphQL names for its renaming (see fuzz_targets/compose_ast.rs). Seed files are named by a hash of their content, so
-// rerunning the script adds nothing twice. Usage: `node fuzz/seed-corpus.mjs`.
+// rerunning the script adds nothing twice. Usage: `node fuzz/seed-corpus.mts`.
 import { createHash } from "node:crypto";
 import {
   mkdirSync,

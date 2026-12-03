@@ -5,14 +5,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Security issues (including inputs that take excessive time or memory) go through [SECURITY.md](https://github.com/lemonberrylabs/federation-composition/blob/HEAD/SECURITY.md), not here.
+        Security issues (including inputs that take excessive time or memory) go through [SECURITY.md](https://github.com/graphql-hive/federation-composition-rs/blob/HEAD/SECURITY.md), not here.
   - type: dropdown
     id: package
     attributes:
       label: Package
       options:
         - federation-composition (crate)
-        - "@lemonberrylabs/federation-composition-wasm (npm)"
+        - "@theguild/federation-composition-wasm (npm)"
     validations:
       required: true
   - type: input

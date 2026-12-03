@@ -2,12 +2,12 @@
   "name": "conformance",
   "private": true,
   "type": "module",
-  "description": "Runs upstream's unchanged test suite against @lemonberrylabs/federation-composition-wasm and compares native Rust output with upstream's TypeScript output",
+  "description": "Runs upstream's unchanged test suite against @theguild/federation-composition-wasm and compares native Rust output with upstream's TypeScript output",
   "scripts": {
-    "conformance": "node run.mjs",
-    "watch": "node watch.mjs"
+    "conformance": "node run.mts",
+    "watch": "node watch.mts"
   },
   "dependencies": {
-    "@lemonberrylabs/federation-composition-wasm": "workspace:*"
+    "@theguild/federation-composition-wasm": "workspace:*"
   }
 }

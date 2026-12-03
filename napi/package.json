@@ -1,0 +1,47 @@
+{
+  "name": "@theguild/federation-composition-napi",
+  "version": "0.0.0",
+  "description": "Apollo Federation composition as a native Node-API addon, built from the Rust port of @theguild/federation-composition",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/graphql-hive/federation-composition-rs.git",
+    "directory": "napi"
+  },
+  "keywords": [
+    "graphql",
+    "federation",
+    "graphql-federation",
+    "napi"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node build.mts",
+    "test": "node --test test/*.test.mts"
+  },
+  "optionalDependencies": {
+    "@theguild/federation-composition-napi-darwin-arm64": "workspace:*",
+    "@theguild/federation-composition-napi-linux-arm64-gnu": "workspace:*",
+    "@theguild/federation-composition-napi-linux-x64-gnu": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

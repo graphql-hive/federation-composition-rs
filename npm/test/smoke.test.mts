@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GraphQLError, parse, print } from "graphql";
-import * as api from "@lemonberrylabs/federation-composition-wasm";
+import * as api from "@theguild/federation-composition-wasm";
 import {
   assertCompositionSuccess,
   composeSchemaContract,
@@ -15,7 +15,7 @@ import {
   transformSupergraphToPublicSchema,
   validate,
   validateSubgraph,
-} from "@lemonberrylabs/federation-composition-wasm";
+} from "@theguild/federation-composition-wasm";
 
 const users = {
   name: "users",

@@ -1,0 +1,85 @@
+// Packs the npm packages that are built on this machine into e2e/pack (gitignored), for
+// registry.test.mts, at one version (default 0.0.0-e2e):
+//
+// - @theguild/federation-composition-wasm, if `pnpm wasm:build` was run (npm/dist and npm/pkg);
+// - @theguild/federation-composition-napi and the platform package of this machine, if
+//   `pnpm napi:build` was run (napi/federation-composition.<platform>.node).
+//
+// The package.json files it changes (versions) are restored afterwards.
+//
+//   pnpm --filter e2e tarballs [--version 1.2.3-e2e.0]
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, "..");
+const out = path.join(here, "pack");
+const { values } = parseArgs({
+  options: { version: { type: "string", default: "0.0.0-e2e" } },
+});
+const { version } = values;
+
+const manifests = [
+  "npm/package.json",
+  "napi/package.json",
+  ...fs
+    .readdirSync(path.join(repo, "napi/platforms"))
+    .map((p) => `napi/platforms/${p}/package.json`),
+].map((f) => path.join(repo, f));
+const saved = new Map(manifests.map((f) => [f, fs.readFileSync(f)]));
+const copied: string[] = [];
+
+function pack(dir: string): void {
+  execFileSync("npm", ["pack", "--pack-destination", out], {
+    cwd: dir,
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  console.log(`packed ${path.relative(repo, dir) || "."}`);
+}
+
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out);
+try {
+  const npmDir = path.join(repo, "npm");
+  if (
+    fs.existsSync(path.join(npmDir, "dist")) &&
+    fs.existsSync(path.join(npmDir, "pkg"))
+  ) {
+    execFileSync(
+      "npm",
+      ["version", version, "--no-git-tag-version", "--allow-same-version"],
+      { cwd: npmDir, stdio: "ignore" },
+    );
+    pack(npmDir);
+  } else {
+    console.log("skipping the WebAssembly package: run `pnpm wasm:build`");
+  }
+
+  const binaries = fs
+    .readdirSync(path.join(repo, "napi"))
+    .filter((f) => /^federation-composition\..+\.node$/.test(f));
+  if (binaries.length > 0) {
+    execFileSync(
+      process.execPath,
+      [path.join(repo, "napi/set-version.mts"), version],
+      { stdio: "ignore" },
+    );
+    for (const binary of binaries) {
+      const platform = binary.split(".")[1];
+      const dest = path.join(repo, "napi/platforms", platform, binary);
+      fs.copyFileSync(path.join(repo, "napi", binary), dest);
+      copied.push(dest);
+      pack(path.dirname(dest));
+    }
+    pack(path.join(repo, "napi"));
+  } else {
+    console.log("skipping the Node-API packages: run `pnpm napi:build`");
+  }
+} finally {
+  for (const [file, contents] of saved) fs.writeFileSync(file, contents);
+  for (const file of copied) fs.rmSync(file);
+}
+console.log(`-> ${path.relative(repo, out)}`);

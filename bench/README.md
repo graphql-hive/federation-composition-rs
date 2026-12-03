@@ -13,7 +13,7 @@ pnpm bench:corpus guild-wasm                      # the npm package       -> ben
 pnpm bench:corpus guild-wasm-sdl                  # its SDL entry point   -> bench/results-guild-wasm-sdl.json
 pnpm bench:native                                 # native Rust           -> bench/results-guild-rust.json
 pnpm bench:native:mimalloc                        # native Rust, mimalloc -> bench/results-guild-rust-mimalloc.json
-node crates/federation-composition-napi/build.mjs # builds the napi-rs addon
+pnpm napi:build                                  # builds the napi-rs addon
 pnpm bench:corpus guild-napi                      # the napi-rs addon     -> bench/results-guild-napi.json
 pnpm bench:summarize bench/results-guild-ts.json research/data/<entry>-guild-ts.json
 bench/profile.sh [case-id] [seconds]              # where native time goes (macOS `sample`)
@@ -40,7 +40,7 @@ hand-built ASTs do not print to parsable SDL are skipped.
 
 - `bench/capture-setup.ts`, `bench/vitest.capture.config.js` and `bench/build-corpus.ts` are now
   [`conformance/capture-setup.ts`](../conformance/capture-setup.ts),
-  [`conformance/vitest.capture.config.mjs`](../conformance/vitest.capture.config.mjs) and
+  [`conformance/vitest.capture.config.mts`](../conformance/vitest.capture.config.mts) and
   [`conformance/build-corpus.ts`](../conformance/build-corpus.ts), and run against the upstream
   checkout. `pnpm bench:capture` is `pnpm conformance --only=capture`, and the corpus moved from
   `bench/corpus.jsonl` to `conformance/out/corpus.jsonl`.

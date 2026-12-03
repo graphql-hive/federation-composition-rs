@@ -1,10 +1,16 @@
-# Publishes the npm package @lemonberrylabs/federation-composition-wasm (npm/) with provenance when release-plz
-# tags a release of the crate federation-composition-wasm (federation-composition-wasm-vX.Y.Z),
-# or by hand for an existing tag. The npm version is the crate's version: the tag, Cargo.toml and
-# the published package.json agree, or the job fails. See CONTRIBUTING.md, "Releasing".
+# Publishes the npm packages with provenance when release-plz tags a release of the crate
+# federation-composition-wasm (federation-composition-wasm-vX.Y.Z), or by hand for an existing tag:
 #
-# Authenticates with npm trusted publishing (OIDC): no npm token. The package's trusted publisher
-# on npmjs.com names this repository, this file (npm-publish.yml) and the environment "npm".
+# - @theguild/federation-composition-wasm (npm/);
+# - @theguild/federation-composition-napi (napi/) and its platform packages
+#   (napi/platforms/*), built by napi-build.yml.
+#
+# Every package gets the crate federation-composition-wasm's version: the tag, Cargo.toml and the
+# published package.json files agree, or the job fails. See CONTRIBUTING.md, "Releasing".
+#
+# Authenticates with npm trusted publishing (OIDC): no npm token. Each package's trusted
+# publisher on npmjs.com names this repository, this file (npm-publish.yml) and the environment
+# "npm".
 #
 # Off until the owner turns it on: runs only when the repository variable RELEASE_ENABLED is
 # "true".
@@ -25,14 +31,13 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 jobs:
-  publish:
-    name: Publish to npm
+  tag:
+    name: Resolve the tag
     if: vars.RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
-    environment: npm
-    permissions:
-      contents: read
-      id-token: write # npm trusted publishing (OIDC) and provenance
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
     steps:
       - name: resolve the tag
         id: tag
@@ -45,22 +50,40 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+  napi:
+    name: Build the Node-API addon
+    needs: tag
+    uses: ./.github/workflows/napi-build.yml
+    with:
+      ref: refs/tags/${{ needs.tag.outputs.tag }}
+      version: ${{ needs.tag.outputs.version }}
+
+  publish:
+    name: Publish to npm
+    needs: [tag, napi]
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: set the package version to the crate's
-        env:
-          VERSION: ${{ steps.tag.outputs.version }}
+      - name: set the package versions to the crate's
         run: |
           crate=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/federation-composition-wasm/Cargo.toml | head -1)
           if [ "$crate" != "$VERSION" ]; then
             echo "::error::the tag is $VERSION but crates/federation-composition-wasm/Cargo.toml is $crate"
             exit 1
           fi
-          cd npm
-          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          (cd npm && npm version "$VERSION" --no-git-tag-version --allow-same-version)
+          node napi/set-version.mts "$VERSION"
       - name: build
         run: pnpm wasm:build
       - name: test
@@ -69,6 +92,13 @@ jobs:
         run: |
           (cd npm && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
           .github/scripts/npm-smoke.sh "$RUNNER_TEMP"/pack/*.tgz 17
+      - name: pack the Node-API main package
+        run: (cd napi && npm pack --pack-destination "$RUNNER_TEMP/napi")
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: napi-*
+          path: ${{ runner.temp }}/napi
+          merge-multiple: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
@@ -77,15 +107,11 @@ jobs:
       - name: npm 11 (trusted publishing needs 11.5.1 or later)
         run: npm install -g npm@11 && npm --version
       - name: publish
-        working-directory: npm
         env:
-          VERSION: ${{ steps.tag.outputs.version }}
+          npm_config_provenance: "true"
+        # The platform packages before the main Node-API package, which depends on them.
         run: |
-          # Rerunning for a version that is already on npm is not an error.
-          if npm view "$(node -p 'require("./package.json").name')@$VERSION" version > /dev/null 2>&1; then
-            echo "::notice::$VERSION is already published; nothing to do"
-            exit 0
-          fi
-          # A prerelease version goes to the "next" dist-tag, not "latest".
-          if [[ "$VERSION" == *-* ]]; then dist=next; else dist=latest; fi
-          npm publish --provenance --access public --tag "$dist"
+          .github/scripts/npm-publish.sh \
+            "$RUNNER_TEMP"/pack/theguild-federation-composition-wasm-"$VERSION".tgz \
+            "$RUNNER_TEMP"/napi/theguild-federation-composition-napi-{linux-x64-gnu,linux-arm64-gnu,darwin-arm64}-"$VERSION".tgz \
+            "$RUNNER_TEMP"/napi/theguild-federation-composition-napi-"$VERSION".tgz

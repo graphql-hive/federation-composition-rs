@@ -4,7 +4,7 @@
 //
 // Run from the repository root, after `pnpm conformance` (graphql-js, upstream's
 // tests and the composition corpus come from it):
-//   node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs [path/to/corpus.jsonl]
+//   node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts [path/to/corpus.jsonl]
 // The composition corpus defaults to conformance/out/corpus.jsonl.
 import { createRequire } from "node:module";
 import fs from "node:fs";

@@ -3,7 +3,7 @@
 # "Port upstream vX.Y.Z" (one per release, labelled `upstream-sync`) with the porting task: the
 # diff summary and diff of upstream's src/ and __tests__/ between the two releases, the upstream
 # tests failing on the npm package, the compositions whose output changed, and a link to
-# docs/upstream-sync.md. The logic is conformance/watch.mjs; run it locally with
+# docs/upstream-sync.md. The logic is conformance/watch.mts; run it locally with
 # `pnpm conformance:watch --dry-run`.
 name: Upstream watch
 on:
@@ -47,7 +47,7 @@ jobs:
           args=(--issue)
           if [ -n "$TO" ]; then args+=("--to=$TO"); fi
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          node conformance/watch.mjs "${args[@]}"
+          node conformance/watch.mts "${args[@]}"
       - name: upload the porting task
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

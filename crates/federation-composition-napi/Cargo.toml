@@ -7,7 +7,8 @@ repository.workspace = true
 # napi-rs 3 needs Rust 1.88, newer than the workspace MSRV; the MSRV job of ci.yml skips this crate.
 rust-version = "1.88"
 authors.workspace = true
-# Experimental: a Node-API addon for comparing against the WebAssembly package. Not published.
+# Not published to crates.io: it ships in the npm package @theguild/federation-composition-napi
+# (napi/), released together with the WebAssembly package by .github/workflows/npm-publish.yml.
 publish = false
 description = "Node-API (napi-rs) bindings of federation_composition: SDL strings in, supergraph SDL out"
 

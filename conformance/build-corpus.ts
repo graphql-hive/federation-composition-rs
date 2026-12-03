@@ -3,7 +3,7 @@
 // upstream's __tests__/fixtures with their TypeScript output. bench/fixtures/edge0 is
 // not among them: TypeScript needs about 4 GB of heap and minutes to compose it.
 //
-// Usage (run.mjs does this): tsx conformance/build-corpus.ts <raw.jsonl> <corpus.jsonl>
+// Usage (run.mts does this): tsx conformance/build-corpus.ts <raw.jsonl> <corpus.jsonl>
 import { createHash } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { getSubgraphs as dgs } from "./upstream/__tests__/fixtures/dgs/index.js";

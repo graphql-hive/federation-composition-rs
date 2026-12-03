@@ -1,8 +1,8 @@
 //! Differential tests of `build_schema`, `validate_schema` and
 //! `assert_valid_schema` against graphql-js 17.0.2, whose outcomes are
-//! recorded in `schema-corpus.json`, built by `gen-schema-corpus.mjs` (run it
+//! recorded in `schema-corpus.json`, built by `gen-schema-corpus.mts` (run it
 //! from the repository root with
-//! `node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs`).
+//! `node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts`).
 
 use std::sync::OnceLock;
 
@@ -21,7 +21,7 @@ fn corpus() -> &'static Json {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/graphql_core/schema-corpus.json");
         let text = std::fs::read_to_string(path).unwrap_or_else(|_| {
             panic!(
-                "{path} is missing; run `node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs` from the repository root"
+                "{path} is missing; run `node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts` from the repository root"
             )
         });
         serde_json::from_str(&text).expect("valid JSON")
@@ -65,7 +65,7 @@ fn arg_shape(arg: &GraphQLArgument, intro: bool) -> Json {
     ])
 }
 
-/// The `shape` of `gen-schema-corpus.mjs`.
+/// The `shape` of `gen-schema-corpus.mts`.
 fn shape(schema: &GraphQLSchema) -> Json {
     let types: Vec<Json> = schema
         .get_type_map()

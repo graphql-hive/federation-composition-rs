@@ -1,4 +1,4 @@
-// Builds the npm package @lemonberrylabs/federation-composition-wasm:
+// Builds the npm package @theguild/federation-composition-wasm:
 // 1. crates/federation-composition-wasm into npm/pkg (gitignored): cargo (release,
 //    wasm32-unknown-unknown) with the rustup toolchain, then wasm-bindgen
 //    --target nodejs, then wasm-opt if it is installed;
@@ -11,7 +11,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { rustEnv } from "./rust-env.mjs";
+import { rustEnv } from "./rust-env.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..");

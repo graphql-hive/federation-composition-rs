@@ -30,15 +30,15 @@ Conformance with upstream v0.27.0 (6272ad80299b):
    (`pnpm install --frozen-lockfile --ignore-workspace`).
 2. **wasm.** Builds the npm package ([`npm/`](../npm), `pnpm wasm:build`), then runs upstream's
    unchanged test suite with upstream's own vitest and
-   [`vitest.wasm.config.mjs`](vitest.wasm.config.mjs). That config redirects every import of a
+   [`vitest.wasm.config.mts`](vitest.wasm.config.mts). That config redirects every import of a
    module under upstream's `src/` made by a test module (`__tests__/**`, `src/**/*.spec.ts`) to
-   the package's entry point for the same module, `@lemonberrylabs/federation-composition-wasm/internal/<path>`
+   the package's entry point for the same module, `@theguild/federation-composition-wasm/internal/<path>`
    (the shim in `npm/src/<path>.ts`). Two self-checks keep the run honest: an import with no
    shim is an error (it never falls back to the TypeScript), and loading any module of
    upstream's implementation, by any path, is an error. The result is
    `conformance/out/upstream-wasm.json` (vitest's JSON report).
 3. **capture.** Runs upstream's test suite again, this time on upstream's own TypeScript, with
-   [`vitest.capture.config.mjs`](vitest.capture.config.mjs) adding
+   [`vitest.capture.config.mts`](vitest.capture.config.mts) adding
    [`capture-setup.ts`](capture-setup.ts), which wraps `composeServices` and records each call's
    input and TypeScript output. [`build-corpus.ts`](build-corpus.ts) deduplicates the calls and
    adds the three benchmark fixtures of upstream's `__tests__/fixtures` (`stars-stuff`, `dgs`,
@@ -59,12 +59,12 @@ Options: `--only=wasm,capture,native` runs some steps (the checkout always runs;
 the corpus the last `capture` wrote), `--skip-build` uses the npm package as built,
 `--skip-install` uses upstream's `node_modules` as installed.
 
-| Environment variable     | Default                             | Used by                                                                 |
-| ------------------------ | ----------------------------------- | ----------------------------------------------------------------------- |
-| `CONFORMANCE_CORPUS`     | `conformance/out/corpus.jsonl`      | the capture step, `tests/corpus.rs`, the benchmarks                     |
-| `CONFORMANCE_EXCEPTIONS` | `conformance/known-exceptions.json` | both checks                                                             |
-| `UPSTREAM_REPO`          | the upstream GitHub URL             | the checkout and the watcher                                            |
-| `UPSTREAM_DIR`           | `conformance/upstream`              | `crates/federation-composition/tests/graphql_core/gen-*.mjs` (graphql-js and upstream's tests) |
+| Environment variable     | Default                             | Used by                                                                                        |
+| ------------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `CONFORMANCE_CORPUS`     | `conformance/out/corpus.jsonl`      | the capture step, `tests/corpus.rs`, the benchmarks                                            |
+| `CONFORMANCE_EXCEPTIONS` | `conformance/known-exceptions.json` | both checks                                                                                    |
+| `UPSTREAM_REPO`          | the upstream GitHub URL             | the checkout and the watcher                                                                   |
+| `UPSTREAM_DIR`           | `conformance/upstream`              | `crates/federation-composition/tests/graphql_core/gen-*.mts` (graphql-js and upstream's tests) |
 
 ## Known exceptions
 
@@ -89,7 +89,7 @@ recorded output. The file is empty now:
 
 - `upstreamTests`: a test of upstream's suite that may fail on the npm package. `file` is the
   path in upstream's repository, `test` is the test's describe titles and title joined with
-  `" > "`, exactly as vitest's JSON report gives them (`ancestorTitles` and `title`; run.mjs
+  `" > "`, exactly as vitest's JSON report gives them (`ancestorTitles` and `title`; run.mts
   prints failures in this form: `FAIL <file> > <test>`).
 - `compositions`: a corpus case whose native output may differ. `id` is the case's `id`
   (in `target/corpus-mismatches.jsonl`).
@@ -100,7 +100,7 @@ listed composition that matches or is not in the corpus. Remove such entries.
 
 ## The watcher
 
-`pnpm conformance:watch` ([`watch.mjs`](watch.mjs)) compares upstream's latest GitHub release
+`pnpm conformance:watch` ([`watch.mts`](watch.mts)) compares upstream's latest GitHub release
 (the GitHub API's latest release of graphql-hive/federation-composition) with `UPSTREAM`. When it
 is newer, it runs the conformance check against it (its failures are expected: they are the work)
 and writes the porting task to `conformance/out/issue.md` (the full diff of `src/` and
@@ -129,5 +129,5 @@ preview a task: `pnpm conformance:watch --from=v0.26.3 --to=v0.27.0 --dry-run`.
   results uploaded as the `conformance` artifact. The Rust checks (rustfmt, clippy, the tests on
   three platforms, the npm package) are in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 - [`.github/workflows/upstream-watch.yml`](../.github/workflows/upstream-watch.yml): weekly and
-  on demand, `node conformance/watch.mjs --issue`; the task and the diff are also uploaded as the
+  on demand, `node conformance/watch.mts --issue`; the task and the diff are also uploaded as the
   `upstream-sync` artifact.

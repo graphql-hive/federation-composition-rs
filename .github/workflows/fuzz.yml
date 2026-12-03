@@ -1,6 +1,6 @@
 # Short scheduled runs of every cargo-fuzz target in fuzz/ (discovered with `cargo fuzz list`,
 # so new targets are picked up without editing this file; fuzz/README.md describes them). Each
-# run starts from the seed corpus of fuzz/seed-corpus.mjs, with the GraphQL dictionary. Succeeds
+# run starts from the seed corpus of fuzz/seed-corpus.mts, with the GraphQL dictionary. Succeeds
 # without running anything while fuzz/ does not exist. A crash fails the run and uploads the
 # crashing input; fuzz/README.md says how to turn it into a regression test.
 name: Fuzz
@@ -81,7 +81,7 @@ jobs:
         with:
           node-version-file: .node-version
       - name: seed the corpus
-        run: node fuzz/seed-corpus.mjs
+        run: node fuzz/seed-corpus.mts
       - name: fuzz
         env:
           TARGET: ${{ matrix.target }}

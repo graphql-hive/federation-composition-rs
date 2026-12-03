@@ -1,5 +1,8 @@
 packages:
   - npm
+  - napi
+  - napi/platforms/*
+  - e2e
   - conformance
   - research
 onlyBuiltDependencies:

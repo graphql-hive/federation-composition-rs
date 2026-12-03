@@ -1,0 +1,77 @@
+# Builds the Node-API addon for each platform package of @theguild/federation-composition-napi
+# (napi/platforms/*), packs that platform package and the main package at the given version,
+# installs both tarballs in an empty project on the platform's own runner and runs the smoke
+# test. Each platform's tarball is uploaded as the artifact napi-<platform>.
+#
+# Called by ci.yml (every pull request and push to main) and npm-publish.yml (which publishes
+# the tarballs). The Linux builds run on Ubuntu 24.04, so they need glibc 2.39 or later: Hive
+# Console's node:*-trixie-slim images have 2.41.
+name: napi build
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The git ref to build
+        type: string
+        required: true
+      version:
+        description: The version to give the packages (napi/set-version.mts)
+        type: string
+        required: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+jobs:
+  build:
+    name: napi ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64-gnu
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - platform: linux-arm64-gnu
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+          - platform: darwin-arm64
+            target: aarch64-apple-darwin
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16)
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: napi-${{ matrix.target }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: build the addon
+        run: node napi/build.mts --target "${{ matrix.target }}" --out "platforms/${{ matrix.platform }}"
+      - name: set the version
+        run: node napi/set-version.mts "${{ inputs.version }}"
+      - name: pack
+        run: |
+          (cd napi && npm pack --pack-destination "$RUNNER_TEMP/pack")
+          (cd "napi/platforms/${{ matrix.platform }}" && npm pack --pack-destination "$RUNNER_TEMP/pack")
+          # npm pack leaves out a missing file of "files" without an error.
+          tar -tzf "$RUNNER_TEMP"/pack/theguild-federation-composition-napi-${{ matrix.platform }}-*.tgz \
+            | grep -qx "package/federation-composition.${{ matrix.platform }}.node"
+      - name: install the tarballs and run the smoke test
+        run: .github/scripts/napi-smoke.sh "$RUNNER_TEMP/pack"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: napi-${{ matrix.platform }}
+          path: ${{ runner.temp }}/pack/theguild-federation-composition-napi-${{ matrix.platform }}-*.tgz
+          if-no-files-found: error
+          retention-days: 7
