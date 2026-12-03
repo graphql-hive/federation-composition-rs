@@ -149,7 +149,10 @@ How a release goes:
 The publishing itself is [`.github/scripts/npm-publish.sh`](.github/scripts/npm-publish.sh), and CI
 runs it on every pull request against a local [Verdaccio](https://verdaccio.org) registry
 ([`e2e/`](e2e), the job `e2e-registry` of ci.yml): it publishes the packed packages, checks that a
-rerun skips them, and installs them from the registry. To run it locally:
+rerun skips them, and installs them from the registry. Verdaccio runs in a Docker container (the
+official `verdaccio/verdaccio` image, pinned by digest in `e2e/registry.test.mts`, with
+`e2e/verdaccio/config.yaml`), so it is not a dependency of the workspace; the test starts and
+removes the container. To run it locally, with Docker running:
 
 ```sh
 pnpm wasm:build && pnpm napi:build   # either or both

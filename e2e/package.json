@@ -2,12 +2,9 @@
   "name": "e2e",
   "private": true,
   "type": "module",
-  "description": "Publishes the packed npm packages to a local Verdaccio registry with .github/scripts/npm-publish.sh and installs them from it",
+  "description": "Publishes the packed npm packages to a Verdaccio registry in Docker with .github/scripts/npm-publish.sh and installs them from it",
   "scripts": {
     "tarballs": "node pack.mts",
     "test": "node --test registry.test.mts"
-  },
-  "devDependencies": {
-    "verdaccio": "6.11.4"
   }
 }

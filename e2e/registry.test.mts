@@ -1,12 +1,12 @@
-// End-to-end test of releasing the npm packages: starts a Verdaccio registry on localhost,
-// publishes the packed tarballs with .github/scripts/npm-publish.sh (the script the release
+// End-to-end test of releasing the npm packages: starts a Verdaccio registry in a Docker
+// container (e2e/verdaccio/config.yaml, the image pinned by digest below), publishes the packed tarballs with .github/scripts/npm-publish.sh (the script the release
 // workflow runs), publishes them again (the rerun must skip every version), then installs the
 // packages from the registry into an empty project, as a user installs them, and runs their
 // smoke tests.
 //
 // The tarballs are those in E2E_PACK_DIR (default e2e/pack, written by `pnpm --filter e2e tarballs`).
 // Packages other than ours (graphql) come from registry.npmjs.org through the registry. Nothing
-// is published anywhere but the local registry, whose storage is a temporary directory.
+// is published anywhere but the container, which is removed afterwards. Needs Docker.
 //
 //   pnpm --filter e2e test
 import assert from "node:assert/strict";
@@ -16,14 +16,15 @@ import {
   type ExecFileOptions,
 } from "node:child_process";
 import fs from "node:fs";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { runServer } from "verdaccio";
+
+/** verdaccio/verdaccio:7.1.3 (multi-arch), by digest: the tag cannot change what runs. */
+const VERDACCIO_IMAGE =
+  "verdaccio/verdaccio:7.1.3@sha256:f11a75a4fbdcde2fc515b7e8ab77ce0d18844788ee2988dd7c374322c49b3750";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..");
@@ -66,8 +67,8 @@ const tarballs = readTarballs();
 const tmp = fs.mkdtempSync(
   path.join(os.tmpdir(), "federation-composition-e2e-"),
 );
-let server: Server | undefined;
-let env: NodeJS.ProcessEnv;
+let container: string | undefined;
+let env: NodeJS.ProcessEnv = process.env;
 
 before(async () => {
   assert.ok(
@@ -75,26 +76,26 @@ before(async () => {
     `no tarballs in ${packDir}: run \`pnpm --filter e2e tarballs\` first`,
   );
 
-  const app = await runServer({
-    self_path: path.join(tmp, "config.yaml"),
-    storage: path.join(tmp, "storage"),
-    auth: { htpasswd: { file: path.join(tmp, "htpasswd"), max_users: 1 } },
-    uplinks: { npmjs: { url: "https://registry.npmjs.org/" } },
-    packages: {
-      // Ours are never fetched from (or compared with) registry.npmjs.org.
-      "@graphql-hive/federation-composition-*": {
-        access: "$all",
-        publish: "$authenticated",
-      },
-      "**": { access: "$all", proxy: "npmjs" },
-    },
-    log: { type: "stdout", format: "pretty", level: "warn" },
-  });
-  server = await new Promise<Server>((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
-  const { port } = server.address() as AddressInfo;
+  // On a random port of 127.0.0.1 only; the configuration is mounted read-only.
+  const { stdout: id } = await run("docker", [
+    "run",
+    "--detach",
+    "--rm",
+    "--publish",
+    "127.0.0.1::4873",
+    "--volume",
+    `${path.join(here, "verdaccio/config.yaml")}:/verdaccio/conf/config.yaml:ro`,
+    VERDACCIO_IMAGE,
+  ]);
+  container = id.trim();
+  const { stdout: address } = await run("docker", [
+    "port",
+    container,
+    "4873/tcp",
+  ]);
+  const port = Number(address.trim().split("\n")[0].split(":").pop());
   const registry = `http://127.0.0.1:${port}/`;
+  await waitForRegistry(registry);
 
   // Adds a user, the way `npm adduser` does, for a token.
   const response = await fetch(`${registry}-/user/org.couchdb.user:e2e`, {
@@ -126,13 +127,22 @@ before(async () => {
   };
 });
 
-after(() => {
-  server?.close();
+after(async () => {
+  if (container) await run("docker", ["rm", "--force", container]);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-// Asynchronous: the registry runs in this process, so a synchronous child process (npm talking
-// to the registry) would wait forever on the blocked event loop.
+/** Polls Verdaccio's health endpoint until it answers (the container takes a moment to start). */
+async function waitForRegistry(registry: string): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    try {
+      if ((await fetch(`${registry}-/ping`)).ok) return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.fail(`Verdaccio did not start at ${registry} within 60 s`);
+}
 async function run(
   cmd: string,
   args: string[],
