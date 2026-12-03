@@ -31,8 +31,8 @@ const packDir = path.resolve(
   process.env.E2E_PACK_DIR ?? path.join(here, "pack"),
 );
 
-const WASM = "@theguild/federation-composition-wasm";
-const NAPI = "@theguild/federation-composition-napi";
+const WASM = "@graphql-hive/federation-composition-wasm";
+const NAPI = "@graphql-hive/federation-composition-napi";
 
 /** The packages in the pack directory, in publishing order: the main Node-API package last. */
 interface Tarball {
@@ -82,7 +82,7 @@ before(async () => {
     uplinks: { npmjs: { url: "https://registry.npmjs.org/" } },
     packages: {
       // Ours are never fetched from (or compared with) registry.npmjs.org.
-      "@theguild/federation-composition-*": {
+      "@graphql-hive/federation-composition-*": {
         access: "$all",
         publish: "$authenticated",
       },
@@ -229,7 +229,7 @@ test(
       path.join(repo, "napi/test/smoke.test.mts"),
     );
     const installed = fs
-      .readdirSync(path.join(project, "node_modules/@theguild"))
+      .readdirSync(path.join(project, "node_modules/@graphql-hive"))
       .sort();
     const platforms = installed.filter((p) =>
       p.startsWith("federation-composition-napi-"),

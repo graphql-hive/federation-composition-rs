@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GraphQLError, parse, print } from "graphql";
-import * as api from "@theguild/federation-composition-wasm";
+import * as api from "@graphql-hive/federation-composition-wasm";
 import {
   assertCompositionSuccess,
   composeSchemaContract,
@@ -15,7 +15,7 @@ import {
   transformSupergraphToPublicSchema,
   validate,
   validateSubgraph,
-} from "@theguild/federation-composition-wasm";
+} from "@graphql-hive/federation-composition-wasm";
 
 const users = {
   name: "users",
@@ -108,7 +108,10 @@ test("composes from SDL strings like composeServices does from documents", () =>
       name: "other",
       sdl: /* GraphQL */ `
         extend schema
-          @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
+          @link(
+            url: "https://specs.apollo.dev/federation/v2.3"
+            import: ["@key"]
+          )
 
         type User @key(fields: "id") {
           id: ID!
@@ -122,7 +125,8 @@ test("composes from SDL strings like composeServices does from documents", () =>
 
   assert.throws(
     () => composeServicesFromSdl([{ name: "broken", sdl: "type Query {" }]),
-    (error) => error instanceof GraphQLError && /Syntax Error/.test(error.message),
+    (error) =>
+      error instanceof GraphQLError && /Syntax Error/.test(error.message),
   );
 });
 

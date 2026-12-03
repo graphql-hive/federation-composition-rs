@@ -20,19 +20,19 @@ function load() {
   const name = platform();
   if (name === undefined) {
     throw new Error(
-      `@theguild/federation-composition-napi has no binary for ${process.platform}-${process.arch}` +
+      `@graphql-hive/federation-composition-napi has no binary for ${process.platform}-${process.arch}` +
         (process.platform === "linux" ? " (musl)" : "") +
         "; supported: linux-x64-gnu, linux-arm64-gnu, darwin-arm64. " +
-        "@theguild/federation-composition-wasm runs everywhere.",
+        "@graphql-hive/federation-composition-wasm runs everywhere.",
     );
   }
   const local = path.join(__dirname, `federation-composition.${name}.node`);
   if (existsSync(local)) return require(local);
   try {
-    return require(`@theguild/federation-composition-napi-${name}`);
+    return require(`@graphql-hive/federation-composition-napi-${name}`);
   } catch (error) {
     throw new Error(
-      `@theguild/federation-composition-napi: could not load @theguild/federation-composition-napi-${name}. ` +
+      `@graphql-hive/federation-composition-napi: could not load @graphql-hive/federation-composition-napi-${name}. ` +
         "It is an optional dependency: check that it was installed (not skipped with --no-optional " +
         "or a lockfile made on another platform).",
       { cause: error },

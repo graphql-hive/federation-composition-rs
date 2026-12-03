@@ -3,7 +3,7 @@
 ## Supported versions
 
 Only the latest release of each package receives fixes: the crate
-`federation-composition`, and the npm package `@theguild/federation-composition-wasm`.
+`federation-composition`, and the npm package `@graphql-hive/federation-composition-wasm`.
 
 ## Reporting a vulnerability
 
@@ -60,7 +60,7 @@ schemas that come from untrusted parties, know these properties:
   types (the satisfiability walk and its graph, cycles of input objects and of default values,
   referenced types) use explicit stacks instead of recursion, so a long chain of types (tested
   with 5,000 to 20,000) does not overflow the stack.
-- **The npm package** (`@theguild/federation-composition-wasm`) receives its arguments as JSON. An argument
+- **The npm package** (`@graphql-hive/federation-composition-wasm`) receives its arguments as JSON. An argument
   that nests more than 448 arrays and objects (3 × 128 + 64, enough for any document within
   the limit) throws
   `composition-wasm: invalid <argument> argument: nested deeper than 448 levels` before it is

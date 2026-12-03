@@ -12,15 +12,15 @@
   "scripts": {
     "conformance": "node conformance/run.mts",
     "conformance:watch": "node conformance/watch.mts",
-    "wasm:build": "pnpm --filter @theguild/federation-composition-wasm run build",
-    "test:npm": "pnpm --filter @theguild/federation-composition-wasm run test",
+    "wasm:build": "pnpm --filter @graphql-hive/federation-composition-wasm run build",
+    "test:npm": "pnpm --filter @graphql-hive/federation-composition-wasm run test",
     "bench:corpus": "node conformance/upstream-bin.mts tsx --expose-gc bench/run-corpus.ts",
     "bench:native": "cargo run -p federation-composition --release --example corpus_bench --",
     "bench:native:mimalloc": "cargo run -p federation-composition --release --features mimalloc --example corpus_bench --",
     "bench:summarize": "node conformance/upstream-bin.mts tsx bench/summarize.ts",
     "format": "prettier --write .",
     "napi:build": "node napi/build.mts",
-    "test:napi": "pnpm --filter @theguild/federation-composition-napi run test"
+    "test:napi": "pnpm --filter @graphql-hive/federation-composition-napi run test"
   },
   "devDependencies": {
     "prettier": "3.8.1"

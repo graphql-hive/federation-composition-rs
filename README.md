@@ -15,8 +15,8 @@ order) as the TypeScript library at the upstream release recorded in [`UPSTREAM`
 | Package                                                   | Language   | What it is                                                                                                                                                                                                                                                             |
 | --------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`federation-composition`](crates/federation-composition) | Rust       | The composition library: a module-for-module port of upstream's `src/`, and in its `graphql_core` module the part of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2 it needs: AST, lexer, parser, printer, visitor, and `buildSchema`/`assertValidSchema`. |
-| [`@theguild/federation-composition-wasm`](npm)            | JavaScript | The library compiled to WebAssembly, as a drop-in replacement for `@theguild/federation-composition`.                                                                                                                                                                  |
-| [`@theguild/federation-composition-napi`](napi)           | JavaScript | The library as a native Node-API addon (Linux x64/arm64 with glibc, macOS arm64): `composeServices` on SDL strings.                                                                                                                                                    |
+| [`@graphql-hive/federation-composition-wasm`](npm)        | JavaScript | The library compiled to WebAssembly, as a drop-in replacement for `@theguild/federation-composition`.                                                                                                                                                                  |
+| [`@graphql-hive/federation-composition-napi`](napi)       | JavaScript | The library as a native Node-API addon (Linux x64/arm64 with glibc, macOS arm64): `composeServices` on SDL strings.                                                                                                                                                    |
 
 ### federation-composition
 
@@ -73,10 +73,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-### @theguild/federation-composition-wasm (npm)
+### @graphql-hive/federation-composition-wasm (npm)
 
 ```sh
-npm install @theguild/federation-composition-wasm graphql
+npm install @graphql-hive/federation-composition-wasm graphql
 ```
 
 It has the same exports, types and results as `@theguild/federation-composition`, so switching is
@@ -84,7 +84,7 @@ a change of import:
 
 ```diff
 -import { composeServices, compositionHasErrors } from "@theguild/federation-composition";
-+import { composeServices, compositionHasErrors } from "@theguild/federation-composition-wasm";
++import { composeServices, compositionHasErrors } from "@graphql-hive/federation-composition-wasm";
 ```
 
 ```ts
@@ -92,7 +92,7 @@ import { parse } from "graphql";
 import {
   composeServices,
   compositionHasErrors,
-} from "@theguild/federation-composition-wasm";
+} from "@graphql-hive/federation-composition-wasm";
 
 const result = composeServices([
   {
@@ -202,8 +202,8 @@ The procedure for porting a release is [docs/upstream-sync.md](docs/upstream-syn
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`crates/federation-composition`](crates/federation-composition)           | The library; `src/` mirrors upstream's `src/` file for file, and `src/graphql_core/` mirrors graphql-js's files. Tests: `tests/suite`, `tests/corpus.rs`, `tests/js_semantics.rs`, and the graphql-js differentials and their generators in `tests/graphql_core/`. |
 | [`crates/federation-composition-wasm`](crates/federation-composition-wasm) | wasm-bindgen bindings used by the npm package.                                                                                                                                                                                                                     |
-| [`npm/`](npm)                                                              | The npm package `@theguild/federation-composition-wasm`: the TypeScript shim (`src/`) and its tests (`test/`).                                                                                                                                                     |
-| [`napi/`](napi)                                                            | The npm package `@theguild/federation-composition-napi`: the loader, its types, the platform packages (`platforms/`) and the build script of the addon in `crates/federation-composition-napi`.                                                                    |
+| [`npm/`](npm)                                                              | The npm package `@graphql-hive/federation-composition-wasm`: the TypeScript shim (`src/`) and its tests (`test/`).                                                                                                                                                 |
+| [`napi/`](napi)                                                            | The npm package `@graphql-hive/federation-composition-napi`: the loader, its types, the platform packages (`platforms/`) and the build script of the addon in `crates/federation-composition-napi`.                                                                |
 | [`e2e/`](e2e)                                                              | The end-to-end test of publishing the npm packages to a local Verdaccio registry and installing them from it.                                                                                                                                                      |
 | [`conformance/`](conformance)                                              | The upstream conformance check, the watcher and the known-exceptions list.                                                                                                                                                                                         |
 | [`docs/`](docs)                                                            | [Architecture](docs/architecture.md) and the [upstream sync procedure](docs/upstream-sync.md).                                                                                                                                                                     |

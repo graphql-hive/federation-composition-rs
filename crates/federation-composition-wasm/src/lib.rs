@@ -1,5 +1,5 @@
 //! WebAssembly bindings of `federation_composition` for the TypeScript shim
-//! in `npm/src` (the npm package @theguild/federation-composition-wasm). Everything JS-specific lives here and in the shim.
+//! in `npm/src` (the npm package @graphql-hive/federation-composition-wasm). Everything JS-specific lives here and in the shim.
 //!
 //! Conventions shared with `npm/src/runtime.ts`:
 //!

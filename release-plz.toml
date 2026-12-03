@@ -30,7 +30,7 @@ semver_check = false
 changelog_path = "crates/federation-composition-wasm/CHANGELOG.md"
 
 # The napi-rs addon is never released as a crate: it ships in the npm package
-# @theguild/federation-composition-napi (napi/), versioned with federation-composition-wasm.
+# @graphql-hive/federation-composition-napi (napi/), versioned with federation-composition-wasm.
 [[package]]
 name = "federation-composition-napi"
 release = false

@@ -1,8 +1,8 @@
 // Packs the npm packages that are built on this machine into e2e/pack (gitignored), for
 // registry.test.mts, at one version (default 0.0.0-e2e):
 //
-// - @theguild/federation-composition-wasm, if `pnpm wasm:build` was run (npm/dist and npm/pkg);
-// - @theguild/federation-composition-napi and the platform package of this machine, if
+// - @graphql-hive/federation-composition-wasm, if `pnpm wasm:build` was run (npm/dist and npm/pkg);
+// - @graphql-hive/federation-composition-napi and the platform package of this machine, if
 //   `pnpm napi:build` was run (napi/federation-composition.<platform>.node).
 //
 // The package.json files it changes (versions) are restored afterwards.

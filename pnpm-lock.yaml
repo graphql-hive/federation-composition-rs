@@ -14,7 +14,7 @@ importers:
 
   conformance:
     dependencies:
-      '@theguild/federation-composition-wasm':
+      '@graphql-hive/federation-composition-wasm':
         specifier: workspace:*
         version: link:../npm
 
@@ -26,13 +26,13 @@ importers:
 
   napi:
     optionalDependencies:
-      '@theguild/federation-composition-napi-darwin-arm64':
+      '@graphql-hive/federation-composition-napi-darwin-arm64':
         specifier: workspace:*
         version: link:platforms/darwin-arm64
-      '@theguild/federation-composition-napi-linux-arm64-gnu':
+      '@graphql-hive/federation-composition-napi-linux-arm64-gnu':
         specifier: workspace:*
         version: link:platforms/linux-arm64-gnu
-      '@theguild/federation-composition-napi-linux-x64-gnu':
+      '@graphql-hive/federation-composition-napi-linux-x64-gnu':
         specifier: workspace:*
         version: link:platforms/linux-x64-gnu
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the packed @theguild/federation-composition-napi tarballs on their own, in an empty
+# Installs the packed @graphql-hive/federation-composition-napi tarballs on their own, in an empty
 # project, as a user installs them, and runs the package's smoke test (by package name, through
 # "exports"). The directory holds the main package's tarball and the platform packages' tarballs;
 # the platform package is installed from its tarball because it is not on npm yet.
@@ -12,14 +12,14 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
 
-main=$(ls "$pack"/theguild-federation-composition-napi-[0-9]*.tgz)
+main=$(ls "$pack"/graphql-hive-federation-composition-napi-[0-9]*.tgz)
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) platform=linux-x64-gnu ;;
   Linux-aarch64) platform=linux-arm64-gnu ;;
   Darwin-arm64) platform=darwin-arm64 ;;
   *) echo "no platform package for $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
-binary=$(ls "$pack"/theguild-federation-composition-napi-"$platform"-[0-9]*.tgz)
+binary=$(ls "$pack"/graphql-hive-federation-composition-napi-"$platform"-[0-9]*.tgz)
 
 cp "$repo/napi/test/smoke.test.mts" "$dir/"
 cd "$dir"

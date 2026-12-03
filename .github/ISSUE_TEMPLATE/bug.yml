@@ -12,7 +12,7 @@ body:
       label: Package
       options:
         - federation-composition (crate)
-        - "@theguild/federation-composition-wasm (npm)"
+        - "@graphql-hive/federation-composition-wasm (npm)"
     validations:
       required: true
   - type: input

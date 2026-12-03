@@ -1,5 +1,5 @@
 {
-  "name": "@theguild/federation-composition-napi",
+  "name": "@graphql-hive/federation-composition-napi",
   "version": "0.0.0",
   "description": "Apollo Federation composition as a native Node-API addon, built from the Rust port of @theguild/federation-composition",
   "license": "MIT",
@@ -37,9 +37,9 @@
     "test": "node --test test/*.test.mts"
   },
   "optionalDependencies": {
-    "@theguild/federation-composition-napi-darwin-arm64": "workspace:*",
-    "@theguild/federation-composition-napi-linux-arm64-gnu": "workspace:*",
-    "@theguild/federation-composition-napi-linux-x64-gnu": "workspace:*"
+    "@graphql-hive/federation-composition-napi-darwin-arm64": "workspace:*",
+    "@graphql-hive/federation-composition-napi-linux-arm64-gnu": "workspace:*",
+    "@graphql-hive/federation-composition-napi-linux-x64-gnu": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

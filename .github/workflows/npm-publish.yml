@@ -1,8 +1,8 @@
 # Publishes the npm packages with provenance when release-plz tags a release of the crate
 # federation-composition-wasm (federation-composition-wasm-vX.Y.Z), or by hand for an existing tag:
 #
-# - @theguild/federation-composition-wasm (npm/);
-# - @theguild/federation-composition-napi (napi/) and its platform packages
+# - @graphql-hive/federation-composition-wasm (npm/);
+# - @graphql-hive/federation-composition-napi (napi/) and its platform packages
 #   (napi/platforms/*), built by napi-build.yml.
 #
 # Every package gets the crate federation-composition-wasm's version: the tag, Cargo.toml and the
@@ -112,6 +112,6 @@ jobs:
         # The platform packages before the main Node-API package, which depends on them.
         run: |
           .github/scripts/npm-publish.sh \
-            "$RUNNER_TEMP"/pack/theguild-federation-composition-wasm-"$VERSION".tgz \
-            "$RUNNER_TEMP"/napi/theguild-federation-composition-napi-{linux-x64-gnu,linux-arm64-gnu,darwin-arm64}-"$VERSION".tgz \
-            "$RUNNER_TEMP"/napi/theguild-federation-composition-napi-"$VERSION".tgz
+            "$RUNNER_TEMP"/pack/graphql-hive-federation-composition-wasm-"$VERSION".tgz \
+            "$RUNNER_TEMP"/napi/graphql-hive-federation-composition-napi-{linux-x64-gnu,linux-arm64-gnu,darwin-arm64}-"$VERSION".tgz \
+            "$RUNNER_TEMP"/napi/graphql-hive-federation-composition-napi-"$VERSION".tgz

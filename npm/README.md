@@ -1,4 +1,4 @@
-# @theguild/federation-composition-wasm
+# @graphql-hive/federation-composition-wasm
 
 Apollo Federation v1/v2 schema composition for JavaScript, compiled to WebAssembly from
 [federation-composition](../crates/federation-composition), a Rust port of
@@ -14,7 +14,7 @@ the `@theguild/federation-composition` release it matches (recorded in
 ## Installation
 
 ```sh
-npm install @theguild/federation-composition-wasm graphql
+npm install @graphql-hive/federation-composition-wasm graphql
 ```
 
 `graphql` (16 or 17) is a peer dependency, as it is for `@theguild/federation-composition`.
@@ -25,7 +25,7 @@ Replace the import; nothing else changes:
 
 ```diff
 -import { composeServices, compositionHasErrors } from "@theguild/federation-composition";
-+import { composeServices, compositionHasErrors } from "@theguild/federation-composition-wasm";
++import { composeServices, compositionHasErrors } from "@graphql-hive/federation-composition-wasm";
 ```
 
 ```ts
@@ -33,7 +33,7 @@ import { parse } from "graphql";
 import {
   composeServices,
   compositionHasErrors,
-} from "@theguild/federation-composition-wasm";
+} from "@graphql-hive/federation-composition-wasm";
 
 const result = composeServices([
   {
@@ -69,7 +69,7 @@ JavaScript or copied into WebAssembly. It returns only `supergraphSdl` (or `erro
 the `GraphQLError` of SDL that does not parse. It is not part of `@theguild/federation-composition`.
 
 ```ts
-import { composeServicesFromSdl } from "@theguild/federation-composition-wasm";
+import { composeServicesFromSdl } from "@graphql-hive/federation-composition-wasm";
 
 const { supergraphSdl, errors } = composeServicesFromSdl([
   { name: "users", sdl: usersSdl },
@@ -80,7 +80,7 @@ const { supergraphSdl, errors } = composeServicesFromSdl([
 The package is an ES module for Node.js (it loads the WebAssembly module with Node's `require`).
 It needs Node.js 26 or later; CommonJS code can also `require()` it.
 
-`@theguild/federation-composition-wasm/internal/<path>` exposes the shim of each upstream module
+`@graphql-hive/federation-composition-wasm/internal/<path>` exposes the shim of each upstream module
 (`internal/subgraph/state`, `internal/supergraph/composition/ast`, ...). Those entry points exist
 so upstream's tests can run against this package; they are not a stable API.
 

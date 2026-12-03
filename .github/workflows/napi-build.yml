@@ -1,4 +1,4 @@
-# Builds the Node-API addon for each platform package of @theguild/federation-composition-napi
+# Builds the Node-API addon for each platform package of @graphql-hive/federation-composition-napi
 # (napi/platforms/*), packs that platform package and the main package at the given version,
 # installs both tarballs in an empty project on the platform's own runner and runs the smoke
 # test. Each platform's tarball is uploaded as the artifact napi-<platform>.
@@ -65,13 +65,13 @@ jobs:
           (cd napi && npm pack --pack-destination "$RUNNER_TEMP/pack")
           (cd "napi/platforms/${{ matrix.platform }}" && npm pack --pack-destination "$RUNNER_TEMP/pack")
           # npm pack leaves out a missing file of "files" without an error.
-          tar -tzf "$RUNNER_TEMP"/pack/theguild-federation-composition-napi-${{ matrix.platform }}-*.tgz \
+          tar -tzf "$RUNNER_TEMP"/pack/graphql-hive-federation-composition-napi-${{ matrix.platform }}-*.tgz \
             | grep -qx "package/federation-composition.${{ matrix.platform }}.node"
       - name: install the tarballs and run the smoke test
         run: .github/scripts/napi-smoke.sh "$RUNNER_TEMP/pack"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: napi-${{ matrix.platform }}
-          path: ${{ runner.temp }}/pack/theguild-federation-composition-napi-${{ matrix.platform }}-*.tgz
+          path: ${{ runner.temp }}/pack/graphql-hive-federation-composition-napi-${{ matrix.platform }}-*.tgz
           if-no-files-found: error
           retention-days: 7

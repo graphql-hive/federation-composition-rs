@@ -1,5 +1,5 @@
 {
-  "name": "@theguild/federation-composition-wasm",
+  "name": "@graphql-hive/federation-composition-wasm",
   "version": "0.1.0",
   "description": "Apollo Federation composition in WebAssembly: a drop-in replacement for @theguild/federation-composition, built from its Rust port",
   "type": "module",

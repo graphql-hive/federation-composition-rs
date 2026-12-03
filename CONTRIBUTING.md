@@ -115,12 +115,12 @@ made by [release-plz](https://release-plz.dev) ([release-plz.toml](release-plz.t
 [release-plz.yml](.github/workflows/release-plz.yml)); the npm packages are published by
 [npm-publish.yml](.github/workflows/npm-publish.yml).
 
-| Package                                                                 | Where                                                    | Version source                                                          |
-| ----------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `federation-composition`                                                | crates.io                                                | `crates/federation-composition/Cargo.toml`                              |
-| `federation-composition-wasm` (crate)                                   | not published (`publish = false`); tagged by release-plz | `crates/federation-composition-wasm/Cargo.toml`                         |
-| `@theguild/federation-composition-wasm` (npm)                           | npm, with provenance                                     | the wasm crate's version: the publish job sets `npm/package.json` to it |
-| `@theguild/federation-composition-napi` and its platform packages (npm) | npm, with provenance                                     | the wasm crate's version too (`napi/set-version.mts`)                   |
+| Package                                                                     | Where                                                    | Version source                                                          |
+| --------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `federation-composition`                                                    | crates.io                                                | `crates/federation-composition/Cargo.toml`                              |
+| `federation-composition-wasm` (crate)                                       | not published (`publish = false`); tagged by release-plz | `crates/federation-composition-wasm/Cargo.toml`                         |
+| `@graphql-hive/federation-composition-wasm` (npm)                           | npm, with provenance                                     | the wasm crate's version: the publish job sets `npm/package.json` to it |
+| `@graphql-hive/federation-composition-napi` and its platform packages (npm) | npm, with provenance                                     | the wasm crate's version too (`napi/set-version.mts`)                   |
 
 The Node-API packages are released in lockstep with the WebAssembly one: there is no separate tag
 for them, and the crate `federation-composition-napi` is never released (`release = false`). The
@@ -143,7 +143,7 @@ How a release goes:
    (prerelease versions under the `next` dist-tag). The same run builds the Node-API addon on a
    runner of each platform ([napi-build.yml](.github/workflows/napi-build.yml)), smoke-tests the
    packed tarballs there, and publishes the platform packages, then
-   `@theguild/federation-composition-napi`, at the same version. It can also be run by hand for an
+   `@graphql-hive/federation-composition-napi`, at the same version. It can also be run by hand for an
    existing tag; versions already on npm are skipped.
 
 The publishing itself is [`.github/scripts/npm-publish.sh`](.github/scripts/npm-publish.sh), and CI
@@ -165,9 +165,9 @@ publisher only to a package that already exists, so the first version of each pa
 published once by hand.
 
 These steps were done for the 0.1.0 releases on 2026-10-20 under the original
-`@lemonberrylabs` scope; for the `@theguild` packages they are needed again for each of the five
-npm packages (`@theguild/federation-composition-wasm`, `@theguild/federation-composition-napi` and
-`@theguild/federation-composition-napi-{linux-x64-gnu,linux-arm64-gnu,darwin-arm64}`). To turn
+`@lemonberrylabs` scope; for the `@graphql-hive` packages they are needed again for each of the five
+npm packages (`@graphql-hive/federation-composition-wasm`, `@graphql-hive/federation-composition-napi` and
+`@graphql-hive/federation-composition-napi-{linux-x64-gnu,linux-arm64-gnu,darwin-arm64}`). To turn
 releases on, the owner:
 
 1.  Publishes the first versions by hand, from a clean checkout of `main`:
@@ -186,7 +186,7 @@ releases on, the owner:
 
       ```sh
       for p in wasm napi napi-linux-x64-gnu napi-linux-arm64-gnu napi-darwin-arm64; do
-        npm trust github "@theguild/federation-composition-$p" --file npm-publish.yml \
+        npm trust github "@graphql-hive/federation-composition-$p" --file npm-publish.yml \
           --repository graphql-hive/federation-composition-rs --env npm --allow-publish
       done
       ```

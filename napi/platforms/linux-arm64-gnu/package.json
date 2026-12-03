@@ -1,7 +1,7 @@
 {
-  "name": "@theguild/federation-composition-napi-linux-arm64-gnu",
+  "name": "@graphql-hive/federation-composition-napi-linux-arm64-gnu",
   "version": "0.0.0",
-  "description": "The linux-arm64-gnu binary of @theguild/federation-composition-napi",
+  "description": "The linux-arm64-gnu binary of @graphql-hive/federation-composition-napi",
   "license": "MIT",
   "repository": {
     "type": "git",

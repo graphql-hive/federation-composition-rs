@@ -1,4 +1,4 @@
-// Sets the version of @theguild/federation-composition-napi and its platform packages, and pins
+// Sets the version of @graphql-hive/federation-composition-napi and its platform packages, and pins
 // the main package's optionalDependencies on them to that version (in the repository they are
 // workspace:*). The publish job runs it with the release version before packing.
 //

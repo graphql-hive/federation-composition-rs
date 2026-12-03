@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { composeServices } from "@theguild/federation-composition-napi";
+import { composeServices } from "@graphql-hive/federation-composition-napi";
 
 const users = {
   name: "users",
@@ -55,7 +55,7 @@ test("throws for SDL that does not parse", () => {
 test("loads with require()", () => {
   const require = createRequire(import.meta.url);
   assert.equal(
-    typeof require("@theguild/federation-composition-napi").composeServices,
+    typeof require("@graphql-hive/federation-composition-napi").composeServices,
     "function",
   );
 });

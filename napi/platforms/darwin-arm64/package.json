@@ -1,7 +1,7 @@
 {
-  "name": "@theguild/federation-composition-napi-darwin-arm64",
+  "name": "@graphql-hive/federation-composition-napi-darwin-arm64",
   "version": "0.0.0",
-  "description": "The darwin-arm64 binary of @theguild/federation-composition-napi",
+  "description": "The darwin-arm64 binary of @graphql-hive/federation-composition-napi",
   "license": "MIT",
   "repository": {
     "type": "git",

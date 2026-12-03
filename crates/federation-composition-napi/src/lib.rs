@@ -5,11 +5,11 @@
 //! boundary:
 //!
 //! ```js
-//! const { composeServices } = require("@theguild/federation-composition-napi");
+//! const { composeServices } = require("@graphql-hive/federation-composition-napi");
 //! const { supergraphSdl, errors } = composeServices([{ name: "users", sdl: "type Query { me: String }" }]);
 //! ```
 //!
-//! `pnpm napi:build` builds the addon; napi/ is the npm package @theguild/federation-composition-napi.
+//! `pnpm napi:build` builds the addon; napi/ is the npm package @graphql-hive/federation-composition-napi.
 #![cfg(not(target_family = "wasm"))]
 
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
