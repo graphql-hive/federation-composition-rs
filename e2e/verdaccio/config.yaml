@@ -10,6 +10,9 @@ uplinks:
     url: https://registry.npmjs.org/
 packages:
   # Ours are never fetched from (or compared with) registry.npmjs.org.
+  "@graphql-hive/federation-composition":
+    access: $all
+    publish: $authenticated
   "@graphql-hive/federation-composition-*":
     access: $all
     publish: $authenticated
