@@ -6,8 +6,9 @@
 # - @graphql-hive/federation-composition (packages/federation-composition), which runs the Node-API addon where it has a
 #   binary and WebAssembly elsewhere.
 #
-# Releases: when release-plz tags a release of the crate federation-composition-wasm
-# (federation-composition-wasm-vX.Y.Z), or by hand for an existing tag. Every package gets the
+# Releases: when Knope Bot publishes the GitHub release of the knope package
+# federation-composition-wasm (tag federation-composition-wasm/vX.Y.Z; knope.toml), or by hand for
+# an existing tag. Every package gets the
 # crate's version: the tag, Cargo.toml and the published package.json files agree, or the job
 # fails. A prerelease version goes to the "next" dist-tag, any other to "latest".
 #
@@ -25,13 +26,13 @@
 # "true".
 name: npm publish
 on:
-  push:
-    tags: ["federation-composition-wasm-v*"]
+  release:
+    types: [published]
   pull_request:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to publish (federation-composition-wasm-vX.Y.Z)
+        description: Release tag to publish (federation-composition-wasm/vX.Y.Z)
         required: true
 permissions:
   contents: read
@@ -47,6 +48,7 @@ jobs:
     name: Resolve the version
     if: >-
       vars.RELEASE_ENABLED == 'true' &&
+      (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'federation-composition-wasm/v')) &&
       (github.event_name != 'pull_request' ||
         (github.event.pull_request.head.repo.full_name == github.repository &&
           github.actor != 'dependabot[bot]'))
@@ -66,7 +68,7 @@ jobs:
       - name: resolve the version
         id: resolve
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -83,8 +85,8 @@ jobs:
             echo "alpha $version"
             exit 0
           fi
-          if [[ ! "$TAG" =~ ^federation-composition-wasm-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
-            echo "::error::$TAG is not a federation-composition-wasm-vX.Y.Z tag"
+          if [[ ! "$TAG" =~ ^federation-composition-wasm/v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::$TAG is not a federation-composition-wasm/vX.Y.Z tag"
             exit 1
           fi
           echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
