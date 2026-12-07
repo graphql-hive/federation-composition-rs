@@ -83,14 +83,14 @@ fine when a change needs a newer Rust; say so in the pull request and update thi
 
 ## Continuous integration
 
-| Workflow                                                                                           | When                                                                | What                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [CI](.github/workflows/ci.yml)                                                                     | pull requests, pushes to `main`                                     | rustfmt; clippy (native and wasm32); `cargo test --workspace`, with the graphql-js corpora generated once from upstream, on Linux, and also on Windows for pushes to `main`; the MSRV check; docs with `-D warnings`; the wasm32 build, the npm package build, its tests, and the packed tarball installed alone; the tests of `@graphql-hive/federation-composition` on WebAssembly; cargo-deny; `cargo package --workspace`. |
-| [Conformance](.github/workflows/conformance.yml)                                                   | pull requests, pushes to `main`, weekly, by hand (any upstream ref) | `pnpm conformance`. Results are uploaded as the `conformance` artifact.                                                                                                                                                                                                                                                                                                                                                        |
-| [Upstream watch](.github/workflows/upstream-watch.yml)                                             | weekly, by hand                                                     | `node conformance/watch.mts --issue`: when upstream has a release newer than `UPSTREAM`, runs conformance against it and opens or updates the issue "Port upstream vX.Y.Z".                                                                                                                                                                                                                                                    |
-| [Fuzz](.github/workflows/fuzz.yml)                                                                 | daily, by hand                                                      | A two-minute run of every cargo-fuzz target in `fuzz/` from the seed corpus ([fuzz/README.md](fuzz/README.md)).                                                                                                                                                                                                                                                                                                                |
-| [Pages](.github/workflows/pages.yml)                                                               | pushes to `main` that change `research/`                            | Builds the research journal and deploys it to GitHub Pages.                                                                                                                                                                                                                                                                                                                                                                    |
-| [Release-plz](.github/workflows/release-plz.yml), [npm publish](.github/workflows/npm-publish.yml) | pushes to `main`, release tags                                      | Releasing (below). Off until `RELEASE_ENABLED` is set.                                                                                                                                                                                                                                                                                                                                                                         |
+| Workflow                                                                                   | When                                                                | What                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [CI](.github/workflows/ci.yml)                                                             | pull requests, pushes to `main`                                     | rustfmt; clippy (native and wasm32); `cargo test --workspace`, with the graphql-js corpora generated once from upstream, on Linux, and also on Windows for pushes to `main`; the MSRV check; docs with `-D warnings`; the wasm32 build, the npm package build, its tests, and the packed tarball installed alone; the tests of `@graphql-hive/federation-composition` on WebAssembly; cargo-deny; `cargo package --workspace`. |
+| [Conformance](.github/workflows/conformance.yml)                                           | pull requests, pushes to `main`, weekly, by hand (any upstream ref) | `pnpm conformance`. Results are uploaded as the `conformance` artifact.                                                                                                                                                                                                                                                                                                                                                        |
+| [Upstream watch](.github/workflows/upstream-watch.yml)                                     | weekly, by hand                                                     | `node conformance/watch.mts --issue`: when upstream has a release newer than `UPSTREAM`, runs conformance against it and opens or updates the issue "Port upstream vX.Y.Z".                                                                                                                                                                                                                                                    |
+| [Fuzz](.github/workflows/fuzz.yml)                                                         | daily, by hand                                                      | A two-minute run of every cargo-fuzz target in `fuzz/` from the seed corpus ([fuzz/README.md](fuzz/README.md)).                                                                                                                                                                                                                                                                                                                |
+| [Pages](.github/workflows/pages.yml)                                                       | pushes to `main` that change `research/`                            | Builds the research journal and deploys it to GitHub Pages.                                                                                                                                                                                                                                                                                                                                                                    |
+| [Release](.github/workflows/release.yml), [npm publish](.github/workflows/npm-publish.yml) | pushes to `main`, GitHub releases                                   | Releasing (below). Off until `RELEASE_ENABLED` is set.                                                                                                                                                                                                                                                                                                                                                                         |
 
 ## Porting upstream changes
 
@@ -106,40 +106,52 @@ in an edit to an upstream test.
   upstream release.
 - CI and the conformance check must pass. Never weaken, skip or delete a test to make it pass.
 - Commit messages are plain sentences in the imperative ("Port upstream v0.28.0's
-  `@cost` validation"). release-plz drafts each crate's changelog from them in the release pull
-  request; edit the draft there before merging if it needs it.
+  `@cost` validation").
+- A change that users will notice comes with a change file: run `knope document-change` (install
+  [knope](https://knope.tech/installation/)), pick the packages and the kind of change, and write
+  the summary and a description. It creates `.changeset/<summary>.md`, which becomes the entry in
+  the package's changelog, and `.changeset/release-sync.sh` adds a patch change of
+  `federation-composition-wasm` (the npm packages) to any change of `federation-composition`.
+  Knope Bot fails the check of a pull request without one unless it has the label `chore` or
+  `internal`.
 
 ## Releasing
 
-Nothing is released automatically until the owner turns it on. Releases of the Rust crates are
-made by [release-plz](https://release-plz.dev) ([release-plz.toml](release-plz.toml),
-[release-plz.yml](.github/workflows/release-plz.yml)); the npm packages are published by
+Nothing is released automatically until the owner turns it on. Versions, changelogs and GitHub
+releases are made by [knope](https://knope.tech) and its GitHub App, Knope Bot
+([knope.toml](knope.toml)), the same setup as graphql-hive/router; the crates are published by
+[release.yml](.github/workflows/release.yml) and the npm packages by
 [npm-publish.yml](.github/workflows/npm-publish.yml).
 
-| Package                                                                     | Where                                                    | Version source                                                                                           |
-| --------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `federation-composition`                                                    | crates.io                                                | `crates/federation-composition/Cargo.toml`                                                               |
-| `federation-composition-wasm` (crate)                                       | not published (`publish = false`); tagged by release-plz | `crates/federation-composition-wasm/Cargo.toml`                                                          |
-| `@graphql-hive/federation-composition-wasm` (npm)                           | npm, with provenance                                     | the wasm crate's version: the publish job sets `packages/federation-composition-wasm/package.json` to it |
-| `@graphql-hive/federation-composition-napi` and its platform packages (npm) | npm, with provenance                                     | the wasm crate's version too (`packages/federation-composition-napi/set-version.mts`)                    |
-| `@graphql-hive/federation-composition` (npm)                                | npm, with provenance                                     | the wasm crate's version too (`packages/federation-composition/set-version.mts`)                         |
+knope has two packages: `federation-composition` (the crate) and `federation-composition-wasm`,
+whose version is the version of every npm package.
+
+| Package                                                                     | Where                                                | Version source                                                                                           |
+| --------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `federation-composition`                                                    | crates.io                                            | `crates/federation-composition/Cargo.toml`                                                               |
+| `federation-composition-wasm` (crate)                                       | not published (`publish = false`); released by knope | `crates/federation-composition-wasm/Cargo.toml`                                                          |
+| `@graphql-hive/federation-composition-wasm` (npm)                           | npm, with provenance                                 | the wasm crate's version: the publish job sets `packages/federation-composition-wasm/package.json` to it |
+| `@graphql-hive/federation-composition-napi` and its platform packages (npm) | npm, with provenance                                 | the wasm crate's version too (`packages/federation-composition-napi/set-version.mts`)                    |
+| `@graphql-hive/federation-composition` (npm)                                | npm, with provenance                                 | the wasm crate's version too (`packages/federation-composition/set-version.mts`)                         |
 
 The Node-API packages are released in lockstep with the WebAssembly one: there is no separate tag
-for them, and the crate `federation-composition-napi` is never released (`release = false`). The
+for them, and the crate `federation-composition-napi` is not a knope package (knope only updates
+its dependency on `federation-composition`). The
 addon is published for `linux-x64-gnu`, `linux-arm64-gnu` (built on Ubuntu 24.04, so glibc 2.39 or
 later) and `darwin-arm64`, each in its own package (`packages/federation-composition-napi-<platform>`), which the main
 package lists as optional dependencies so that npm installs only the matching one.
 
 How a release goes:
 
-1. Every push to `main` makes release-plz open or update a release pull request: it bumps the
-   versions of the crates that changed (and of the crates that depend on them), updates each
-   crate's `CHANGELOG.md`, and runs cargo-semver-checks against the last published version, so an
-   API break needs a breaking version bump.
-2. Merging that pull request makes release-plz publish `federation-composition` to
-   crates.io, push a tag per released crate
-   (`<crate>-vX.Y.Z`) and create its GitHub release.
-3. The tag `federation-composition-wasm-vX.Y.Z` runs npm-publish.yml: it checks the tag against
+1. Pull requests add change files to `.changeset/` (Pull requests, above).
+2. On every push to `main` with change files, Knope Bot opens or updates the release pull request
+   ("chore(release): …"): it bumps the version of each package with changes (from the most
+   significant change: `major`, `minor` or `patch`), updates its `CHANGELOG.md` from the change
+   files, deletes them, and updates `Cargo.lock`.
+3. Merging that pull request makes Knope Bot create a GitHub release per released package, tagged
+   `<package>/vX.Y.Z`. On the same push, release.yml publishes every crate of the workspace whose
+   version is not on crates.io yet, so `federation-composition` goes out when its version changed.
+4. The release `federation-composition-wasm/vX.Y.Z` runs npm-publish.yml: it checks the tag against
    the crate's version, sets `packages/federation-composition-wasm/package.json` to that version, builds the package, runs its
    tests and the packed-tarball smoke test, and publishes it with `npm publish --provenance`
    (prerelease versions under the `next` dist-tag). The same run builds the Node-API addon on a
@@ -193,7 +205,7 @@ releases on, the owner:
       `npm deprecate <package>@0.0.0 "Placeholder; use a later version."`.
 2.  Adds the trusted publishers:
     - on crates.io, for each crate (Settings → Trusted Publishing): repository owner
-      `graphql-hive`, repository `federation-composition-rs`, workflow `release-plz.yml`, no
+      `graphql-hive`, repository `federation-composition-rs`, workflow `release.yml`, no
       environment;
     - on npm (npm 11.15 or later, two-factor authentication on the account), or with the same
       values under the package's Settings → Trusted publishing:
@@ -208,17 +220,16 @@ releases on, the owner:
       npm expires a trusted publisher that has not published within two days, so do this step
       shortly before the first release.
 
-3.  Sets, in the repository's settings:
+3.  Installs [Knope Bot](https://github.com/apps/knope-bot) on the repository.
+4.  Sets, in the repository's settings:
 
-| Setting                                                    | Kind                                     | For                                                                                                                                                                                                                                                                                    |
-| ---------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RELEASE_ENABLED` = `true`                                 | Actions variable                         | Both release workflows run only when it is set.                                                                                                                                                                                                                                        |
-| `npm`                                                      | Environment                              | npm-publish.yml's publish job runs in it, for releases and pull request alphas; the npm trusted publisher names it. Its deployment branches must allow pull request branches, or the alphas fail. Required reviewers on it would gate every alpha as well as every release.            |
-| `RELEASE_PLZ_TOKEN` (optional)                             | Actions secret                           | A fine-grained token with `contents: write` and `pull-requests: write`. Tags and pull requests made with the default `GITHUB_TOKEN` do not trigger other workflows, so without it CI does not run on the release pull request and npm-publish.yml must be run by hand after a release. |
-| "Allow GitHub Actions to create and approve pull requests" | Actions → General → Workflow permissions | release-plz's release pull request (when `RELEASE_PLZ_TOKEN` is not set).                                                                                                                                                                                                              |
-| Pages source: "GitHub Actions"                             | Pages                                    | pages.yml.                                                                                                                                                                                                                                                                             |
+| Setting                        | Kind             | For                                                                                                                                                                                                                                                                         |
+| ------------------------------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RELEASE_ENABLED` = `true`     | Actions variable | Both release workflows run only when it is set.                                                                                                                                                                                                                             |
+| `npm`                          | Environment      | npm-publish.yml's publish job runs in it, for releases and pull request alphas; the npm trusted publisher names it. Its deployment branches must allow pull request branches, or the alphas fail. Required reviewers on it would gate every alpha as well as every release. |
+| Pages source: "GitHub Actions" | Pages            | pages.yml.                                                                                                                                                                                                                                                                  |
 
-4. Optionally, once trusted publishing has worked, turns off token publishing: on npm, the
+5. Optionally, once trusted publishing has worked, turns off token publishing: on npm, the
    package's Settings → Publishing access → "Require two-factor authentication and disallow
    tokens".
 

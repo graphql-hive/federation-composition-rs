@@ -1,0 +1,77 @@
+# Publishes the crates to crates.io, as graphql-hive/router does (knope.toml; CONTRIBUTING.md,
+# "Releasing"). Knope Bot bumps the versions in its release pull request; on each push to main,
+# this publishes every publishable workspace crate whose version is not on crates.io yet, so
+# merging the release pull request publishes what it bumped, and any other push does nothing.
+#
+# Publishes with crates.io trusted publishing (OIDC): no registry token. Each crate's trusted
+# publisher on crates.io names this repository and this file (release.yml).
+#
+# Off until the owner turns it on: runs only when the repository variable RELEASE_ENABLED is
+# "true".
+name: Release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: release-crates
+  cancel-in-progress: false
+jobs:
+  check:
+    name: Find unpublished crates
+    if: vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      crates: ${{ steps.check.outputs.crates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16)
+        with:
+          toolchain: stable
+      - name: find the versions not on crates.io
+        id: check
+        run: |
+          crates=()
+          # Workspace members that are published (publish is null, or names a registry).
+          while IFS=$'\t' read -r name version; do
+            if cargo info "$name@$version" --registry crates-io > /dev/null 2>&1; then
+              echo "$name $version: already published"
+            else
+              echo "$name $version: to publish"
+              crates+=("$name")
+            fi
+          done < <(cargo metadata --format-version 1 --no-deps | jq -r '
+            .workspace_members as $members | .packages[] |
+            select(.id | IN($members[])) | select(.publish != []) |
+            [.name, .version] | @tsv')
+          echo "crates=${crates[*]}" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish to crates.io
+    needs: check
+    if: needs.check.outputs.crates != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # crates.io trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16)
+        with:
+          toolchain: stable
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          CRATES: ${{ needs.check.outputs.crates }}
+        # cargo publish orders the crates by their dependencies.
+        run: |
+          args=()
+          for c in $CRATES; do args+=(-p "$c"); done
+          cargo publish "${args[@]}"

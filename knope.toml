@@ -1,0 +1,70 @@
+# knope (https://knope.tech), the same setup as graphql-hive/router. Each pull request adds a
+# change file to .changeset/ (`knope document-change`); Knope Bot (the GitHub App) checks that it
+# has one, keeps a release pull request up to date with the version bumps and changelogs, and when
+# that is merged creates a GitHub release per package, tagged `<package>/vX.Y.Z`. Publishing
+# follows from there: .github/workflows/release.yml (crates.io) and npm-publish.yml (npm).
+# See CONTRIBUTING.md, "Releasing".
+
+[changes]
+ignore_conventional_commits = true
+
+[bot.checks]
+skip_labels = ["chore", "internal"]
+
+[bot.releases]
+enabled = true
+pull_request.title = "chore(release): federation-composition crates and npm packages"
+
+[github]
+owner = "graphql-hive"
+repo = "federation-composition-rs"
+
+# The crate on crates.io.
+[packages.federation-composition]
+versioned_files = [
+  "crates/federation-composition/Cargo.toml",
+  { path = "crates/federation-composition-wasm/Cargo.toml", dependency = "federation-composition" },
+  { path = "crates/federation-composition-napi/Cargo.toml", dependency = "federation-composition" },
+  "Cargo.lock",
+]
+changelog = "crates/federation-composition/CHANGELOG.md"
+
+# The npm packages. The crate federation-composition-wasm is not on crates.io (publish = false);
+# its version is the version of every npm package: @graphql-hive/federation-composition-wasm,
+# @graphql-hive/federation-composition-napi and its platform packages, and
+# @graphql-hive/federation-composition. Its release (tag federation-composition-wasm/vX.Y.Z)
+# triggers .github/workflows/npm-publish.yml, which sets the package.json versions.
+[packages.federation-composition-wasm]
+versioned_files = ["crates/federation-composition-wasm/Cargo.toml", "Cargo.lock"]
+changelog = "crates/federation-composition-wasm/CHANGELOG.md"
+
+# "release": what Knope Bot does, for a release by hand.
+[[workflows]]
+name = "release"
+  [[workflows.steps]]
+  type = "PrepareRelease"
+  [[workflows.steps]]
+  type = "Command"
+  command = 'git commit -m "chore: prepare releases"'
+  [[workflows.steps]]
+  type = "Command"
+  command = "git push"
+  [[workflows.steps]]
+  type = "Release"
+
+# "document-change" / "changeset": creates a change file during development.
+[[workflows]]
+name = "document-change"
+  [[workflows.steps]]
+  type = "CreateChangeFile"
+  [[workflows.steps]]
+  type = "Command"
+  command = "./.changeset/release-sync.sh"
+
+[[workflows]]
+name = "changeset"
+  [[workflows.steps]]
+  type = "CreateChangeFile"
+  [[workflows.steps]]
+  type = "Command"
+  command = "./.changeset/release-sync.sh"
