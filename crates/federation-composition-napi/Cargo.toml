@@ -1,6 +1,6 @@
 [package]
-name = "federation-composition-napi"
-version = "0.0.0"
+name = "hive-federation-composition-napi"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -10,7 +10,7 @@ authors.workspace = true
 # Not published to crates.io: it ships in the npm package @graphql-hive/federation-composition-napi
 # (packages/federation-composition-napi/), released together with the WebAssembly package by .github/workflows/npm-publish.yml.
 publish = false
-description = "Node-API (napi-rs) bindings of federation_composition: SDL strings in, supergraph SDL out"
+description = "Node-API (napi-rs) bindings of hive_federation_composition: SDL strings in, supergraph SDL out"
 
 [lib]
 crate-type = ["cdylib"]
@@ -19,7 +19,7 @@ test = false
 doctest = false
 
 [dependencies]
-federation-composition = { version = "0.1.0", path = "../federation-composition" }
+hive-federation-composition.workspace = true
 
 # Node-API has no wasm32 target: the workspace's wasm32 builds compile this crate as empty.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

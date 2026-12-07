@@ -108,12 +108,10 @@ in an edit to an upstream test.
 - Commit messages are plain sentences in the imperative ("Port upstream v0.28.0's
   `@cost` validation").
 - A change that users will notice comes with a change file: run `knope document-change` (install
-  [knope](https://knope.tech/installation/)), pick the packages and the kind of change, and write
-  the summary and a description. It creates `.changeset/<summary>.md`, which becomes the entry in
-  the package's changelog, and `.changeset/release-sync.sh` adds a patch change of
-  `federation-composition-wasm` (the npm packages) to any change of `federation-composition`.
-  Knope Bot fails the check of a pull request without one unless it has the label `chore` or
-  `internal`.
+  [knope](https://knope.tech/installation/)), pick the kind of change, and write the summary and a
+  description. It creates `.changeset/<summary>.md`, which becomes the entry in
+  [CHANGELOG.md](CHANGELOG.md). Knope Bot fails the check of a pull request without one unless it
+  has the label `chore` or `internal`.
 
 ## Releasing
 
@@ -123,20 +121,24 @@ releases are made by [knope](https://knope.tech) and its GitHub App, Knope Bot
 [release.yml](.github/workflows/release.yml) and the npm packages by
 [npm-publish.yml](.github/workflows/npm-publish.yml).
 
-knope has two packages: `federation-composition` (the crate) and `federation-composition-wasm`,
-whose version is the version of every npm package.
+Every crate and npm package has one version, released together: knope has a single package
+(knope.toml), with one changelog ([CHANGELOG.md](CHANGELOG.md)) and one tag, `vX.Y.Z`. The version
+is `version` in `[workspace.package]` of the root [Cargo.toml](Cargo.toml), which the crates inherit
+(`version.workspace = true`); knope bumps it, the workspace dependency on `hive-federation-composition`,
+`Cargo.lock` and every `packages/*/package.json` together. CI
+([`.github/scripts/check-versions.sh`](.github/scripts/check-versions.sh)) fails if any of them
+differs, or if a `packages/*/package.json` is missing from the `versioned_files` of knope.toml, so
+a new crate must use `version.workspace = true` and a new npm package must be added there.
 
-| Package                                                                     | Where                                                | Version source                                                                                           |
-| --------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `federation-composition`                                                    | crates.io                                            | `crates/federation-composition/Cargo.toml`                                                               |
-| `federation-composition-wasm` (crate)                                       | not published (`publish = false`); released by knope | `crates/federation-composition-wasm/Cargo.toml`                                                          |
-| `@graphql-hive/federation-composition-wasm` (npm)                           | npm, with provenance                                 | the wasm crate's version: the publish job sets `packages/federation-composition-wasm/package.json` to it |
-| `@graphql-hive/federation-composition-napi` and its platform packages (npm) | npm, with provenance                                 | the wasm crate's version too (`packages/federation-composition-napi/set-version.mts`)                    |
-| `@graphql-hive/federation-composition` (npm)                                | npm, with provenance                                 | the wasm crate's version too (`packages/federation-composition/set-version.mts`)                         |
+| Package                                                                         | Where                             |
+| ------------------------------------------------------------------------------- | --------------------------------- |
+| `hive-federation-composition`                                                   | crates.io                         |
+| `hive-federation-composition-wasm`, `hive-federation-composition-napi` (crates) | not published (`publish = false`) |
+| `@graphql-hive/federation-composition-wasm` (npm)                               | npm, with provenance              |
+| `@graphql-hive/federation-composition-napi` and its platform packages (npm)     | npm, with provenance              |
+| `@graphql-hive/federation-composition` (npm)                                    | npm, with provenance              |
 
-The Node-API packages are released in lockstep with the WebAssembly one: there is no separate tag
-for them, and the crate `federation-composition-napi` is not a knope package (knope only updates
-its dependency on `federation-composition`). The
+The Node-API
 addon is published for `linux-x64-gnu`, `linux-arm64-gnu` (built on Ubuntu 24.04, so glibc 2.39 or
 later) and `darwin-arm64`, each in its own package (`packages/federation-composition-napi-<platform>`), which the main
 package lists as optional dependencies so that npm installs only the matching one.
@@ -145,14 +147,13 @@ How a release goes:
 
 1. Pull requests add change files to `.changeset/` (Pull requests, above).
 2. On every push to `main` with change files, Knope Bot opens or updates the release pull request
-   ("chore(release): …"): it bumps the version of each package with changes (from the most
-   significant change: `major`, `minor` or `patch`), updates its `CHANGELOG.md` from the change
-   files, deletes them, and updates `Cargo.lock`.
-3. Merging that pull request makes Knope Bot create a GitHub release per released package, tagged
-   `<package>/vX.Y.Z`. On the same push, release.yml publishes every crate of the workspace whose
-   version is not on crates.io yet, so `federation-composition` goes out when its version changed.
-4. The release `federation-composition-wasm/vX.Y.Z` runs npm-publish.yml: it checks the tag against
-   the crate's version, sets `packages/federation-composition-wasm/package.json` to that version, builds the package, runs its
+   ("chore(release): …"): it bumps the shared version (from the most significant change:
+   `major`, `minor` or `patch`), updates `CHANGELOG.md` from the change files and deletes them.
+3. Merging that pull request makes Knope Bot create the GitHub release, tagged `vX.Y.Z`. On the
+   same push, release.yml publishes every crate of the workspace whose version is not on crates.io
+   yet, so `hive-federation-composition` goes out.
+4. The release `vX.Y.Z` runs npm-publish.yml: it checks the tag against the version in
+   `Cargo.toml`, sets the package versions (and pins the `workspace:*` dependencies between them), builds the WebAssembly package, runs its
    tests and the packed-tarball smoke test, and publishes it with `npm publish --provenance`
    (prerelease versions under the `next` dist-tag). The same run builds the Node-API addon on a
    runner of each platform ([napi-build.yml](.github/workflows/napi-build.yml)), smoke-tests the
@@ -197,7 +198,7 @@ npm packages (`@graphql-hive/federation-composition-wasm`, `@graphql-hive/federa
 releases on, the owner:
 
 1.  Publishes the first versions by hand, from a clean checkout of `main`:
-    - the crate: `cargo publish -p federation-composition`;
+    - the crate: `cargo publish -p hive-federation-composition`;
     - a placeholder `0.0.0` of each npm package, so that every real version is built and
       published by CI with provenance. From an empty directory, with a `package.json` that has the
       package's name, version `0.0.0`, its license and repository, and a README saying it is a

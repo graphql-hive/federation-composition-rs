@@ -1,6 +1,6 @@
 //! Port of `__tests__/subgraph/context-reference.spec.ts`.
 
-use federation_composition::__internal::subgraph::context::{parse_context_reference, ContextReference};
+use hive_federation_composition::__internal::subgraph::context::{parse_context_reference, ContextReference};
 
 mod parse_context_reference {
     use super::*;

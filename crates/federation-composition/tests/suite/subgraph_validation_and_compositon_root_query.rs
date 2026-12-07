@@ -2,9 +2,9 @@
 
 use crate::shared::*;
 
-use federation_composition::__internal::validate::validate;
-use federation_composition::graphql_core::Definition;
-use federation_composition::ValidationResult;
+use hive_federation_composition::__internal::validate::validate;
+use hive_federation_composition::graphql_core::Definition;
+use hive_federation_composition::ValidationResult;
 
 fn service_a() -> ServiceDefinition {
     service(
@@ -87,7 +87,7 @@ mod test_to_validate_custom_root_query_is_treated_as_query {
         // Ensure composition was successful
         // (the library's `assertCompositionSuccess` from `src/compose.ts`, not the testkit's)
         if let Err(error) =
-            federation_composition::__internal::compose::assert_composition_success(&composition_result, None)
+            hive_federation_composition::__internal::compose::assert_composition_success(&composition_result, None)
         {
             panic!("{}", error.to_js_string());
         }

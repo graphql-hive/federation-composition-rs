@@ -2,7 +2,7 @@
 
 use crate::shared::*;
 
-use federation_composition::{add_inaccessible_to_unreachable_types, extract_link_implementations};
+use hive_federation_composition::{add_inaccessible_to_unreachable_types, extract_link_implementations};
 
 /// `compositionResult = addInaccessibleToUnreachableTypes(resolveImportName, compositionResult as CompositionSuccess)`,
 /// with `resolveImportName` from `extractLinkImplementations(parse(compositionResult.supergraphSdl!))`.

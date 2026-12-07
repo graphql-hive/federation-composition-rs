@@ -116,7 +116,7 @@ function nativeStep() {
     [
       "test",
       "-p",
-      "federation-composition",
+      "hive-federation-composition",
       "--release",
       "--test",
       "corpus",

@@ -2,7 +2,7 @@
 
 use crate::shared::*;
 
-use federation_composition::{FederatedLinkUrl, SupportsVersion};
+use hive_federation_composition::{FederatedLinkUrl, SupportsVersion};
 
 mod federated_link_url {
     use super::*;

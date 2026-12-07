@@ -3,12 +3,12 @@
 
 use std::fmt::Display;
 
-use federation_composition::graphql_core::Document;
+use hive_federation_composition::graphql_core::Document;
 
 /// The `graphql` template tag: `parse(source, { noLocation: true })`. The Rust AST carries no
 /// locations. Panics (the TS throws) on a syntax error.
 pub fn graphql(source: &str) -> Document {
-    match federation_composition::graphql_core::parse(source) {
+    match hive_federation_composition::graphql_core::parse(source) {
         Ok(document) => document,
         Err(error) => panic!("graphql`...` threw: {}\n{source}", error.message),
     }

@@ -6,12 +6,12 @@
 //! Its GraphQL-validity part is kept, using the graphql-js port (see [`try_compose_services`]);
 //! the federation-specific part and the `console.warn` about unported error codes are dropped.
 
-use federation_composition::__internal::compose::compose_services as library_compose_services;
-use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
-use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
-use federation_composition::__internal::utils::js::{parse_float, JsError, JsResult};
-use federation_composition::graphql_core::{assert_valid_schema, build_schema, Document, GraphQLError};
-use federation_composition::{CompositionFailure, CompositionResult, CompositionSuccess, SchemaContractFilter};
+use hive_federation_composition::__internal::compose::compose_services as library_compose_services;
+use hive_federation_composition::__internal::compose::ParsedService as ServiceDefinition;
+use hive_federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
+use hive_federation_composition::__internal::utils::js::{parse_float, JsError, JsResult};
+use hive_federation_composition::graphql_core::{assert_valid_schema, build_schema, Document, GraphQLError};
+use hive_federation_composition::{CompositionFailure, CompositionResult, CompositionSuccess, SchemaContractFilter};
 
 /// `versions`.
 pub const VERSIONS: [&str; 10] = [

@@ -3,7 +3,7 @@ A Rust port of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2: the p
 Parse a document, inspect it and print it back:
 
 ```rust
-use federation_composition::graphql_core::{parse, print, Definition};
+use hive_federation_composition::graphql_core::{parse, print, Definition};
 
 let document = parse("type Query { hello(name: String = \"world\"): String }")?;
 
@@ -17,20 +17,20 @@ assert_eq!(
     print(&document),
     "type Query {\n  hello(name: String = \"world\"): String\n}"
 );
-# Ok::<(), federation_composition::graphql_core::GraphQLError>(())
+# Ok::<(), hive_federation_composition::graphql_core::GraphQLError>(())
 ```
 
 Syntax errors are `GraphQLError`s with graphql-js's message:
 
 ```rust
-let error = federation_composition::graphql_core::parse("type Query {").unwrap_err();
+let error = hive_federation_composition::graphql_core::parse("type Query {").unwrap_err();
 assert_eq!(error.message, "Syntax Error: Expected Name, found <EOF>.");
 ```
 
 Build a schema from SDL and validate it:
 
 ```rust
-use federation_composition::graphql_core::{assert_valid_schema, build_schema, validate_schema};
+use hive_federation_composition::graphql_core::{assert_valid_schema, build_schema, validate_schema};
 
 let schema = build_schema("type Query { user(id: ID!): User } type User { id: ID! }")?;
 assert!(validate_schema(&schema)?.is_empty());
@@ -42,13 +42,13 @@ assert_eq!(unknown_type.message, "Unknown type \"Usr\". Did you mean \"User\"?")
 let schema = build_schema("type Query { node: Node } interface Node { id: ID! } type User implements Node { name: String }")?;
 let error = assert_valid_schema(&schema).unwrap_err();
 assert_eq!(error.message, "Interface field Node.id expected but User does not provide it.");
-# Ok::<(), federation_composition::graphql_core::GraphQLError>(())
+# Ok::<(), hive_federation_composition::graphql_core::GraphQLError>(())
 ```
 
 Look up the types of a built schema and read their fields and arguments:
 
 ```rust
-use federation_composition::graphql_core::{build_schema, print, GraphQLNamedType};
+use hive_federation_composition::graphql_core::{build_schema, print, GraphQLNamedType};
 
 let schema = build_schema(
     r#"
@@ -91,7 +91,7 @@ assert_eq!(
     deprecated,
     [("id", None), ("name", Some("Use `fullName`.")), ("fullName", None)]
 );
-# Ok::<(), federation_composition::graphql_core::GraphQLError>(())
+# Ok::<(), hive_federation_composition::graphql_core::GraphQLError>(())
 ```
 
 The type system is read-only: `GraphQLSchema` (`get_type`, `get_type_map`, the root types, `get_directives`, `get_possible_types`, `get_implementations`, `is_sub_type`), `GraphQLNamedType` and the type of each kind (`GraphQLObjectType`, `GraphQLInterfaceType`, `GraphQLUnionType`, `GraphQLEnumType`, `GraphQLInputObjectType`, `GraphQLScalarType`), `GraphQLField`, `GraphQLArgument`, `GraphQLInputField`, `GraphQLEnumValue`, `GraphQLDirective` and `GraphQLType`. Each accessor is named after its graphql-js property, and the AST node a type, field or value was built from (`ast_node`) gives its applied directives. An enum's values are the one fallible accessor: graphql-js computes them on first access and throws for an invalid `@deprecated(reason:)`, which `validate_schema` reports too.
@@ -99,7 +99,7 @@ The type system is read-only: `GraphQLSchema` (`get_type`, `get_type_map`, the r
 Walk a document with a `Visitor`:
 
 ```rust
-use federation_composition::graphql_core::{parse, visit, NodeRef, VisitAction, VisitInfo, Visitor};
+use hive_federation_composition::graphql_core::{parse, visit, NodeRef, VisitAction, VisitInfo, Visitor};
 
 /// Collects the names of the fields defined in a document.
 struct FieldNames(Vec<String>);
@@ -117,7 +117,7 @@ let document = parse("type Query { a: Int b: String } type Mutation { c: Boolean
 let mut names = FieldNames(Vec::new());
 visit(&document, &mut names, &mut ());
 assert_eq!(names.0, ["a", "b", "c"]);
-# Ok::<(), federation_composition::graphql_core::GraphQLError>(())
+# Ok::<(), hive_federation_composition::graphql_core::GraphQLError>(())
 ```
 
 `visit_edit` is graphql-js `visit` with callbacks that replace or delete nodes; it returns the edited copy.

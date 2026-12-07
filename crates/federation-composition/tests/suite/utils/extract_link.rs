@@ -2,8 +2,8 @@
 
 use crate::shared::*;
 
-use federation_composition::graphql_core::{visit, NodeRef, Value, VisitAction, VisitInfo, Visitor};
-use federation_composition::{extract_link_implementations, LinkImplementations, LinkVersion};
+use hive_federation_composition::graphql_core::{visit, NodeRef, Value, VisitAction, VisitInfo, Visitor};
+use hive_federation_composition::{extract_link_implementations, LinkImplementations, LinkVersion};
 use serde_json::{Map, Value as Json};
 
 mod extract_link_implementations {

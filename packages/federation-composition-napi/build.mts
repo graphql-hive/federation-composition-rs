@@ -47,7 +47,7 @@ const args = [
   "--release",
   "--locked",
   "-p",
-  "federation-composition-napi",
+  "hive-federation-composition-napi",
 ];
 if (values.target) args.push("--target", values.target);
 console.log(`$ cargo ${args.join(" ")}`);
@@ -60,8 +60,8 @@ if (error) throw error;
 if (status !== 0) process.exit(status ?? 1);
 
 const lib = target.includes("apple-darwin")
-  ? "libfederation_composition_napi.dylib"
-  : "libfederation_composition_napi.so";
+  ? "libhive_federation_composition_napi.dylib"
+  : "libhive_federation_composition_napi.so";
 const built = path.join(
   repo,
   "target",

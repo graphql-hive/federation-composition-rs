@@ -34,6 +34,8 @@ jobs:
       - run: cargo fmt --all --check
       - name: engines.node matches .node-version
         run: .github/scripts/check-node-version.sh
+      - name: every crate and npm package has the shared version
+        run: .github/scripts/check-versions.sh
 
   clippy:
     name: clippy
@@ -51,7 +53,7 @@ jobs:
       - name: clippy (native, all targets)
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: clippy (wasm32 bindings)
-        run: cargo clippy -p federation-composition-wasm --target wasm32-unknown-unknown -- -D warnings
+        run: cargo clippy -p hive-federation-composition-wasm --target wasm32-unknown-unknown -- -D warnings
 
   # The graphql_core module's differential tests compare against corpora generated from graphql-js and from
   # the compositions upstream's test suite performs (CONTRIBUTING.md). They are generated once
@@ -128,9 +130,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: check (native, all targets)
-        run: cargo check --locked --workspace --all-targets --exclude federation-composition-napi
+        run: cargo check --locked --workspace --all-targets --exclude hive-federation-composition-napi
       - name: check (wasm32 bindings)
-        run: cargo check --locked -p federation-composition-wasm --target wasm32-unknown-unknown
+        run: cargo check --locked -p hive-federation-composition-wasm --target wasm32-unknown-unknown
 
   doc:
     name: docs
@@ -269,7 +271,7 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Packages every crate and builds each from its packaged files alone, against the other
-      # packaged crates (federation-composition-wasm is packaged only as a check: it is
+      # packaged crates (hive-federation-composition-wasm is packaged only as a check: it is
       # publish = false and ships in the npm package).
       - name: cargo package
         run: cargo package --workspace --locked

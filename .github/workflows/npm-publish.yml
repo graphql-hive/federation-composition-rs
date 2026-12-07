@@ -6,11 +6,10 @@
 # - @graphql-hive/federation-composition (packages/federation-composition), which runs the Node-API addon where it has a
 #   binary and WebAssembly elsewhere.
 #
-# Releases: when Knope Bot publishes the GitHub release of the knope package
-# federation-composition-wasm (tag federation-composition-wasm/vX.Y.Z; knope.toml), or by hand for
-# an existing tag. Every package gets the
-# crate's version: the tag, Cargo.toml and the published package.json files agree, or the job
-# fails. A prerelease version goes to the "next" dist-tag, any other to "latest".
+# Releases: when Knope Bot publishes the GitHub release (tag vX.Y.Z; knope.toml), or by hand for an
+# existing tag. Every crate and package shares the version of [workspace.package] in the root
+# Cargo.toml: the tag, Cargo.toml and the package.json files agree, or the job fails. A prerelease
+# version goes to the "next" dist-tag, any other to "latest".
 #
 # Alphas: on every push to a pull request from a branch of this repository (not from forks, which
 # get no OIDC token, nor Dependabot's), every package is published as
@@ -32,7 +31,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to publish (federation-composition-wasm/vX.Y.Z)
+        description: Release tag to publish (vX.Y.Z)
         required: true
 permissions:
   contents: read
@@ -48,7 +47,7 @@ jobs:
     name: Resolve the version
     if: >-
       vars.RELEASE_ENABLED == 'true' &&
-      (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'federation-composition-wasm/v')) &&
+      (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')) &&
       (github.event_name != 'pull_request' ||
         (github.event.pull_request.head.repo.full_name == github.repository &&
           github.actor != 'dependabot[bot]'))
@@ -63,7 +62,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-          sparse-checkout: crates/federation-composition-wasm/Cargo.toml
+          sparse-checkout: Cargo.toml
           sparse-checkout-cone-mode: false
       - name: resolve the version
         id: resolve
@@ -72,10 +71,10 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # The next patch of the crate's version: it sorts after the last release.
-            crate=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/federation-composition-wasm/Cargo.toml | head -1)
+            # The next patch of the shared version: it sorts after the last release.
+            crate=$(sed -n '/^\[workspace.package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml)
             if [[ ! "$crate" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-              echo "::error::crates/federation-composition-wasm/Cargo.toml has version $crate, not X.Y.Z"
+              echo "::error::Cargo.toml has version $crate, not X.Y.Z"
               exit 1
             fi
             version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))-alpha-$(date -u +%Y%m%d%H%M%S)-$SHA"
@@ -85,8 +84,8 @@ jobs:
             echo "alpha $version"
             exit 0
           fi
-          if [[ ! "$TAG" =~ ^federation-composition-wasm/v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
-            echo "::error::$TAG is not a federation-composition-wasm/vX.Y.Z tag"
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::$TAG is not a vX.Y.Z tag"
             exit 1
           fi
           echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
@@ -119,10 +118,10 @@ jobs:
       - uses: ./.github/actions/setup
       - name: set the package versions
         run: |
-          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/federation-composition-wasm/Cargo.toml | head -1)
-          # A release is the crate's version; an alpha is derived from it (resolve).
+          crate=$(sed -n '/^\[workspace.package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          # A release is the shared version; an alpha is derived from it (resolve).
           if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$crate" != "$VERSION" ]; then
-            echo "::error::the tag is $VERSION but crates/federation-composition-wasm/Cargo.toml is $crate"
+            echo "::error::the tag is $VERSION but Cargo.toml is $crate"
             exit 1
           fi
           (cd packages/federation-composition-wasm && npm version "$VERSION" --no-git-tag-version --allow-same-version)

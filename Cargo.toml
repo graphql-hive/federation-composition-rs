@@ -3,6 +3,9 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
+# The one version of every crate and npm package of the repository, released together by knope
+# (knope.toml); .github/scripts/check-versions.sh fails CI if any of them differs.
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/graphql-hive/federation-composition-rs"
@@ -13,6 +16,8 @@ rust-version = "1.87"
 authors = ["Ran Magen"]
 
 [workspace.dependencies]
+# The workspace crates depend on each other at the shared version (knope.toml updates it).
+hive-federation-composition = { version = "0.1.1", path = "crates/federation-composition" }
 indexmap = "2"
 # No default features: the RNG features would pull getrandom into the wasm32 build.
 ahash = { version = "0.8.12", default-features = false }

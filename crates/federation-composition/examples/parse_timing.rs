@@ -25,14 +25,14 @@ fn main() {
     let bytes: usize = docs.iter().map(|d| d.len()).sum();
     for _ in 0..20 {
         for d in &docs {
-            federation_composition::graphql_core::parse(d).unwrap();
+            hive_federation_composition::graphql_core::parse(d).unwrap();
         }
     }
     let iterations = 200;
     let start = Instant::now();
     for _ in 0..iterations {
         for d in &docs {
-            std::hint::black_box(federation_composition::graphql_core::parse(std::hint::black_box(d)).unwrap());
+            std::hint::black_box(hive_federation_composition::graphql_core::parse(std::hint::black_box(d)).unwrap());
         }
     }
     let ms = start.elapsed().as_secs_f64() * 1000.0 / iterations as f64;

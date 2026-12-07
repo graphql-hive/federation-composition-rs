@@ -5,9 +5,9 @@
 //! `printBasicPrototype: false`, indent 2), and passes when both are equal after `trim()`.
 //! Copy the TS snapshot text verbatim (cooked: `` \` `` is a backtick, `\\` is `\`).
 
-use federation_composition::__internal::graphql::sort_sdl::sort_sdl;
-use federation_composition::__internal::utils::js::number_to_string;
-use federation_composition::graphql_core::GraphQLError;
+use hive_federation_composition::__internal::graphql::sort_sdl::sort_sdl;
+use hive_federation_composition::__internal::utils::js::number_to_string;
+use hive_federation_composition::graphql_core::GraphQLError;
 use serde_json::Value;
 
 use super::utils::{is_js_whitespace, js_trim};
@@ -84,12 +84,12 @@ impl SnapshotValue for SortSdlSerializer<'_> {
         if !self.0.contains("specs.apollo.dev") {
             return self.0.serialize_snapshot();
         }
-        let document = match federation_composition::graphql_core::parse(self.0) {
+        let document = match hive_federation_composition::graphql_core::parse(self.0) {
             Ok(document) => document,
             Err(error) => panic!("snapshot serializer: parse threw: {}", error.message),
         };
         match sort_sdl(&document) {
-            Ok(sorted) => federation_composition::graphql_core::print(&sorted),
+            Ok(sorted) => hive_federation_composition::graphql_core::print(&sorted),
             Err(error) => panic!("snapshot serializer: sortSDL threw: {}", error.to_js_string()),
         }
     }

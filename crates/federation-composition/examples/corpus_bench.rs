@@ -2,9 +2,9 @@
 //! the conformance corpus (`conformance/out/corpus.jsonl`, see tests/corpus.rs) with the same
 //! protocol and writes results in the same format.
 //!
-//! `cargo run -p federation-composition --release --example corpus_bench -- bench/results-guild-rust.json`
+//! `cargo run -p hive-federation-composition --release --example corpus_bench -- bench/results-guild-rust.json`
 //! (`pnpm bench:native`), or with mimalloc as the global allocator:
-//! `cargo run -p federation-composition --release --features mimalloc --example corpus_bench -- bench/results-guild-rust-mimalloc.json`
+//! `cargo run -p hive-federation-composition --release --features mimalloc --example corpus_bench -- bench/results-guild-rust-mimalloc.json`
 //! (`pnpm bench:native:mimalloc`).
 //!
 //! `BENCH_MODE=e2e` times from each subgraph's SDL string to the supergraph SDL string (parse,
@@ -15,11 +15,11 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-use federation_composition::__internal::compose::compose_services;
-use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
-use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
-use federation_composition::graphql_core::Document;
-use federation_composition::CompositionResult;
+use hive_federation_composition::__internal::compose::compose_services;
+use hive_federation_composition::__internal::compose::ParsedService as ServiceDefinition;
+use hive_federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
+use hive_federation_composition::graphql_core::Document;
+use hive_federation_composition::CompositionResult;
 use serde::Deserialize;
 use serde_json::json;
 use std::hint::black_box;
@@ -90,7 +90,7 @@ fn main() {
         });
         let sdls: Vec<String> = services
             .iter()
-            .map(|s| federation_composition::graphql_core::print(&s.type_defs))
+            .map(|s| hive_federation_composition::graphql_core::print(&s.type_defs))
             .collect();
         let sdl_bytes: usize = sdls.iter().map(String::len).sum();
         // As in bench/run-corpus.ts: e2e skips the cases whose (hand-built) ASTs do not print to
@@ -98,7 +98,7 @@ fn main() {
         if e2e
             && sdls
                 .iter()
-                .any(|sdl| federation_composition::graphql_core::parse(sdl).is_err())
+                .any(|sdl| hive_federation_composition::graphql_core::parse(sdl).is_err())
         {
             continue;
         }
@@ -114,7 +114,7 @@ fn main() {
                 .map(|(s, sdl)| ServiceDefinition {
                     name: s.name.clone(),
                     url: s.url.clone(),
-                    type_defs: federation_composition::graphql_core::parse(sdl).expect("printed SDL parses"),
+                    type_defs: hive_federation_composition::graphql_core::parse(sdl).expect("printed SDL parses"),
                 })
                 .collect();
             let result = compose_services(parsed, internal.as_ref()).expect("composition does not throw");

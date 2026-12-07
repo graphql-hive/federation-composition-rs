@@ -68,12 +68,12 @@ fn load(source: &str) -> Vec<(String, Option<String>, String)> {
         .unwrap()
         .iter()
         .map(|s| {
-            let doc: federation_composition::graphql_core::Document =
+            let doc: hive_federation_composition::graphql_core::Document =
                 serde_json::from_value(s["typeDefs"].clone()).unwrap();
             (
                 s["name"].as_str().unwrap().to_string(),
                 s["url"].as_str().map(str::to_string),
-                federation_composition::graphql_core::print(&doc),
+                hive_federation_composition::graphql_core::print(&doc),
             )
         })
         .collect()
@@ -112,7 +112,7 @@ fn main() {
         subgraphs.len(), sdl as f64 / 1048576.0, times[0], times[times.len() / 2], peaks.iter().cloned().fold(0.0, f64::max));
 }
 fn compose(subgraphs: &[(String, Option<String>, String)]) -> bool {
-    use federation_composition::{compose_services, ServiceDefinition};
+    use hive_federation_composition::{compose_services, ServiceDefinition};
     let services: Vec<ServiceDefinition> = subgraphs
         .iter()
         .map(|(n, u, sdl)| ServiceDefinition {
@@ -123,7 +123,7 @@ fn compose(subgraphs: &[(String, Option<String>, String)]) -> bool {
         .collect();
     let result = compose_services(&services).expect("no throw");
     let ok = result.is_success();
-    if let federation_composition::CompositionResult::Success(s) = &result {
+    if let hive_federation_composition::CompositionResult::Success(s) = &result {
         std::hint::black_box(s.supergraph_sdl());
     }
     ok

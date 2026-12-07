@@ -1,6 +1,6 @@
 [package]
-name = "federation-composition-wasm"
-version = "0.1.1"
+name = "hive-federation-composition-wasm"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -10,13 +10,13 @@ authors.workspace = true
 # (packages/federation-composition-wasm/), released by .github/workflows/npm-publish.yml.
 publish = false
 readme = "README.md"
-description = "wasm-bindgen bindings of federation_composition, for the npm package @graphql-hive/federation-composition-wasm (packages/federation-composition-wasm/): SDL strings in, supergraph SDL out"
+description = "wasm-bindgen bindings of hive_federation_composition, for the npm package @graphql-hive/federation-composition-wasm (packages/federation-composition-wasm/): SDL strings in, supergraph SDL out"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-federation-composition = { version = "0.1.0", path = "../federation-composition" }
+hive-federation-composition.workspace = true
 # wasm-bindgen must match the wasm-bindgen-cli version exactly (packages/federation-composition-wasm/build.mts checks).
 wasm-bindgen = "=0.2.129"
 js-sys = "=0.3.106"

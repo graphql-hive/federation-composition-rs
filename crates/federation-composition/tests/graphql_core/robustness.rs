@@ -4,8 +4,8 @@
 //! The tests run on threads with a 2 MiB stack, the default of a spawned thread, so they fail
 //! the same way under any `RUST_MIN_STACK`.
 
-use federation_composition::graphql_core::__internal::{assert_valid_sdl, build_ast_schema, validate_sdl};
-use federation_composition::graphql_core::{
+use hive_federation_composition::graphql_core::__internal::{assert_valid_sdl, build_ast_schema, validate_sdl};
+use hive_federation_composition::graphql_core::{
     build_schema, check_nesting_depth, parse, parse_type, parse_value, parse_with_options, print, validate_schema,
     Definition, Document, ParseOptions, Type, MAX_NESTING_DEPTH,
 };

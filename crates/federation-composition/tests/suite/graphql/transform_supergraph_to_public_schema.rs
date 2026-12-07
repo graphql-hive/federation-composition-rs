@@ -2,7 +2,7 @@
 
 use crate::shared::*;
 
-use federation_composition::transform_supergraph_to_public_schema;
+use hive_federation_composition::transform_supergraph_to_public_schema;
 
 /// `print(transformSupergraphToPublicSchema(sdl))`, with graphql-js `print`.
 fn print_public_schema(sdl: &Document) -> String {

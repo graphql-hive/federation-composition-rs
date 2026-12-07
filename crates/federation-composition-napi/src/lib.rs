@@ -1,4 +1,4 @@
-//! Node-API bindings of `federation_composition`, built with napi-rs.
+//! Node-API bindings of `hive_federation_composition`, built with napi-rs.
 //!
 //! The addon takes each subgraph's SDL as a string and parses it in Rust, so nothing but strings
 //! crosses the boundary. The WebAssembly package (crates/federation-composition-wasm, packages/federation-composition-wasm/) has the
@@ -12,9 +12,9 @@
 //! `pnpm napi:build` builds the addon; packages/federation-composition-napi/ is the npm package @graphql-hive/federation-composition-napi.
 #![cfg(not(target_family = "wasm"))]
 
-use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
-use federation_composition::CompositionResult as CoreResult;
-use federation_composition::{SchemaContract as CoreSchemaContract, SchemaContractFilter, ServiceDefinition};
+use hive_federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
+use hive_federation_composition::CompositionResult as CoreResult;
+use hive_federation_composition::{SchemaContract as CoreSchemaContract, SchemaContractFilter, ServiceDefinition};
 use napi_derive::napi;
 
 // The addon is a final artifact, so it picks the allocator: mimalloc (v2) returns freed memory to
@@ -73,7 +73,7 @@ pub struct CompositionResult {
 /// own, descriptions included, not one rebuilt from the printed SDL.
 #[napi]
 pub struct CompositionSuccess {
-    inner: federation_composition::CompositionSuccess,
+    inner: hive_federation_composition::CompositionSuccess,
 }
 
 #[napi]
@@ -109,7 +109,7 @@ pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions
     let internal = internal.map(|i| CoreInternalOptions {
         disable_validation_rules: i.disable_validation_rules,
     });
-    let result = federation_composition::__internal::compose::compose_services_sdl(&services, internal.as_ref())
+    let result = hive_federation_composition::__internal::compose::compose_services_sdl(&services, internal.as_ref())
         .map_err(|e| napi::Error::from_reason(e.message()))?;
     drop(services);
 
@@ -161,7 +161,7 @@ pub fn compose_services_with_contracts(
             remove_unreachable_types: c.remove_unreachable_types,
         })
         .collect();
-    let result = federation_composition::compose_services_with_contracts(&services, &contracts)
+    let result = hive_federation_composition::compose_services_with_contracts(&services, &contracts)
         .map_err(|e| napi::Error::from_reason(e.message()))?;
     drop(services);
     Ok(CompositionWithContractsResult {

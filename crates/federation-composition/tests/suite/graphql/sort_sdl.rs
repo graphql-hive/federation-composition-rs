@@ -2,7 +2,7 @@
 
 use crate::shared::*;
 
-use federation_composition::graphql_core::{Definition, Directive};
+use hive_federation_composition::graphql_core::{Definition, Directive};
 
 /// `sortSDL(document)`.
 fn sort(document: &Document) -> Document {
@@ -34,7 +34,7 @@ fn definition_directives(definition: &Definition) -> &Vec<Directive> {
 }
 
 /// `(definition as ObjectTypeDefinitionNode).fields`, for object and interface types.
-fn definition_fields(definition: &Definition) -> &Vec<federation_composition::graphql_core::FieldDefinition> {
+fn definition_fields(definition: &Definition) -> &Vec<hive_federation_composition::graphql_core::FieldDefinition> {
     match definition {
         Definition::ObjectTypeDefinition(d) => &d.fields,
         Definition::InterfaceTypeDefinition(d) => &d.fields,

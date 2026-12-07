@@ -1,10 +1,10 @@
 //! Port of `__tests__/composition.spec.ts`.
 
 use crate::shared::*;
-use federation_composition::__internal::specifications::federation::FederationVersion;
-use federation_composition::__internal::specifications::tag::DIRECTIVE as TAG_DIRECTIVE;
-use federation_composition::__internal::specifications::{join, link};
-use federation_composition::graphql_core::Definition;
+use hive_federation_composition::__internal::specifications::federation::FederationVersion;
+use hive_federation_composition::__internal::specifications::tag::DIRECTIVE as TAG_DIRECTIVE;
+use hive_federation_composition::__internal::specifications::{join, link};
+use hive_federation_composition::graphql_core::Definition;
 
 /// `JSON.stringify(result.errors)` in a failure message: `undefined` when there are no
 /// errors, otherwise each error's `message` and `extensions.code` (`GraphQLError.toJSON`

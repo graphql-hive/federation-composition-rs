@@ -52,7 +52,7 @@ pub struct Implementations {
 /// their fields and their arguments have no descriptions.
 ///
 /// ```
-/// use federation_composition::graphql_core::{build_schema, GraphQLNamedType};
+/// use hive_federation_composition::graphql_core::{build_schema, GraphQLNamedType};
 ///
 /// let schema = build_schema(
 ///     "type Query { node(id: ID!): Node } interface Node { id: ID! } type User implements Node { id: ID! }",
@@ -61,7 +61,7 @@ pub struct Implementations {
 /// assert!(node.is_interface_type());
 /// assert_eq!(schema.get_possible_types(node), ["User"]);
 /// assert!(schema.is_sub_type(node, "User"));
-/// # Ok::<(), federation_composition::graphql_core::GraphQLError>(())
+/// # Ok::<(), hive_federation_composition::graphql_core::GraphQLError>(())
 /// ```
 #[derive(Debug)]
 pub struct GraphQLSchema {

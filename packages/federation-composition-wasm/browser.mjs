@@ -1,12 +1,12 @@
 // The browser entry (the "browser" condition of package.json "exports"): loads the WebAssembly
-// build with wasm-bindgen's web glue (pkg/federation_composition_wasm.web.js, which fetches
-// pkg/federation_composition_wasm_bg.wasm relative to itself, a `new URL(..., import.meta.url)`
+// build with wasm-bindgen's web glue (pkg/hive_federation_composition_wasm.web.js, which fetches
+// pkg/hive_federation_composition_wasm_bg.wasm relative to itself, a `new URL(..., import.meta.url)`
 // that bundlers follow), and wraps it in the API of @graphql-hive/federation-composition-napi
 // (api.mjs).
 //
 // Browsers compile a module this size only asynchronously, so the module is instantiated with a
 // top-level await: once the import resolves, composeServices is synchronous, as in Node.js.
-import init, * as bindings from "./pkg/federation_composition_wasm.web.js";
+import init, * as bindings from "./pkg/hive_federation_composition_wasm.web.js";
 import { createApi, panicError } from "./api.mjs";
 
 await init();

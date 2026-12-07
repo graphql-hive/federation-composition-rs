@@ -4,8 +4,8 @@
 
 use std::sync::OnceLock;
 
-use federation_composition::graphql_core::__internal::*;
-use federation_composition::graphql_core::*;
+use hive_federation_composition::graphql_core::__internal::*;
+use hive_federation_composition::graphql_core::*;
 use serde_json::Value as Json;
 
 fn corpus() -> &'static Json {

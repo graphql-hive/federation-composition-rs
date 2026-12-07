@@ -7,7 +7,7 @@ const { createApi, panicError } = require("./api.mjs");
 
 const gluePath = (() => {
   try {
-    return require.resolve("./pkg/federation_composition_wasm.js");
+    return require.resolve("./pkg/hive_federation_composition_wasm.js");
   } catch {
     throw new Error(
       "@graphql-hive/federation-composition-wasm: pkg/ is missing; build the WebAssembly bindings with `pnpm wasm:build`",
