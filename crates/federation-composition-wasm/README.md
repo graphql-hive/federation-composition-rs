@@ -1,6 +1,6 @@
 # federation-composition-wasm
 
-WebAssembly bindings of [federation-composition](../federation-composition), used by the TypeScript wrapper in [`npm/`](../../npm), the npm package `@lemonberrylabs/federation-composition-wasm`, so JavaScript users of `@theguild/federation-composition` can switch to the Rust implementation.
+WebAssembly bindings of [federation-composition](../federation-composition), wrapped by [`packages/federation-composition-wasm/index.js`](../../packages/federation-composition-wasm/index.js) as the npm package `@graphql-hive/federation-composition-wasm`. Its API is the one of the Node-API addon ([`crates/federation-composition-napi`](../federation-composition-napi), [`packages/federation-composition-napi`](../../packages/federation-composition-napi)): `composeServices` and `composeServicesWithContracts`, with each subgraph's SDL as a string in and the supergraph and public SDL out. See [packages/federation-composition-wasm/README.md](../../packages/federation-composition-wasm/README.md).
 
 ## Credits
 

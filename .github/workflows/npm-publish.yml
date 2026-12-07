@@ -1,10 +1,25 @@
-# Publishes the npm package @lemonberrylabs/federation-composition-wasm (npm/) with provenance when release-plz
-# tags a release of the crate federation-composition-wasm (federation-composition-wasm-vX.Y.Z),
-# or by hand for an existing tag. The npm version is the crate's version: the tag, Cargo.toml and
-# the published package.json agree, or the job fails. See CONTRIBUTING.md, "Releasing".
+# Publishes the npm packages with provenance:
 #
-# Authenticates with npm trusted publishing (OIDC): no npm token. The package's trusted publisher
-# on npmjs.com names this repository, this file (npm-publish.yml) and the environment "npm".
+# - @graphql-hive/federation-composition-wasm (packages/federation-composition-wasm);
+# - @graphql-hive/federation-composition-napi (packages/federation-composition-napi) and its platform packages
+#   (packages/federation-composition-napi-*), built by napi-build.yml;
+# - @graphql-hive/federation-composition (packages/federation-composition), which runs the Node-API addon where it has a
+#   binary and WebAssembly elsewhere.
+#
+# Releases: when release-plz tags a release of the crate federation-composition-wasm
+# (federation-composition-wasm-vX.Y.Z), or by hand for an existing tag. Every package gets the
+# crate's version: the tag, Cargo.toml and the published package.json files agree, or the job
+# fails. A prerelease version goes to the "next" dist-tag, any other to "latest".
+#
+# Alphas: on every push to a pull request from a branch of this repository (not from forks, which
+# get no OIDC token, nor Dependabot's), every package is published as
+# <next patch>-alpha-<UTC timestamp>-<commit> under the "alpha" dist-tag, and a comment on the
+# pull request lists them. See CONTRIBUTING.md, "Releasing".
+#
+# Authenticates with npm trusted publishing (OIDC): no npm token. Each package's trusted
+# publisher on npmjs.com names this repository, this file (npm-publish.yml) and the environment
+# "npm"; npm allows one trusted publisher per package, so releases and alphas both publish from
+# here.
 #
 # Off until the owner turns it on: runs only when the repository variable RELEASE_ENABLED is
 # "true".
@@ -12,6 +27,7 @@ name: npm publish
 on:
   push:
     tags: ["federation-composition-wasm-v*"]
+  pull_request:
   workflow_dispatch:
     inputs:
       tag:
@@ -19,56 +35,119 @@ on:
         required: true
 permissions:
   contents: read
+# Releases run one at a time and are never cancelled; a newer push to a pull request cancels the
+# alpha of the older one.
 concurrency:
-  group: npm-publish
-  cancel-in-progress: false
+  group: npm-publish-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: always
 jobs:
+  resolve:
+    name: Resolve the version
+    if: >-
+      vars.RELEASE_ENABLED == 'true' &&
+      (github.event_name != 'pull_request' ||
+        (github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.resolve.outputs.ref }}
+      version: ${{ steps.resolve.outputs.version }}
+      dist-tag: ${{ steps.resolve.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout: crates/federation-composition-wasm/Cargo.toml
+          sparse-checkout-cone-mode: false
+      - name: resolve the version
+        id: resolve
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # The next patch of the crate's version: it sorts after the last release.
+            crate=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/federation-composition-wasm/Cargo.toml | head -1)
+            if [[ ! "$crate" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              echo "::error::crates/federation-composition-wasm/Cargo.toml has version $crate, not X.Y.Z"
+              exit 1
+            fi
+            version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))-alpha-$(date -u +%Y%m%d%H%M%S)-$SHA"
+            echo "ref=$SHA" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "dist-tag=alpha" >> "$GITHUB_OUTPUT"
+            echo "alpha $version"
+            exit 0
+          fi
+          if [[ ! "$TAG" =~ ^federation-composition-wasm-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::$TAG is not a federation-composition-wasm-vX.Y.Z tag"
+            exit 1
+          fi
+          echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "dist-tag=" >> "$GITHUB_OUTPUT"
+
+  napi:
+    name: Build the Node-API addon
+    needs: resolve
+    uses: ./.github/workflows/napi-build.yml
+    with:
+      ref: ${{ needs.resolve.outputs.ref }}
+      version: ${{ needs.resolve.outputs.version }}
+
   publish:
     name: Publish to npm
-    if: vars.RELEASE_ENABLED == 'true'
+    needs: [resolve, napi]
     runs-on: ubuntu-latest
     environment: npm
     permissions:
       contents: read
       id-token: write # npm trusted publishing (OIDC) and provenance
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
     steps:
-      - name: resolve the tag
-        id: tag
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          if [[ ! "$TAG" =~ ^federation-composition-wasm-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
-            echo "::error::$TAG is not a federation-composition-wasm-vX.Y.Z tag"
-            exit 1
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          ref: ${{ needs.resolve.outputs.ref }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: set the package version to the crate's
-        env:
-          VERSION: ${{ steps.tag.outputs.version }}
+      - name: set the package versions
         run: |
           crate=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/federation-composition-wasm/Cargo.toml | head -1)
-          if [ "$crate" != "$VERSION" ]; then
+          # A release is the crate's version; an alpha is derived from it (resolve).
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$crate" != "$VERSION" ]; then
             echo "::error::the tag is $VERSION but crates/federation-composition-wasm/Cargo.toml is $crate"
             exit 1
           fi
-          cd npm
-          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          (cd packages/federation-composition-wasm && npm version "$VERSION" --no-git-tag-version --allow-same-version)
+          node packages/federation-composition-napi/set-version.mts "$VERSION"
+          node packages/federation-composition/set-version.mts "$VERSION"
       - name: build
         run: pnpm wasm:build
       - name: test
-        run: pnpm test:npm
+        run: pnpm test:npm && pnpm test:node
       - name: smoke test of the packed package
         run: |
-          (cd npm && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
-          .github/scripts/npm-smoke.sh "$RUNNER_TEMP"/pack/*.tgz 17
+          (cd packages/federation-composition-wasm && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
+          .github/scripts/npm-smoke.sh "$RUNNER_TEMP"/pack/*.tgz
+      - name: pack the Node-API main package
+        run: |
+          # npm pack does not create the destination directory.
+          mkdir -p "$RUNNER_TEMP/napi"
+          (cd packages/federation-composition-napi && npm pack --pack-destination "$RUNNER_TEMP/napi")
+      - name: pack the main package
+        run: |
+          mkdir -p "$RUNNER_TEMP/node"
+          (cd packages/federation-composition && npm pack --pack-destination "$RUNNER_TEMP/node")
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: napi-*
+          path: ${{ runner.temp }}/napi
+          merge-multiple: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
@@ -77,15 +156,58 @@ jobs:
       - name: npm 11 (trusted publishing needs 11.5.1 or later)
         run: npm install -g npm@11 && npm --version
       - name: publish
-        working-directory: npm
         env:
-          VERSION: ${{ steps.tag.outputs.version }}
+          npm_config_provenance: "true"
+          NPM_DIST_TAG: ${{ needs.resolve.outputs.dist-tag }}
+        # Dependencies first: the platform packages before the main Node-API package, and
+        # @graphql-hive/federation-composition, which depends on both main packages, last.
         run: |
-          # Rerunning for a version that is already on npm is not an error.
-          if npm view "$(node -p 'require("./package.json").name')@$VERSION" version > /dev/null 2>&1; then
-            echo "::notice::$VERSION is already published; nothing to do"
-            exit 0
-          fi
-          # A prerelease version goes to the "next" dist-tag, not "latest".
-          if [[ "$VERSION" == *-* ]]; then dist=next; else dist=latest; fi
-          npm publish --provenance --access public --tag "$dist"
+          .github/scripts/npm-publish.sh \
+            "$RUNNER_TEMP"/pack/graphql-hive-federation-composition-wasm-"$VERSION".tgz \
+            "$RUNNER_TEMP"/napi/graphql-hive-federation-composition-napi-{linux-x64-gnu,linux-arm64-gnu,darwin-arm64}-"$VERSION".tgz \
+            "$RUNNER_TEMP"/napi/graphql-hive-federation-composition-napi-"$VERSION".tgz \
+            "$RUNNER_TEMP"/node/graphql-hive-federation-composition-"$VERSION".tgz
+
+  comment:
+    name: Comment the alpha versions
+    if: github.event_name == 'pull_request'
+    needs: [resolve, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      # One comment per pull request, updated on each push (found by its marker).
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          SHA: ${{ needs.resolve.outputs.ref }}
+        with:
+          script: |
+            const marker = "<!-- npm-publish-alpha -->";
+            const { VERSION: version, SHA: sha } = process.env;
+            const packages = [
+              "@graphql-hive/federation-composition",
+              "@graphql-hive/federation-composition-wasm",
+              "@graphql-hive/federation-composition-napi",
+            ];
+            const body = [
+              marker,
+              `### Alpha release of ${sha.slice(0, 7)}`,
+              "",
+              "| Package | Install |",
+              "| --- | --- |",
+              ...packages.map(
+                (p) => `| [\`${p}\`](https://www.npmjs.com/package/${p}/v/${version}) | \`npm i ${p}@${version}\` |`,
+              ),
+              "",
+              "The Node-API platform packages (`-linux-x64-gnu`, `-linux-arm64-gnu`, `-darwin-arm64`) are published at the same version. `@alpha` is the latest alpha of any pull request.",
+            ].join("\n");
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find((c) => c.user?.type === "Bot" && c.body?.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }

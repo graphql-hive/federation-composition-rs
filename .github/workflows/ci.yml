@@ -1,7 +1,7 @@
 # The Rust checks: formatting, lints, tests (Linux on pull requests; Linux and Windows on pushes
 # to main and by hand), the minimum supported
-# Rust version, docs, the WebAssembly build and the npm package, cargo-deny and the crates.io
-# packages. Upstream conformance is .github/workflows/conformance.yml.
+# Rust version, docs, the WebAssembly build and the npm package, the Node-API addon and its npm
+# packages (napi-build.yml), cargo-deny and the crates.io packages. Upstream conformance is .github/workflows/conformance.yml.
 name: CI
 on:
   push:
@@ -21,7 +21,7 @@ env:
 
 jobs:
   fmt:
-    name: rustfmt
+    name: rustfmt and Node version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,6 +32,8 @@ jobs:
           toolchain: stable
           components: rustfmt
       - run: cargo fmt --all --check
+      - name: engines.node matches .node-version
+        run: .github/scripts/check-node-version.sh
 
   clippy:
     name: clippy
@@ -69,8 +71,8 @@ jobs:
         run: pnpm conformance --only=capture
       - name: generate the corpora
         run: |
-          node crates/federation-composition/tests/graphql_core/gen-corpus.mjs
-          node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs
+          node crates/federation-composition/tests/graphql_core/gen-corpus.mts
+          node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: graphql-js-corpora
@@ -159,9 +161,16 @@ jobs:
         run: pnpm wasm:build
       - name: npm package tests
         run: pnpm test:npm
+      # Without the addon built here, @graphql-hive/federation-composition runs WebAssembly.
+      - name: main package tests
+        run: pnpm test:node
+      # At the version of the Node-API packages (napi-build.yml), which e2e-registry publishes
+      # alongside, so @graphql-hive/federation-composition finds both at one version.
       - name: pack
-        working-directory: npm
-        run: pnpm pack --pack-destination "$RUNNER_TEMP/pack"
+        working-directory: packages/federation-composition-wasm
+        run: |
+          npm version 0.0.0-ci --no-git-tag-version
+          pnpm pack --pack-destination "$RUNNER_TEMP/pack"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-package
@@ -169,16 +178,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The packed tarball, installed on its own as a user installs it, with each supported major
-  # of the graphql peer dependency.
+  # The packed tarball, installed on its own as a user installs it.
   npm-package:
-    name: npm package (Node ${{ matrix.node }}, graphql ${{ matrix.graphql }})
+    name: npm package
     needs: wasm
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 24]
-        graphql: [16, 17]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -186,14 +189,59 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version-file: .node-version
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-package
           path: ${{ runner.temp }}/pack
       - name: install the tarball and run the smoke test
-        run: .github/scripts/npm-smoke.sh "$RUNNER_TEMP"/pack/*.tgz "${{ matrix.graphql }}"
+        run: .github/scripts/npm-smoke.sh "$RUNNER_TEMP"/pack/*.tgz
+
+  # The Node-API addon on each platform it is published for, packed and installed as a user
+  # installs it.
+  napi:
+    uses: ./.github/workflows/napi-build.yml
+    with:
+      ref: ${{ github.sha }}
+      version: 0.0.0-ci
+
+  # Publishes the packed npm packages of the jobs above to a local Verdaccio registry with the
+  # release's publish script, then installs them from it (e2e/registry.test.mts).
+  e2e-registry:
+    name: npm publish and install (local registry)
+    needs: [wasm, napi]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/pack
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: napi-*
+          path: ${{ runner.temp }}/pack
+          merge-multiple: true
+      # napi-build.yml packs the platform packages at this version; the main packages are plain JS.
+      - name: pack the Node-API main package and @graphql-hive/federation-composition
+        run: |
+          node packages/federation-composition-napi/set-version.mts 0.0.0-ci
+          node packages/federation-composition/set-version.mts 0.0.0-ci
+          mkdir -p "$RUNNER_TEMP/pack"
+          (cd packages/federation-composition-napi && npm pack --pack-destination "$RUNNER_TEMP/pack")
+          (cd packages/federation-composition && npm pack --pack-destination "$RUNNER_TEMP/pack")
+      # Starts Verdaccio in Docker (preinstalled on the runner); no dependencies to install.
+      - name: publish to and install from a local registry
+        env:
+          E2E_PACK_DIR: ${{ runner.temp }}/pack
+        run: node --test e2e/registry.test.mts
 
   deny:
     name: cargo-deny
@@ -202,9 +250,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      # cargo-deny from install-action: the organization's allowed actions do not include
+      # EmbarkStudios/cargo-deny-action.
+      - uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
         with:
-          command: check
+          tool: cargo-deny
+      - run: cargo deny check
 
   package:
     name: crates.io packages

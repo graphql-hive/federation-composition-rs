@@ -642,7 +642,7 @@ type Type14120 implements Interface811 & Interface810 {
   """
   This is an anonymized description
   """
-  field27812: [ID!] @deprecated
+  field27812: [ID!]
   field27813: [Interface811!]
   field669: [Type14121!]
   field249: [Type14125!]

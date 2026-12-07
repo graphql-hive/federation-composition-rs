@@ -22,14 +22,15 @@ changelog_path = "crates/federation-composition/CHANGELOG.md"
 # The WebAssembly bindings are not on crates.io (publish = false): they ship in the npm package
 # federation-composition-wasm. release-plz versions and tags them from git alone; the tag
 # federation-composition-wasm-vX.Y.Z triggers .github/workflows/npm-publish.yml, which publishes
-# the npm package at that version.
+# the npm packages at that version: the WebAssembly one and the Node-API ones (packages/federation-composition-napi/).
 [[package]]
 name = "federation-composition-wasm"
 git_only = true
 semver_check = false
 changelog_path = "crates/federation-composition-wasm/CHANGELOG.md"
 
-# The napi-rs addon is an unpublished experiment (bench/README.md): never released.
+# The napi-rs addon is never released as a crate: it ships in the npm package
+# @graphql-hive/federation-composition-napi (packages/federation-composition-napi/), versioned with federation-composition-wasm.
 [[package]]
 name = "federation-composition-napi"
 release = false

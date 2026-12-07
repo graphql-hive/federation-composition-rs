@@ -1884,7 +1884,7 @@ type Type2170 implements Interface988 @key(fields: "field5135") {
   "This is an anonymized description"
   field33937: Type17360
   "This is an anonymized description"
-  field13430: Type2361! @deprecated(reason: "Anonymized deprecation reason")
+  field13430: Type2361!
   "This is an anonymized description"
   field5141: Type1859
   "This is an anonymized description"

@@ -7,15 +7,17 @@ It is a port of [`@theguild/federation-composition`](https://github.com/graphql-
 the open source composition library by [The Guild](https://the-guild.dev) ("upstream"). The port
 produces the same supergraph SDL byte for byte and the same errors (message, `extensions.code` and
 order) as the TypeScript library at the upstream release recorded in [`UPSTREAM`](UPSTREAM)
-(v0.28.0). This is checked on every pull request and every week against upstream's own test suite
-(see [Correctness](#correctness) and [Staying in sync with upstream](#staying-in-sync-with-upstream)).
+(v0.28.0). This is checked on every pull request and every week against every composition upstream's
+own test suite performs (see [Correctness](#correctness) and [Staying in sync with upstream](#staying-in-sync-with-upstream)).
 
 ## Packages
 
-| Package                                                   | Language   | What it is                                                                                                                                                             |
-| --------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`federation-composition`](crates/federation-composition) | Rust       | The composition library: a module-for-module port of upstream's `src/`, and in its `graphql_core` module the part of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2 it needs: AST, lexer, parser, printer, visitor, and `buildSchema`/`assertValidSchema`. |
-| [`@lemonberrylabs/federation-composition-wasm`](npm)      | JavaScript | The library compiled to WebAssembly, as a drop-in replacement for `@theguild/federation-composition`.                                                                  |
+| Package                                                                             | Language   | What it is                                                                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`federation-composition`](crates/federation-composition)                           | Rust       | The composition library: a module-for-module port of upstream's `src/`, and in its `graphql_core` module the part of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2 it needs: AST, lexer, parser, printer, visitor, and `buildSchema`/`assertValidSchema`. |
+| [`@graphql-hive/federation-composition`](packages/federation-composition)           | JavaScript | The one to install from JavaScript: the Node-API addon where it has a binary, WebAssembly everywhere else. Same API as the two below.                                                                                                                                  |
+| [`@graphql-hive/federation-composition-wasm`](packages/federation-composition-wasm) | JavaScript | The library compiled to WebAssembly, with the API of the Node-API addon: `composeServices` on SDL strings, on any platform.                                                                                                                                            |
+| [`@graphql-hive/federation-composition-napi`](packages/federation-composition-napi) | JavaScript | The library as a native Node-API addon (Linux x64/arm64 with glibc, macOS arm64): `composeServices` on SDL strings.                                                                                                                                                    |
 
 ### federation-composition
 
@@ -72,61 +74,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-### @lemonberrylabs/federation-composition-wasm (npm)
+### @graphql-hive/federation-composition (npm)
 
 ```sh
-npm install @lemonberrylabs/federation-composition-wasm graphql
+npm install @graphql-hive/federation-composition
 ```
 
-It has the same exports, types and results as `@theguild/federation-composition`, so switching is
-a change of import:
+It runs the native Node-API addon (`@graphql-hive/federation-composition-napi`) where the addon has
+a binary (Linux x64/arm64 with glibc, macOS arm64) and the WebAssembly build
+(`@graphql-hive/federation-composition-wasm`) everywhere else; its `backend` export says which.
+Either can also be installed on its own. All three packages have the same API: `composeServices` and `composeServicesWithContracts`, on each
+subgraph's SDL as a string. They compose the same supergraph SDL as
+`@theguild/federation-composition`, byte for byte, with the same errors.
 
-```diff
--import { composeServices, compositionHasErrors } from "@theguild/federation-composition";
-+import { composeServices, compositionHasErrors } from "@lemonberrylabs/federation-composition-wasm";
-```
+```js
+import { composeServices } from "@graphql-hive/federation-composition";
 
-```ts
-import { parse } from "graphql";
-import {
-  composeServices,
-  compositionHasErrors,
-} from "@lemonberrylabs/federation-composition-wasm";
-
-const result = composeServices([
-  {
-    name: "users",
-    typeDefs: parse(/* GraphQL */ `
-      extend schema
-        @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
-      type User @key(fields: "id") {
-        id: ID!
-        name: String!
-      }
-      type Query {
-        users: [User]
-      }
-    `),
-  },
+const { supergraphSdl, publicSdl, errors } = composeServices([
+  { name: "users", url: "http://users", sdl: usersSdl },
+  { name: "reviews", url: "http://reviews", sdl: reviewsSdl },
 ]);
-
-if (compositionHasErrors(result)) {
-  console.error(result.errors);
-} else {
-  console.log(result.supergraphSdl);
-}
 ```
 
-`graphql` 16 or 17 is a peer dependency. The package is an ES module and needs Node.js 22.12 or
-later; CommonJS code can `require()` it. To build it from this repository instead, run
-`pnpm wasm:build` (see [npm/README.md](npm/README.md)).
+Errors are `{ message, code }` objects, `code` being upstream's `extensions.code`. They need
+Node.js 26 or later; `@graphql-hive/federation-composition` and the WebAssembly package also run in
+browsers, through bundlers (the `"browser"` export condition). See [packages/federation-composition/README.md](packages/federation-composition/README.md), [packages/federation-composition-napi/README.md](packages/federation-composition-napi/README.md) and
+[packages/federation-composition-wasm/README.md](packages/federation-composition-wasm/README.md).
 
 ## Performance
 
 Measured against `@theguild/federation-composition` on Node.js, on the same idle machine, with
 each implementation run on the same inputs: the 3,564 compositions upstream's test suite
 performs and three fixtures. The charts and the method are on the
-[research site](https://lemonberrylabs.github.io/federation-composition/#optimize)
+[research site](https://graphql-hive.github.io/federation-composition-rs/#optimize)
 ([source](research/journal/04-optimize.md)).
 
 | Fixture      | Subgraphs | TypeScript | WebAssembly | Native Rust | Native + mimalloc |
@@ -150,27 +130,24 @@ WebAssembly is larger than the composition. The library does not set a global al
 "Native + mimalloc" is an application that chooses mimalloc.
 
 The machine is an Apple M4 Pro with Node.js 24.19. The WebAssembly numbers are for a build
-without `wasm-opt`; the npm package is built with it. The benchmark harness is described in
+without `wasm-opt`; the npm package is built with it. They were measured on parsed graphql-js
+documents, through the former drop-in API of the WebAssembly package; the package now takes SDL
+strings (`pnpm bench:corpus guild-wasm` measures it). The benchmark harness is described in
 [bench/README.md](bench/README.md). Build the research site locally with
 `pnpm --filter federation-composition-rust-research build` (output in `research/dist/`) or serve
 it with `pnpm --filter federation-composition-rust-research dev`.
 
 ## Correctness
 
-Four independent checks show that the port behaves like the TypeScript:
+Three independent checks show that the port behaves like the TypeScript:
 
-1. **Upstream's test suite on WebAssembly.** Upstream's TypeScript test suite runs unchanged
-   against the npm package: every import of upstream's `src/` is redirected to the package, and
-   loading any of upstream's implementation is an error. At v0.28.0: 7,401 passed, 25 skipped,
-   8 todo, as on upstream's own TypeScript.
-2. **Corpus differential.** Every composition upstream's test suite performs is recorded with its
+1. **Corpus differential.** Every composition upstream's test suite performs is recorded with its
    TypeScript output, and native Rust must produce identical output for each one
    ([`tests/corpus.rs`](crates/federation-composition/tests/corpus.rs)). At v0.28.0: 3,714 of
    3,714 identical.
-3. **The test suite in Rust.** Upstream's tests are ported to Rust
-   ([`tests/suite`](crates/federation-composition/tests/suite)), so the library is tested
-   without the WebAssembly bridge: 3,823 tests, 17 ignored (upstream's skipped and todo tests).
-4. **graphql-js differentials.** The `graphql_core` module is compared with graphql-js 17.0.2 on
+2. **The test suite in Rust.** Upstream's tests are ported to Rust
+   ([`tests/suite`](crates/federation-composition/tests/suite)): 3,823 tests, 17 ignored (upstream's skipped and todo tests).
+3. **graphql-js differentials.** The `graphql_core` module is compared with graphql-js 17.0.2 on
    parsing, printing and errors
    ([`tests/graphql_core/differential.rs`](crates/federation-composition/tests/graphql_core/differential.rs)),
    and on building and validating the 1,966 schemas in the conformance corpus
@@ -178,46 +155,48 @@ Four independent checks show that the port behaves like the TypeScript:
 
 A deliberate divergence from upstream would be listed, with its reason, in
 [`conformance/known-exceptions.json`](conformance/known-exceptions.json) (empty today). Upstream's
-tests and recorded outputs are never edited.
+recorded outputs are never edited.
 
 ## Staying in sync with upstream
 
 - [`UPSTREAM`](UPSTREAM) records the upstream release the Rust matches.
 - `pnpm conformance` ([conformance/](conformance)) checks upstream out at that release into
-  `conformance/upstream/` (gitignored) and runs checks 1 and 2 above. CI runs it on every pull
+  `conformance/upstream/` (gitignored), records the corpus and runs check 1 above. CI runs it on every pull
   request, on pushes to `main` and weekly ([`conformance.yml`](.github/workflows/conformance.yml)).
 - A weekly watcher ([`upstream-watch.yml`](.github/workflows/upstream-watch.yml),
   `pnpm conformance:watch`) compares upstream's latest release with `UPSTREAM`. When a newer one
   exists, it runs the conformance check against it and opens or updates that release's GitHub
   issue ("Port upstream vX.Y.Z", labelled `upstream-sync`) with the diff of upstream's `src/` and `__tests__/` between the two tags, the Rust
-  file each changed file maps to, the failing upstream tests and the compositions whose output
-  changed.
+  file each changed file maps to and the compositions whose output changed.
 
 The procedure for porting a release is [docs/upstream-sync.md](docs/upstream-sync.md).
 
 ## Repository layout
 
-| Path                                                                       | Contents                                                                                                                       |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| [`crates/federation-composition`](crates/federation-composition)           | The library; `src/` mirrors upstream's `src/` file for file, and `src/graphql_core/` mirrors graphql-js's files. Tests: `tests/suite`, `tests/corpus.rs`, `tests/js_semantics.rs`, and the graphql-js differentials and their generators in `tests/graphql_core/`. |
-| [`crates/federation-composition-wasm`](crates/federation-composition-wasm) | wasm-bindgen bindings used by the npm package.                                                                                 |
-| [`npm/`](npm)                                                              | The npm package `@lemonberrylabs/federation-composition-wasm`: the TypeScript shim (`src/`) and its tests (`test/`).           |
-| [`conformance/`](conformance)                                              | The upstream conformance check, the watcher and the known-exceptions list.                                                     |
-| [`docs/`](docs)                                                            | [Architecture](docs/architecture.md) and the [upstream sync procedure](docs/upstream-sync.md).                                 |
-| [`crates/PORTING.md`](crates/PORTING.md)                                   | The porting guide: module mapping, JavaScript semantics to preserve, design decisions, test-porting rules.                     |
-| [`bench/`](bench)                                                          | Benchmark and profiling scripts.                                                                                               |
-| [`research/`](research)                                                    | The research site and journal of the port.                                                                                     |
-| [`UPSTREAM`](UPSTREAM)                                                     | The upstream release the Rust matches.                                                                                         |
+| Path                                                                            | Contents                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`crates/federation-composition`](crates/federation-composition)                | The library; `src/` mirrors upstream's `src/` file for file, and `src/graphql_core/` mirrors graphql-js's files. Tests: `tests/suite`, `tests/corpus.rs`, `tests/js_semantics.rs`, and the graphql-js differentials and their generators in `tests/graphql_core/`. |
+| [`crates/federation-composition-wasm`](crates/federation-composition-wasm)      | wasm-bindgen bindings used by the npm package.                                                                                                                                                                                                                     |
+| [`packages/federation-composition-wasm/`](packages/federation-composition-wasm) | The npm package `@graphql-hive/federation-composition-wasm`: the loader (`index.js`), its types and its tests (`test/`).                                                                                                                                           |
+| [`packages/federation-composition/`](packages/federation-composition)           | The npm package `@graphql-hive/federation-composition`: the loader that picks the addon or WebAssembly, its types and tests.                                                                                                                                       |
+| [`packages/federation-composition-napi/`](packages/federation-composition-napi) | The npm package `@graphql-hive/federation-composition-napi`: the loader, its types and the build script of the addon in `crates/federation-composition-napi`. Its platform packages are `packages/federation-composition-napi-<platform>`.                         |
+| [`e2e/`](e2e)                                                                   | The end-to-end test of publishing the npm packages to a Verdaccio registry in Docker and installing them from it.                                                                                                                                                  |
+| [`conformance/`](conformance)                                                   | The upstream conformance check, the watcher and the known-exceptions list.                                                                                                                                                                                         |
+| [`docs/`](docs)                                                                 | [Architecture](docs/architecture.md) and the [upstream sync procedure](docs/upstream-sync.md).                                                                                                                                                                     |
+| [`crates/PORTING.md`](crates/PORTING.md)                                        | The porting guide: module mapping, JavaScript semantics to preserve, design decisions, test-porting rules.                                                                                                                                                         |
+| [`bench/`](bench)                                                               | Benchmark and profiling scripts.                                                                                                                                                                                                                                   |
+| [`research/`](research)                                                         | The research site and journal of the port.                                                                                                                                                                                                                         |
+| [`UPSTREAM`](UPSTREAM)                                                          | The upstream release the Rust matches.                                                                                                                                                                                                                             |
 
 ## Development
 
 ```sh
 export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"   # rustup's toolchain; see crates/PORTING.md
 pnpm install
-pnpm conformance     # check out upstream at UPSTREAM, run its tests on wasm, compare native output
-pnpm test:npm        # the npm package's own tests (after pnpm wasm:build, which pnpm conformance runs)
-node crates/federation-composition/tests/graphql_core/gen-corpus.mjs          # graphql-js expected values, from the checkout
-node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mjs   # graphql-js schema expected values, from the corpus
+pnpm conformance     # check out upstream at UPSTREAM, record its compositions, compare native output
+pnpm wasm:build && pnpm test:npm     # the WebAssembly package and its tests
+node crates/federation-composition/tests/graphql_core/gen-corpus.mts          # graphql-js expected values, from the checkout
+node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts   # graphql-js schema expected values, from the corpus
 cargo test --workspace
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings

@@ -1,0 +1,25 @@
+# Configuration of the Verdaccio container that e2e/registry.test.mts starts. The container has
+# no volume: everything published to it is gone when the test removes it.
+storage: /verdaccio/storage
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: 1
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+packages:
+  # Ours are never fetched from (or compared with) registry.npmjs.org.
+  "@graphql-hive/federation-composition":
+    access: $all
+    publish: $authenticated
+  "@graphql-hive/federation-composition-*":
+    access: $all
+    publish: $authenticated
+  "**":
+    access: $all
+    proxy: npmjs
+log:
+  type: stdout
+  format: pretty
+  level: warn

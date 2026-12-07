@@ -13,7 +13,7 @@ runs:
     - name: wasm-bindgen version
       id: wasm-bindgen
       shell: bash
-      # Must match the wasm-bindgen crate in Cargo.lock exactly (npm/build.mjs checks).
+      # Must match the wasm-bindgen crate in Cargo.lock exactly (packages/federation-composition-wasm/build.mts checks).
       run: |
         echo "version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)" >> "$GITHUB_OUTPUT"
     - name: install wasm-bindgen-cli

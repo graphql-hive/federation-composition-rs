@@ -1,5 +1,6 @@
 packages:
-  - npm
+  - packages/*
+  - e2e
   - conformance
   - research
 onlyBuiltDependencies:

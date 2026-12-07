@@ -7,11 +7,12 @@ dist
 bench/results-*.json
 crates/federation-composition/tests/graphql_core/corpus.json
 crates/federation-composition/tests/graphql_core/schema-corpus.json
-# The npm package's build output (pnpm wasm:build).
-npm/pkg
-npm/dist
+# The WebAssembly package's build output (pnpm wasm:build).
+packages/federation-composition-wasm/pkg
 # The upstream checkout and everything the conformance check writes (pnpm conformance).
 conformance/upstream
 conformance/out
-# The napi-rs addon (node crates/federation-composition-napi/build.mjs).
+# The Node-API addon (pnpm napi:build).
 *.node
+# The tarballs of the end-to-end registry test (pnpm --filter e2e tarballs).
+e2e/pack

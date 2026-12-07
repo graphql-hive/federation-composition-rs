@@ -1,0 +1,84 @@
+/** A subgraph: its name, optional URL and SDL. */
+export interface Service {
+  name: string;
+  url?: string | null;
+  sdl: string;
+}
+
+/** A composition error: the message and `extensions.code` of upstream's `GraphQLError`. */
+export interface CompositionError {
+  message: string;
+  code?: string | null;
+}
+
+/**
+ * A successful composition: upstream's `CompositionSuccess`, as SDL. Both SDLs are read when
+ * first read, as upstream, and kept. `publicSdl`, the public schema (the supergraph without the
+ * federation machinery and the `@inaccessible` elements), throws then where upstream throws.
+ */
+export interface CompositionSuccess {
+  readonly supergraphSdl: string;
+  readonly publicSdl: string;
+  errors?: undefined;
+}
+
+/** A failed composition: upstream's `CompositionFailure`. */
+export interface CompositionFailure {
+  supergraphSdl?: undefined;
+  publicSdl?: undefined;
+  errors: CompositionError[];
+}
+
+export type CompositionResult = CompositionSuccess | CompositionFailure;
+
+/** Upstream's `__internal` argument of `composeServices` (upstream's test suite only). */
+export interface InternalOptions {
+  disableValidationRules?: string[] | null;
+}
+
+/**
+ * Parses each subgraph's SDL and composes them: `composeServices` of
+ * `@theguild/federation-composition`, with SDL strings instead of `DocumentNode`s.
+ *
+ * Throws where upstream throws, and for SDL that does not parse.
+ */
+export declare function composeServices(
+  services: Service[],
+  internal?: InternalOptions | null,
+): CompositionResult;
+
+/** The tag filter of a contract: upstream's `{ include, exclude }` sets, as arrays. */
+export interface ContractFilter {
+  include: string[];
+  exclude: string[];
+}
+
+/** A schema contract: upstream's `{ filter, removeUnreachableTypes? }`. */
+export interface SchemaContract {
+  filter: ContractFilter;
+  /**
+   * Whether types the contract's public schema cannot reach become `@inaccessible`.
+   * `true` when omitted, as upstream.
+   */
+  removeUnreachableTypes?: boolean | null;
+}
+
+/** The supergraph's composition and each contract's, in the order of the contracts. */
+export interface CompositionWithContractsResult {
+  supergraph: CompositionResult;
+  contracts: CompositionResult[];
+}
+
+/**
+ * Parses each subgraph's SDL and composes the supergraph and its schema contracts in one go:
+ * `composeServicesWithContracts` of `@theguild/federation-composition`, with SDL strings.
+ * The results are the same as `composeServices` and then a `composeSchemaContract` per
+ * contract, but each contract is derived from the composed supergraph instead of composing
+ * every subgraph again.
+ *
+ * Throws where upstream throws, and for SDL that does not parse.
+ */
+export declare function composeServicesWithContracts(
+  services: Service[],
+  contracts: SchemaContract[],
+): CompositionWithContractsResult;

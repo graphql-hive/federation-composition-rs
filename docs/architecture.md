@@ -13,17 +13,17 @@ release recorded in [`UPSTREAM`](../UPSTREAM).
 ## The crates and how they depend on each other
 
 ```
-federation-composition (with graphql_core)  <--  federation-composition-wasm  <--  npm/ (TypeScript shim)
+federation-composition (with graphql_core)  <--  federation-composition-wasm  <--  packages/federation-composition-wasm/ (index.js)
 ```
 
-| Crate or package                                                              | Ports                                              | Notes                                                                                                   |
-| ----------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| [`crates/federation-composition`](../crates/federation-composition)           | upstream's `src/`, and in `src/graphql_core` graphql-js 17.0.2 (the parts upstream uses) | The product. Nothing in it exists only to serve the bindings. `graphql_core` uses nothing else in the crate. |
-| [`crates/federation-composition-wasm`](../crates/federation-composition-wasm) | nothing; it is glue                                | wasm-bindgen exports, JSON conversion in the shapes of the TypeScript objects, the talc allocator.      |
-| [`npm/`](../npm)                                                              | the public modules of upstream's `src/`, as a shim | `npm/src/<path>.ts` has the same exports as upstream's `src/<path>.ts` and calls the WebAssembly build. |
+| Crate or package                                                                   | Ports                                                                                    | Notes                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`crates/federation-composition`](../crates/federation-composition)                | upstream's `src/`, and in `src/graphql_core` graphql-js 17.0.2 (the parts upstream uses) | The product. Nothing in it exists only to serve the bindings. `graphql_core` uses nothing else in the crate.                                                                |
+| [`crates/federation-composition-wasm`](../crates/federation-composition-wasm)      | nothing; it is glue                                                                      | wasm-bindgen exports, JSON arguments, the talc allocator.                                                                                                                   |
+| [`packages/federation-composition-wasm/`](../packages/federation-composition-wasm) | nothing; it is glue                                                                      | `index.js` and `index.d.ts`: the API of the Node-API addon in [`packages/federation-composition-napi/`](../packages/federation-composition-napi), on the WebAssembly build. |
 
-Everything specific to JavaScript (converting to and from JSON, rebuilding `GraphQLError` objects,
-lazy getters, class wrappers) lives in `crates/federation-composition-wasm` and `npm/src`.
+Everything specific to JavaScript (converting to and from JSON, errors as JavaScript `Error`s, lazy
+getters) lives in `crates/federation-composition-wasm` and `packages/federation-composition-wasm/index.js`.
 
 ## The module tree mirrors upstream
 
@@ -229,16 +229,28 @@ these are the rules contributors most often need:
 
 ## How the bindings reach JavaScript
 
-The WebAssembly build exposes one function per upstream export the shim needs
-([`exports.rs`](../crates/federation-composition-wasm/src/exports.rs)). Arguments and results are
-JSON: AST nodes use graphql-js's JSON form, and documents cross as UTF-8 bytes rather than strings,
-because wasm-bindgen copies strings one character at a time. A composition's supergraph document is
-returned as bytes and decoded by the shim only when `supergraphDocumentNode` is read. A Rust
-`JsError` is rethrown by the shim as a JavaScript `Error` or `GraphQLError` with the same message.
+The npm package `@graphql-hive/federation-composition-wasm` has the API of the Node-API addon
+(`crates/federation-composition-napi`, `packages/federation-composition-napi/`):
+`composeServices(services, internal?)` and `composeServicesWithContracts(services, contracts)`,
+with each subgraph's SDL as a string, parsed in Rust. The wasm crate and `packages/federation-composition-wasm/index.js` must keep
+the same API as the napi crate and `packages/federation-composition-napi/index.js`.
 
-The shim in `npm/src` mirrors upstream's `src/` paths so that the conformance check can redirect
-each upstream import to `@lemonberrylabs/federation-composition-wasm/internal/<path>`. The package's `.` export
-matches upstream's `src/index.ts`; the `internal/*` entry points are not a stable API.
+The WebAssembly build exports `compose_services`, `compose_services_with_contracts` and
+`take_panic_message` ([`lib.rs`](../crates/federation-composition-wasm/src/lib.rs)). Arguments
+are JSON, as UTF-8 bytes rather than strings, because wasm-bindgen re-encodes a string argument in
+JavaScript. A composition stays on the Rust side as a `Composition` object; `packages/federation-composition-wasm/index.js` reads
+its errors or SDLs only when JavaScript asks for them (`supergraphSdl` and `publicSdl` are lazy
+getters). What the library throws, and SDL
+that does not parse, is thrown as a JavaScript `Error` with the same message. A Rust panic traps
+the instance: `packages/federation-composition-wasm/index.js` throws an `Error` with the panic's message, and the next call loads a
+fresh instance.
+
+The package has two entries over one `.wasm` file and the shared `api.mjs`: `index.js` for
+Node.js (wasm-bindgen's `nodejs` glue, which compiles the module synchronously) and
+`browser.mjs` for browsers (the `"browser"` export condition; wasm-bindgen's `web` glue,
+instantiated with a top-level `await`). The web glue holds one instance per page, so after a
+panic the browser entry throws until the page is reloaded. `@graphql-hive/federation-composition`
+has a `browser.mjs` too, which re-exports the WebAssembly package's.
 
 ## Tests
 
@@ -247,9 +259,9 @@ matches upstream's `src/index.ts`; the `internal/*` entry points are not a stabl
 | [`crates/federation-composition/tests/suite`](../crates/federation-composition/tests/suite)                     | Upstream's tests ported to Rust. Its module tree mirrors upstream's `__tests__/`; porting rules in PORTING.md. |
 | [`crates/federation-composition/tests/corpus.rs`](../crates/federation-composition/tests/corpus.rs)             | Native output against upstream's recorded TypeScript output, on every composition upstream's tests perform.    |
 | [`crates/federation-composition/tests/js_semantics.rs`](../crates/federation-composition/tests/js_semantics.rs) | `locale_compare` and `number_to_string` against Node.                                                          |
-| [`crates/federation-composition/tests/graphql_core`](../crates/federation-composition/tests/graphql_core)                                                     | Differential tests against graphql-js, the visitor tests, and the generators of the expected values.           |
-| [`npm/test`](../npm/test)                                                                                       | The JavaScript-to-Rust bridge checks and a smoke test of the package.                                          |
-| [`conformance/`](../conformance)                                                                                | Upstream's unchanged test suite against the npm package, and the capture of the corpus.                        |
+| [`crates/federation-composition/tests/graphql_core`](../crates/federation-composition/tests/graphql_core)       | Differential tests against graphql-js, the visitor tests, and the generators of the expected values.           |
+| [`packages/federation-composition-wasm/test`](../packages/federation-composition-wasm/test)                     | A smoke test of the package.                                                                                   |
+| [`conformance/`](../conformance)                                                                                | The capture of the corpus from upstream's test suite on its own TypeScript.                                    |
 
 Never edit a test or a recorded output to make it pass. A deliberate divergence from upstream is
 the owner's decision and goes in
