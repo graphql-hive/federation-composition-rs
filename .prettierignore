@@ -1,7 +1,7 @@
 pnpm-lock.yaml
 dist
 target
-npm/pkg
+packages/federation-composition-wasm/pkg
 conformance/upstream
 conformance/out
 research/journal

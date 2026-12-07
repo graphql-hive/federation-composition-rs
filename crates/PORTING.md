@@ -6,8 +6,9 @@ This is the working guide for the Rust port of `@theguild/federation-composition
 ([docs/upstream-sync.md](../docs/upstream-sync.md) is the procedure for a release).
 Upstream's TypeScript at the release recorded in [`UPSTREAM`](../UPSTREAM) is the specification.
 The port must behave identically: same supergraph SDL byte for byte, same errors (message,
-`extensions.code`, order), same results from every exported function. Upstream's TypeScript test
-suite runs, unchanged, against the WebAssembly build and must pass.
+`extensions.code`, order), same results from every exported function. The conformance check
+([conformance/README.md](../conformance/README.md)) requires the native output to equal upstream's
+TypeScript output on every composition upstream's test suite performs.
 
 This repository does not contain the TypeScript. `pnpm conformance` checks upstream out at the
 `UPSTREAM` release into `conformance/upstream/` (gitignored), and every `src/...` and
@@ -19,16 +20,15 @@ This repository does not contain the TypeScript. `pnpm conformance` checks upstr
 |---|---|
 | `crates/federation-composition/src/graphql_core` (`federation_composition::graphql_core`) | Port of graphql-js 17.0.2's language layer: AST, lexer, parser, printer, visitor, `stripIgnoredCharacters`, `GraphQLError`, specified scalars/directives; and of `buildSchema`/`buildASTSchema` (with the SDL validation rules) and `validateSchema`/`assertValidSchema`, with the type system they build (`type/`, `utilities/`, `validation/`, `execution/values`, `jsutils/`, mirroring graphql-js's files). |
 | `crates/federation-composition` (`federation_composition`) | Port of `src/`. The graphql-js port is its `graphql_core` module, not `graphql`, because `crate::graphql` is the port of `src/graphql/`. |
-| `crates/federation-composition-wasm` | wasm-bindgen bindings used by the JS shim. |
-| `npm/` | The npm package `@graphql-hive/federation-composition-wasm`: a TypeScript shim (`npm/src`) exposing the same modules and exports as upstream's `src/`, backed by the WebAssembly build. Upstream's tests are pointed at it by the conformance check's Vitest config. |
+| `crates/federation-composition-wasm` | wasm-bindgen bindings, wrapped by `packages/federation-composition-wasm/index.js`. |
+| `packages/federation-composition-wasm/` | The npm package `@graphql-hive/federation-composition-wasm` (`index.js`, `index.d.ts`), backed by the WebAssembly build. Its API is the one of the Node-API addon (`crates/federation-composition-napi`, `packages/federation-composition-napi/`): `composeServices` and `composeServicesWithContracts`, SDL strings in, `{ supergraphSdl, publicSdl }` or `{ errors }` out. The wasm crate and `packages/federation-composition-wasm/index.js` must keep the same API as the napi crate and `packages/federation-composition-napi/index.js`. |
 | `conformance/` | The upstream conformance check and watcher ([conformance/README.md](../conformance/README.md)). |
 
 **Never edit a test to make it pass.** Upstream's tests (`__tests__/` and `src/**/*.spec.ts`)
-are the oracle: a failing test means the Rust (or the bindings) is wrong, and the fix goes
-there. Only the routing (`conformance/vitest.wasm.config.mts`, the `npm/src` shim) may change.
-If a test cannot run against the WebAssembly build at all, stop and ask the owner. A deliberate
-divergence from upstream is the owner's decision and goes in `conformance/known-exceptions.json`
-with its reason, never in an edit to a test or a recorded output.
+are the oracle: a failing test, or a composition whose output differs from the TypeScript's, means
+the Rust is wrong, and the fix goes there. A deliberate divergence from upstream is the owner's
+decision and goes in `conformance/known-exceptions.json` with its reason, never in an edit to a
+test or a recorded output.
 
 `graphql_core` has one deliberate divergence from graphql-js 17.0.2. graphql-js prints an anonymous
 query without variables or directives in shorthand, `{ … }`. After a type, interface, input or
@@ -39,10 +39,10 @@ operations, so its output is unaffected. Reported upstream as
 [graphql/graphql-js#4901](https://github.com/graphql/graphql-js/issues/4901); when a graphql-js
 release fixes it, port that fix instead.
 
-The long-term product is the pure Rust library. The WebAssembly build exists so current
-JS users can migrate and so upstream's TypeScript tests can verify the port unchanged.
-Keep everything JS-specific (JSON/JS object conversion, rebuilding JS `GraphQLError`s,
-lazy getters, class wrappers) in `crates/federation-composition-wasm` and `npm/src`; nothing in
+The long-term product is the pure Rust library. The WebAssembly build exists so JS users can
+compose with it. Keep everything JS-specific (JSON conversion, errors as JS `Error`s, lazy
+getters) in the bindings (`crates/federation-composition-wasm` with `packages/federation-composition-wasm/index.js`,
+`crates/federation-composition-napi` with `packages/federation-composition-napi/index.js`); nothing in
 `crates/federation-composition` should exist only to serve the bindings.
 
 Module structure mirrors `src/` one to one: `src/supergraph/composition/object-type.ts`
@@ -68,9 +68,8 @@ finds `libLLVM.dylib` only with
 `DYLD_FALLBACK_LIBRARY_PATH=$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/lib`
 (`pnpm wasm:build` sets it). Building an `rlib` does not link and does not need it.
 
-`pnpm wasm:build` builds `crates/federation-composition-wasm` into `npm/pkg` and the shim into
-`npm/dist` (needs `cargo install wasm-bindgen-cli --version '=0.2.129' --locked`);
-`pnpm conformance --only=wasm` runs upstream's test suite against it.
+`pnpm wasm:build` builds `crates/federation-composition-wasm` into `packages/federation-composition-wasm/pkg`, which
+`packages/federation-composition-wasm/index.js` loads (needs `cargo install wasm-bindgen-cli --version '=0.2.129' --locked`).
 No `unsafe`. No dependencies that need `getrandom` (wasm32).
 
 ## JavaScript semantics that must be preserved
@@ -125,7 +124,7 @@ what can throw inside it in JS, including runtime errors (a `TypeError` from rea
 a property of `undefined` inside the try block is caught too), and make the Rust
 produce the same caught outcome. A `throw` that nothing in `src/` catches escapes to
 the library's caller; those become `Err` values propagated to the public API (the
-shim rethrows them as JS `Error`s with the same message). Never `unwrap()`/`expect()`
+bindings throw them as JS `Error`s with the same message). Never `unwrap()`/`expect()`
 on anything derived from user input unless the TS would also crash there, and then
 use `expect` with the TS error message.
 
@@ -349,8 +348,8 @@ panic (`crates/*/tests/robustness.rs` has the examples).
 **Results.** `CompositionResult` is an enum; `CompositionSuccess` caches `supergraphSdl`,
 `publicDocumentNode`, `publicSdl` in `OnceCell`s (the getters that can throw return `Result<_, Error>`).
 `apply_tag_filter_on_subgraphs` works on `ServiceDefinition`s; the extra properties the TS
-spreads onto the returned objects come from `apply_tag_filter_on_subgraph_type_defs`, which the
-bindings use.
+spreads onto the returned objects come from `apply_tag_filter_on_subgraph_type_defs`, re-exported
+under `__internal`.
 
 **Allocators.** The library crates never set a `#[global_allocator]`; final artifacts do. The
 WebAssembly build (`crates/federation-composition-wasm`) uses talc. The native examples use the system
@@ -361,7 +360,7 @@ allocator, or mimalloc with `--features mimalloc` (`pnpm bench:native:mimalloc`,
 
 Everything is ported: `src/` in `crates/federation-composition` (no `todo!()` left), the graphql-js
 language layer and `buildSchema`/`assertValidSchema` in `src/graphql_core`, and the WebAssembly
-bindings in `crates/federation-composition-wasm` with the shim in `npm/src`. The TS test suite is ported to
+bindings in `crates/federation-composition-wasm` with `packages/federation-composition-wasm/index.js`. The TS test suite is ported to
 Rust (`crates/federation-composition/tests/suite`, see "Rust test suite" below), guild side only.
 The port matches the upstream release in `UPSTREAM` (v0.28.0).
 
@@ -373,9 +372,8 @@ The port matches the upstream release in `UPSTREAM` (v0.28.0).
 | Format and lints | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | Rust unit and differential tests | `cargo test --workspace` | all pass; includes the robustness tests (`tests/robustness.rs` and `tests/graphql_core/robustness.rs`: the nesting limits, long chains of types, and inputs that once panicked) and the `graphql_core` module's differential tests against graphql-js (`tests/graphql_core/`). Their expected values are generated from the upstream checkout (graphql-js 17.0.2 and upstream's test documents), so run `pnpm conformance` first, then `node crates/federation-composition/tests/graphql_core/gen-corpus.mts` (`crates/federation-composition/tests/graphql_core/corpus.json`) and `node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts [corpus.jsonl]` (`crates/federation-composition/tests/graphql_core/schema-corpus.json`, from the conformance corpus by default); 1,992 schemas identical to graphql-js on 2026-11-19 |
 | The ported test suite | `cargo test -p federation-composition --test suite` (plus the `src/specifications/link.rs` unit tests) | 3,841 passed, 17 ignored on 2026-12-02 (per-file counts under "Rust test suite") |
-| Upstream's TS test suite against the WebAssembly build | `pnpm conformance` (its `wasm` step; `--only=wasm`) | 7,401 passed, 25 skipped, 8 todo, the same as upstream's suite on its own TypeScript (its `capture` step) |
 | Rust vs TS on every composition upstream's test suite runs | `pnpm conformance` (its `capture` and `native` steps: `tests/corpus.rs`) | every captured composition identical (3714/3714 on 2026-12-02). Without `DYLD_FALLBACK_LIBRARY_PATH` (see Toolchain), a release test build prints a `rust-objcopy` "Library not loaded: libLLVM.dylib" warning; it comes from the toolchain, not the code; `pnpm conformance` sets it |
-| The npm package | `pnpm wasm:build && pnpm test:npm` | 15 passed: the 10 checks of the JS <-> Rust bridge (`npm/test/runtime.test.mts`: 7 formerly counted in `pnpm test:wasm`'s 7,350, and 3 of the input limits) and a smoke test of the package as users import it |
+| The npm package | `pnpm wasm:build && pnpm test:npm` | 8 passed: the smoke test of the package as users import it (`packages/federation-composition-wasm/test/smoke.test.mts`) |
 
 ## Rust test suite
 
@@ -418,9 +416,9 @@ by the macro (`field_type_mismatch::v2_0`).
 **Never weaken an assertion.** Every TS assertion on the guild path gets a Rust assertion of at
 least the same strength. Expected strings (messages, SDL, inline snapshots) are copied verbatim,
 as the cooked TS string (`` \` `` is a backtick, `\\` is `\`); use `r#"..."#` literals. If a
-ported test fails, first compare the port with the TS line by line. The same Rust code passes the
-TS test through WebAssembly, so a genuine failure means native and wasm behave differently: fix
-the library, never the expectation, and say so in the commit message.
+ported test fails, first compare the port with the TS line by line. The TS test passes on
+upstream's TypeScript, so a genuine failure means the Rust behaves differently: fix the library,
+never the expectation, and say so in the commit message.
 
 **Testkit** (`use crate::shared::*;` at the top of every spec module; the macros need no import).
 

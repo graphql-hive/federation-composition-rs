@@ -12,6 +12,8 @@ body:
       label: Package
       options:
         - federation-composition (crate)
+        - "@graphql-hive/federation-composition (npm)"
+        - "@graphql-hive/federation-composition-napi (npm)"
         - "@graphql-hive/federation-composition-wasm (npm)"
     validations:
       required: true

@@ -1,8 +1,10 @@
 # Publishes the npm packages with provenance:
 #
-# - @graphql-hive/federation-composition-wasm (npm/);
-# - @graphql-hive/federation-composition-napi (napi/) and its platform packages
-#   (napi/platforms/*), built by napi-build.yml.
+# - @graphql-hive/federation-composition-wasm (packages/federation-composition-wasm);
+# - @graphql-hive/federation-composition-napi (packages/federation-composition-napi) and its platform packages
+#   (packages/federation-composition-napi-*), built by napi-build.yml;
+# - @graphql-hive/federation-composition (packages/federation-composition), which runs the Node-API addon where it has a
+#   binary and WebAssembly elsewhere.
 #
 # Releases: when release-plz tags a release of the crate federation-composition-wasm
 # (federation-composition-wasm-vX.Y.Z), or by hand for an existing tag. Every package gets the
@@ -121,21 +123,26 @@ jobs:
             echo "::error::the tag is $VERSION but crates/federation-composition-wasm/Cargo.toml is $crate"
             exit 1
           fi
-          (cd npm && npm version "$VERSION" --no-git-tag-version --allow-same-version)
-          node napi/set-version.mts "$VERSION"
+          (cd packages/federation-composition-wasm && npm version "$VERSION" --no-git-tag-version --allow-same-version)
+          node packages/federation-composition-napi/set-version.mts "$VERSION"
+          node packages/federation-composition/set-version.mts "$VERSION"
       - name: build
         run: pnpm wasm:build
       - name: test
-        run: pnpm test:npm
+        run: pnpm test:npm && pnpm test:node
       - name: smoke test of the packed package
         run: |
-          (cd npm && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
-          .github/scripts/npm-smoke.sh "$RUNNER_TEMP"/pack/*.tgz 17
+          (cd packages/federation-composition-wasm && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
+          .github/scripts/npm-smoke.sh "$RUNNER_TEMP"/pack/*.tgz
       - name: pack the Node-API main package
         run: |
           # npm pack does not create the destination directory.
           mkdir -p "$RUNNER_TEMP/napi"
-          (cd napi && npm pack --pack-destination "$RUNNER_TEMP/napi")
+          (cd packages/federation-composition-napi && npm pack --pack-destination "$RUNNER_TEMP/napi")
+      - name: pack the main package
+        run: |
+          mkdir -p "$RUNNER_TEMP/node"
+          (cd packages/federation-composition && npm pack --pack-destination "$RUNNER_TEMP/node")
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: napi-*
@@ -152,12 +159,14 @@ jobs:
         env:
           npm_config_provenance: "true"
           NPM_DIST_TAG: ${{ needs.resolve.outputs.dist-tag }}
-        # The platform packages before the main Node-API package, which depends on them.
+        # Dependencies first: the platform packages before the main Node-API package, and
+        # @graphql-hive/federation-composition, which depends on both main packages, last.
         run: |
           .github/scripts/npm-publish.sh \
             "$RUNNER_TEMP"/pack/graphql-hive-federation-composition-wasm-"$VERSION".tgz \
             "$RUNNER_TEMP"/napi/graphql-hive-federation-composition-napi-{linux-x64-gnu,linux-arm64-gnu,darwin-arm64}-"$VERSION".tgz \
-            "$RUNNER_TEMP"/napi/graphql-hive-federation-composition-napi-"$VERSION".tgz
+            "$RUNNER_TEMP"/napi/graphql-hive-federation-composition-napi-"$VERSION".tgz \
+            "$RUNNER_TEMP"/node/graphql-hive-federation-composition-"$VERSION".tgz
 
   comment:
     name: Comment the alpha versions
@@ -177,6 +186,7 @@ jobs:
             const marker = "<!-- npm-publish-alpha -->";
             const { VERSION: version, SHA: sha } = process.env;
             const packages = [
+              "@graphql-hive/federation-composition",
               "@graphql-hive/federation-composition-wasm",
               "@graphql-hive/federation-composition-napi",
             ];

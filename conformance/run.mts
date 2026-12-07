@@ -1,18 +1,17 @@
 // The upstream conformance check (`pnpm conformance [ref]`): checks out upstream at the ref in
 // UPSTREAM (or the given tag or commit) and runs
-//   wasm    upstream's unchanged test suite against the npm package @graphql-hive/federation-composition-wasm;
 //   capture upstream's test suite on its own TypeScript, recording every composition it performs
 //           and its output, plus the benchmark fixtures, into conformance/out/corpus.jsonl;
 //   native  crates/federation-composition/tests/corpus.rs, which requires native Rust output to
 //           be identical to the recorded TypeScript output.
-// Both checks honor known-exceptions.json. Exits non-zero if any step fails.
+// The native check honors known-exceptions.json. Exits non-zero if any step fails.
 //
-// Options: --only=wasm,capture,native (default: all), --skip-build (use the npm package as
-// built), --skip-install (use upstream's node_modules as installed).
+// Options: --only=capture,native (default: all), --skip-install (use upstream's node_modules as
+// installed).
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { rustEnv } from "../npm/rust-env.mts";
+import { rustEnv } from "../packages/federation-composition-wasm/rust-env.mts";
 import {
   checkoutUpstream,
   corpusFile,
@@ -24,17 +23,15 @@ import {
   readUpstreamRef,
   repo,
   run,
-  testKey,
   upstreamBin,
   upstreamDir,
 } from "./lib.mts";
 
-const STEPS = ["wasm", "capture", "native"];
+const STEPS = ["capture", "native"];
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     only: { type: "string" },
-    "skip-build": { type: "boolean", default: false },
     "skip-install": { type: "boolean", default: false },
   },
 });
@@ -47,7 +44,8 @@ for (const step of steps) {
   }
 }
 const ref = positionals[0] ?? readUpstreamRef();
-const exceptions = readExceptions();
+// Validates known-exceptions.json before the steps run.
+readExceptions();
 fs.mkdirSync(outDir, { recursive: true });
 
 const summary = { ref, commit: null, steps: {} };
@@ -60,9 +58,6 @@ if (!options["skip-install"]) {
   installUpstream();
 }
 
-if (steps.includes("wasm")) {
-  summary.steps.wasm = wasmStep();
-}
 if (steps.includes("capture")) {
   summary.steps.capture = captureStep();
 }
@@ -81,101 +76,6 @@ for (const [step, result] of Object.entries(summary.steps)) {
   );
 }
 process.exit(Object.values(summary.steps).every((s) => s.ok) ? 0 : 1);
-
-/** Upstream's test suite against the npm package. */
-function wasmStep() {
-  if (!options["skip-build"]) {
-    const status = run(process.execPath, [path.join(repo, "npm/build.mts")], {
-      cwd: repo,
-    });
-    if (status !== 0) {
-      return { ok: false, description: "building the npm package failed" };
-    }
-  }
-  const reportFile = path.join(outDir, "upstream-wasm.json");
-  fs.rmSync(reportFile, { force: true });
-  run(
-    upstreamBin("vitest"),
-    [
-      "run",
-      "--config",
-      path.join(here, "vitest.wasm.config.mts"),
-      "--reporter=default",
-      "--reporter=json",
-      `--outputFile.json=${reportFile}`,
-    ],
-    { cwd: upstreamDir },
-  );
-  if (!fs.existsSync(reportFile)) {
-    return { ok: false, description: "vitest wrote no report" };
-  }
-  return evaluateReport(JSON.parse(fs.readFileSync(reportFile, "utf8")));
-}
-
-/** Pass/fail of a vitest JSON report, with the known exceptions applied. */
-function evaluateReport(report) {
-  const expected = new Map(
-    exceptions.upstreamTests.map((e) => [`${e.file} > ${e.test}`, e]),
-  );
-  const seen = new Set();
-  const counts = { passed: 0, failed: 0, skipped: 0, todo: 0 };
-  const failures = [];
-  const excepted = [];
-  const stale = [];
-  for (const file of report.testResults) {
-    const rel = path.relative(upstreamDir, file.name).split(path.sep).join("/");
-    if (file.status === "failed" && file.message) {
-      failures.push({ test: `${rel} (the file)`, message: file.message });
-    }
-    for (const a of file.assertionResults) {
-      const key = testKey(rel, a.ancestorTitles, a.title);
-      seen.add(key);
-      if (a.status === "passed") {
-        counts.passed++;
-        if (expected.has(key)) stale.push(key);
-      } else if (a.status === "failed") {
-        counts.failed++;
-        if (expected.has(key)) {
-          excepted.push(key);
-        } else {
-          failures.push({ test: key, message: a.failureMessages?.[0] ?? "" });
-        }
-      } else if (a.status === "todo") {
-        counts.todo++;
-      } else {
-        counts.skipped++;
-      }
-    }
-  }
-  const unknown = [...expected.keys()].filter((key) => !seen.has(key));
-  for (const f of failures) console.log(`FAIL ${f.test}`);
-  for (const key of stale) {
-    console.log(
-      `passes, but is listed in ${path.relative(repo, exceptionsFile)}: ${key}`,
-    );
-  }
-  for (const key of unknown) {
-    console.log(
-      `listed in ${path.relative(repo, exceptionsFile)} but not run: ${key}`,
-    );
-  }
-  const ok =
-    failures.length === 0 && stale.length === 0 && unknown.length === 0;
-  return {
-    ok,
-    description:
-      `${counts.passed} passed, ${counts.skipped} skipped, ${counts.todo} todo, ` +
-      `${failures.length} failed` +
-      (excepted.length ? `, ${excepted.length} known exceptions` : "") +
-      (stale.length ? `, ${stale.length} stale exceptions` : "") +
-      (unknown.length ? `, ${unknown.length} exceptions not run` : ""),
-    counts,
-    failures,
-    excepted,
-    stale,
-    unknown,
-  };
-}
 
 /** Upstream's test suite on its TypeScript, recording the corpus. */
 function captureStep() {

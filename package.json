@@ -2,7 +2,7 @@
   "name": "federation-composition-workspace",
   "private": true,
   "type": "module",
-  "description": "Workspace root: the npm packages (npm/: WebAssembly, napi/: Node-API), the upstream conformance check (conformance/) and the research site (research/). The Rust crates are in crates/.",
+  "description": "Workspace root: the npm packages (packages/: @graphql-hive/federation-composition and its Node-API and WebAssembly implementations), the upstream conformance check (conformance/) and the research site (research/). The Rust crates are in crates/.",
   "license": "MIT",
   "packageManager": "pnpm@10.32.1",
   "engines": {
@@ -19,8 +19,9 @@
     "bench:native:mimalloc": "cargo run -p federation-composition --release --features mimalloc --example corpus_bench --",
     "bench:summarize": "node conformance/upstream-bin.mts tsx bench/summarize.ts",
     "format": "prettier --write .",
-    "napi:build": "node napi/build.mts",
-    "test:napi": "pnpm --filter @graphql-hive/federation-composition-napi run test"
+    "napi:build": "node packages/federation-composition-napi/build.mts",
+    "test:napi": "pnpm --filter @graphql-hive/federation-composition-napi run test",
+    "test:node": "pnpm --filter @graphql-hive/federation-composition run test"
   },
   "devDependencies": {
     "prettier": "3.8.1"

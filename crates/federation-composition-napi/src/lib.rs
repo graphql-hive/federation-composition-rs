@@ -1,15 +1,15 @@
 //! Node-API bindings of `federation_composition`, built with napi-rs.
 //!
-//! Unlike the WebAssembly package, which takes graphql-js `DocumentNode`s, this addon takes
-//! each subgraph's SDL as a string and parses it in Rust, so nothing but strings crosses the
-//! boundary:
+//! The addon takes each subgraph's SDL as a string and parses it in Rust, so nothing but strings
+//! crosses the boundary. The WebAssembly package (crates/federation-composition-wasm, packages/federation-composition-wasm/) has the
+//! same API:
 //!
 //! ```js
 //! const { composeServices } = require("@graphql-hive/federation-composition-napi");
 //! const { supergraphSdl, errors } = composeServices([{ name: "users", sdl: "type Query { me: String }" }]);
 //! ```
 //!
-//! `pnpm napi:build` builds the addon; napi/ is the npm package @graphql-hive/federation-composition-napi.
+//! `pnpm napi:build` builds the addon; packages/federation-composition-napi/ is the npm package @graphql-hive/federation-composition-napi.
 #![cfg(not(target_family = "wasm"))]
 
 use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;

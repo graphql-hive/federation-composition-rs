@@ -34,8 +34,12 @@ const packDir = path.resolve(
 
 const WASM = "@graphql-hive/federation-composition-wasm";
 const NAPI = "@graphql-hive/federation-composition-napi";
+const MAIN = "@graphql-hive/federation-composition";
 
-/** The packages in the pack directory, in publishing order: the main Node-API package last. */
+/**
+ * The packages in the pack directory, in publishing order, dependencies first: the main Node-API
+ * package after its platform packages, and @graphql-hive/federation-composition last.
+ */
 interface Tarball {
   file: string;
   name: string;
@@ -58,6 +62,7 @@ function readTarballs(): Tarball[] {
     })
     .sort(
       (a, b) =>
+        Number(a.name === MAIN) - Number(b.name === MAIN) ||
         Number(a.name === NAPI) - Number(b.name === NAPI) ||
         a.name.localeCompare(b.name),
     );
@@ -247,8 +252,11 @@ test(
   { skip: !wasm && "not packed" },
   async () => {
     await installAndSmokeTest(
-      [`${WASM}@${wasm!.version}`, "graphql@17"],
-      path.join(repo, "npm/test/smoke.test.mts"),
+      [`${WASM}@${wasm!.version}`],
+      path.join(
+        repo,
+        "packages/federation-composition-wasm/test/smoke.test.mts",
+      ),
     );
   },
 );
@@ -260,7 +268,10 @@ test(
   async () => {
     const project = await installAndSmokeTest(
       [`${NAPI}@${napi!.version}`],
-      path.join(repo, "napi/test/smoke.test.mts"),
+      path.join(
+        repo,
+        "packages/federation-composition-napi/test/smoke.test.mts",
+      ),
     );
     const installed = fs
       .readdirSync(path.join(project, "node_modules/@graphql-hive"))
@@ -273,5 +284,24 @@ test(
       1,
       `platform packages installed: ${platforms}`,
     );
+  },
+);
+
+const main = tarballs.find((t) => t.name === MAIN);
+test(
+  "installs @graphql-hive/federation-composition, which runs the addon here",
+  { skip: !main && "not packed" },
+  async () => {
+    const project = await installAndSmokeTest(
+      [`${MAIN}@${main!.version}`],
+      path.join(repo, "packages/federation-composition/test/smoke.test.mts"),
+    );
+    // Both implementations come with it; on a platform with a binary, the addon runs.
+    const { stdout } = await run(
+      process.execPath,
+      ["-p", `require("${MAIN}").backend`],
+      { cwd: project },
+    );
+    assert.equal(stdout.trim(), "napi");
   },
 );

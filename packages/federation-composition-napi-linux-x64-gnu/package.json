@@ -1,0 +1,30 @@
+{
+  "name": "@graphql-hive/federation-composition-napi-linux-x64-gnu",
+  "version": "0.0.0",
+  "description": "The linux-x64-gnu binary of @graphql-hive/federation-composition-napi",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/graphql-hive/federation-composition-rs.git",
+    "directory": "packages/federation-composition-napi-linux-x64-gnu"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "main": "./federation-composition.linux-x64-gnu.node",
+  "files": [
+    "federation-composition.linux-x64-gnu.node"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

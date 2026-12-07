@@ -3,9 +3,9 @@
 This repository is a Rust port of
 [graphql-hive/federation-composition](https://github.com/graphql-hive/federation-composition)
 ("upstream"). The file [`UPSTREAM`](../UPSTREAM) records the upstream release the Rust matches, and
-the conformance check ([conformance/README.md](../conformance/README.md)) proves it matches: upstream's
-unchanged test suite passes against the npm package, and native Rust output is byte-identical to
-upstream's TypeScript output on every composition that suite performs.
+the conformance check ([conformance/README.md](../conformance/README.md)) proves it matches: native
+Rust output is byte-identical to upstream's TypeScript output on every composition upstream's test
+suite performs.
 
 ## The `UPSTREAM` file
 
@@ -34,8 +34,8 @@ pnpm conformance:watch          # writes conformance/out/issue.md and conformanc
 ```
 
 The task lists the conformance results at the new release, every changed file under upstream's
-`src/` and `__tests__/` with the Rust file it is ported to, the upstream tests that fail on the npm
-package, the compositions whose output the Rust no longer reproduces, and the diff.
+`src/` and `__tests__/` with the Rust file it is ported to, the compositions whose output the Rust
+no longer reproduces, and the diff.
 
 ## Procedure
 
@@ -62,14 +62,7 @@ everything below follows it.
    now uses more of graphql-js, port that part into `crates/federation-composition/src/graphql_core` (mirroring graphql-js's
    files) and extend its differential tests.
 
-3. **Update the bindings if the public surface changed.** A new or changed export of a module that
-   tests import needs the export in `crates/federation-composition-wasm/src/exports.rs` and the
-   shim in `npm/src/<same path>.ts`. A test importing a module with no shim fails the conformance
-   run with "No WebAssembly shim for src/<path>": add `npm/src/<path>.ts`. If the public entry
-   (`src/index.ts`) changed, update `npm/src/index.ts` and the export list in
-   `npm/test/smoke.test.mts`.
-
-4. **Port new and changed upstream tests into `crates/federation-composition/tests/suite`.**
+3. **Port new and changed upstream tests into `crates/federation-composition/tests/suite`.**
    `__tests__/x/Y-Z.spec.ts` is `tests/suite/x/y_z.rs` (and a new file is added to the module tree
    in `tests/suite/main.rs`); tests in `src/**/*.spec.ts` become unit tests in the module. Follow
    "Rust test suite" in PORTING.md exactly: guild side only, one `#[test]` per TS test per
@@ -80,10 +73,10 @@ everything below follows it.
    `__tests__/shared` go into the testkit (`tests/suite/shared`); changed `.graphql` fixtures of
    `__tests__/fixtures/{dgs,huge-schema}` are copied into `tests/fixtures/`.
 
-5. **Run everything until it is clean.**
+4. **Run everything until it is clean.**
 
    ```sh
-   pnpm conformance vX.Y.Z                       # upstream's tests on wasm; corpus differential
+   pnpm conformance vX.Y.Z                       # corpus differential
    pnpm test:npm                                 # the npm package's own tests
    node crates/federation-composition/tests/graphql_core/gen-corpus.mts   # graphql-js differential corpora, from the checkout
    node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts
@@ -93,17 +86,16 @@ everything below follows it.
    cargo build --release --target wasm32-unknown-unknown --workspace
    ```
 
-   Every upstream test passes on the npm package with the same pass/skip/todo counts as upstream's
-   suite on its own TypeScript (the capture step runs that suite and fails if it does not pass),
-   and every composition is identical. Never edit an upstream test or a recorded output. If a
-   divergence from upstream is deliberate (the owner decides), list it in
-   `conformance/known-exceptions.json` with the reason; the check fails on entries that are no
-   longer needed, so remove them as soon as they are.
+   Every composition is identical (the capture step runs upstream's suite on its own TypeScript and
+   fails if it does not pass). Never edit an upstream test or a recorded output. If a divergence
+   from upstream is deliberate (the owner decides), list it in `conformance/known-exceptions.json`
+   with the reason; the check fails on entries that are no longer needed, so remove them as soon
+   as they are.
 
-6. **Bump `UPSTREAM`** to `vX.Y.Z`, and update the dates and counts in PORTING.md's "Verification"
+5. **Bump `UPSTREAM`** to `vX.Y.Z`, and update the dates and counts in PORTING.md's "Verification"
    table. Run `pnpm conformance` once more with no argument: it now checks the new release.
 
-7. **Commit and open the pull request.** Say which upstream release it ports and link the
+6. **Commit and open the pull request.** Say which upstream release it ports and link the
    `upstream-sync` issue with `Closes #<number>` so it closes when the pull request merges. The conformance workflow runs
    the same checks on the pull request.
 

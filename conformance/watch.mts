@@ -1,11 +1,10 @@
 // The upstream watcher (`pnpm conformance:watch`): compares upstream's latest release with
 // UPSTREAM and, when it is newer, runs the conformance check against it and writes a porting
 // task to conformance/out/issue.md: the src/ and __tests__/ changes between the two releases
-// (with the Rust files they map to), the upstream tests that fail on the WebAssembly package
-// and the compositions whose output changed. With --issue it opens or updates the GitHub issue
-// for that release (one per release, found by its title "Port upstream vX.Y.Z", labelled
-// `upstream-sync`) through the GitHub REST API; with --dry-run it prints the issue it would
-// write instead.
+// (with the Rust files they map to) and the compositions whose output changed. With --issue it
+// opens or updates the GitHub issue for that release (one per release, found by its title
+// "Port upstream vX.Y.Z", labelled `upstream-sync`) through the GitHub REST API; with --dry-run
+// it prints the issue it would write instead.
 //
 // Options:
 //   --to=<tag>      the release to port (default: upstream's latest GitHub release)
@@ -13,7 +12,6 @@
 //   --issue         open or update the GitHub issue (needs GITHUB_TOKEN with issues: write)
 //   --dry-run       print the issue's title and body instead of writing it
 //   --repo=<o/r>    the repository for the issue (default: GITHUB_REPOSITORY, else origin)
-//   --skip-build    use the npm package as built
 // The token is GITHUB_TOKEN, else GH_TOKEN, else `gh auth token` if the gh CLI is logged in. It
 // is optional for --dry-run and for finding the latest release (unauthenticated requests are
 // rate limited).
@@ -44,7 +42,6 @@ const { values: options } = parseArgs({
     issue: { type: "boolean", default: false },
     "dry-run": { type: "boolean", default: false },
     repo: { type: "string" },
-    "skip-build": { type: "boolean", default: false },
   },
 });
 
@@ -66,15 +63,9 @@ console.log(
   `upstream ${latest} is newer than UPSTREAM (${current}): running conformance against it`,
 );
 
-const status = run(
-  process.execPath,
-  [
-    path.join(here, "run.mts"),
-    latest,
-    ...(options["skip-build"] ? ["--skip-build"] : []),
-  ],
-  { cwd: repo },
-);
+const status = run(process.execPath, [path.join(here, "run.mts"), latest], {
+  cwd: repo,
+});
 const summaryFile = path.join(outDir, "summary.json");
 const summary = fs.existsSync(summaryFile)
   ? JSON.parse(fs.readFileSync(summaryFile, "utf8"))
@@ -170,21 +161,6 @@ function issueBody() {
   }
   if (log.trim()) {
     lines.push("", "Commits:", "", log.trim());
-  }
-
-  const failures = summary?.steps.wasm?.failures ?? [];
-  lines.push(
-    "",
-    `## Upstream tests failing on the WebAssembly package (${failures.length})`,
-    "",
-  );
-  for (const f of failures.slice(0, 200)) {
-    lines.push(`- \`${f.test}\``);
-  }
-  if (failures.length > 200) {
-    lines.push(
-      `- ... and ${failures.length - 200} more (conformance/out/summary.json)`,
-    );
   }
 
   const mismatchFile = path.join(repo, "target/corpus-mismatches.jsonl");

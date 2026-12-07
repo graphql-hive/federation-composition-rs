@@ -1,4 +1,4 @@
-# Dependency updates: the Rust crates, the pnpm workspace (npm/, conformance/, research/) and
+# Dependency updates: the Rust crates, the pnpm workspace (packages/, conformance/, research/) and
 # the pinned GitHub Actions. Upstream's own dependencies are not here: the conformance check
 # installs them from upstream's lockfile at the release in UPSTREAM.
 version: 2

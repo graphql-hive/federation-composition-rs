@@ -21,7 +21,7 @@ case "$(uname -s)-$(uname -m)" in
 esac
 binary=$(ls "$pack"/graphql-hive-federation-composition-napi-"$platform"-[0-9]*.tgz)
 
-cp "$repo/napi/test/smoke.test.mts" "$dir/"
+cp "$repo/packages/federation-composition-napi/test/smoke.test.mts" "$dir/"
 cd "$dir"
 echo '{ "name": "smoke", "private": true, "type": "module" }' > package.json
 # --omit=optional: the main package's optionalDependencies point at the release version, which

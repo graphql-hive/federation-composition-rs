@@ -1,5 +1,5 @@
 # Builds the Node-API addon for each platform package of @graphql-hive/federation-composition-napi
-# (napi/platforms/*), packs that platform package and the main package at the given version,
+# (packages/federation-composition-napi-*), packs that platform package and the main package at the given version,
 # installs both tarballs in an empty project on the platform's own runner and runs the smoke
 # test. Each platform's tarball is uploaded as the artifact napi-<platform>.
 #
@@ -15,7 +15,7 @@ on:
         type: string
         required: true
       version:
-        description: The version to give the packages (napi/set-version.mts)
+        description: The version to give the packages (packages/federation-composition-napi/set-version.mts)
         type: string
         required: true
 permissions:
@@ -57,15 +57,15 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: build the addon
-        run: node napi/build.mts --target "${{ matrix.target }}" --out "platforms/${{ matrix.platform }}"
+        run: node packages/federation-composition-napi/build.mts --target "${{ matrix.target }}" --out "../federation-composition-napi-${{ matrix.platform }}"
       - name: set the version
-        run: node napi/set-version.mts "${{ inputs.version }}"
+        run: node packages/federation-composition-napi/set-version.mts "${{ inputs.version }}"
       - name: pack
         run: |
           # npm pack does not create the destination directory.
           mkdir -p "$RUNNER_TEMP/pack"
-          (cd napi && npm pack --pack-destination "$RUNNER_TEMP/pack")
-          (cd "napi/platforms/${{ matrix.platform }}" && npm pack --pack-destination "$RUNNER_TEMP/pack")
+          (cd packages/federation-composition-napi && npm pack --pack-destination "$RUNNER_TEMP/pack")
+          (cd "packages/federation-composition-napi-${{ matrix.platform }}" && npm pack --pack-destination "$RUNNER_TEMP/pack")
           # npm pack leaves out a missing file of "files" without an error.
           tar -tzf "$RUNNER_TEMP"/pack/graphql-hive-federation-composition-napi-${{ matrix.platform }}-*.tgz \
             | grep -qx "package/federation-composition.${{ matrix.platform }}.node"

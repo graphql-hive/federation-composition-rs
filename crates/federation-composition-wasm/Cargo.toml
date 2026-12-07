@@ -7,21 +7,21 @@ repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 # Not published to crates.io: it ships inside the npm package federation-composition-wasm
-# (npm/), released by .github/workflows/npm-publish.yml.
+# (packages/federation-composition-wasm/), released by .github/workflows/npm-publish.yml.
 publish = false
 readme = "README.md"
-description = "wasm-bindgen bindings of federation_composition, used by the npm package federation-composition-wasm (npm/)"
+description = "wasm-bindgen bindings of federation_composition, for the npm package @graphql-hive/federation-composition-wasm (packages/federation-composition-wasm/): SDL strings in, supergraph SDL out"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 federation-composition = { version = "0.1.0", path = "../federation-composition" }
-# wasm-bindgen must match the wasm-bindgen-cli version exactly (npm/build.mts checks).
+# wasm-bindgen must match the wasm-bindgen-cli version exactly (packages/federation-composition-wasm/build.mts checks).
 wasm-bindgen = "=0.2.129"
 js-sys = "=0.3.106"
 serde = { workspace = true }
-serde_json = { workspace = true, features = ["unbounded_depth"] }
+serde_json = { workspace = true }
 
 # The global allocator of the WebAssembly build (see src/lib.rs).
 [target.'cfg(target_family = "wasm")'.dependencies]

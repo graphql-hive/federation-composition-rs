@@ -1,7 +1,5 @@
 packages:
-  - npm
-  - napi
-  - napi/platforms/*
+  - packages/*
   - e2e
   - conformance
   - research

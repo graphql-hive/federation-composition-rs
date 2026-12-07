@@ -2,12 +2,9 @@
   "name": "conformance",
   "private": true,
   "type": "module",
-  "description": "Runs upstream's unchanged test suite against @graphql-hive/federation-composition-wasm and compares native Rust output with upstream's TypeScript output",
+  "description": "Compares native Rust output with upstream's TypeScript output on every composition of upstream's test suite",
   "scripts": {
     "conformance": "node run.mts",
     "watch": "node watch.mts"
-  },
-  "dependencies": {
-    "@graphql-hive/federation-composition-wasm": "workspace:*"
   }
 }

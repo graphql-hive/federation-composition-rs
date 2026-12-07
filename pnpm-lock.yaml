@@ -12,43 +12,38 @@ importers:
         specifier: 3.8.1
         version: 3.8.1
 
-  conformance:
-    dependencies:
-      '@graphql-hive/federation-composition-wasm':
-        specifier: workspace:*
-        version: link:../npm
+  conformance: {}
 
   e2e: {}
 
-  napi:
+  packages/federation-composition:
+    dependencies:
+      '@graphql-hive/federation-composition-napi':
+        specifier: workspace:*
+        version: link:../federation-composition-napi
+      '@graphql-hive/federation-composition-wasm':
+        specifier: workspace:*
+        version: link:../federation-composition-wasm
+
+  packages/federation-composition-napi:
     optionalDependencies:
       '@graphql-hive/federation-composition-napi-darwin-arm64':
         specifier: workspace:*
-        version: link:platforms/darwin-arm64
+        version: link:../federation-composition-napi-darwin-arm64
       '@graphql-hive/federation-composition-napi-linux-arm64-gnu':
         specifier: workspace:*
-        version: link:platforms/linux-arm64-gnu
+        version: link:../federation-composition-napi-linux-arm64-gnu
       '@graphql-hive/federation-composition-napi-linux-x64-gnu':
         specifier: workspace:*
-        version: link:platforms/linux-x64-gnu
+        version: link:../federation-composition-napi-linux-x64-gnu
 
-  napi/platforms/darwin-arm64: {}
+  packages/federation-composition-napi-darwin-arm64: {}
 
-  napi/platforms/linux-arm64-gnu: {}
+  packages/federation-composition-napi-linux-arm64-gnu: {}
 
-  napi/platforms/linux-x64-gnu: {}
+  packages/federation-composition-napi-linux-x64-gnu: {}
 
-  npm:
-    devDependencies:
-      '@types/node':
-        specifier: 26.6.11
-        version: 26.6.11
-      graphql:
-        specifier: 17.0.2
-        version: 17.0.2
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
+  packages/federation-composition-wasm: {}
 
   research:
     devDependencies:
@@ -468,10 +463,6 @@ packages:
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
 
-  graphql@17.0.2:
-    resolution: {integrity: sha512-FRWbddMxfkjiB7z+aQDWIR+E34xo9I8c9mtK2RPv8PmMzKRvrdsreHL/Ui/TmwHJfhHChEtsFPyMHKI+xuarQQ==}
-    engines: {node: ^22.0.0 || ^24.0.0 || ^25.0.0 || >=26.0.0}
-
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
     engines: {node: '>= 12.0.0'}
@@ -588,11 +579,6 @@ packages:
   tsx@4.23.12:
     resolution: {integrity: sha512-FDf4L4sYzKtzWYhU/Xm0AQFdTjdIxNo9ElTf2mxXM6k8YMHXzYUe4yODVaXP4V9uMFbVg8c0qyBccK2OOxb45Q==}
     engines: {node: '>=18.0.0'}
-    hasBin: true
-
-  typescript@5.9.3:
-    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
-    engines: {node: '>=14.17'}
     hasBin: true
 
   typescript@7.0.2:
@@ -783,6 +769,7 @@ snapshots:
   '@types/node@26.6.11':
     dependencies:
       undici-types: 8.9.0
+    optional: true
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true
@@ -882,8 +869,6 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
-
-  graphql@17.0.2: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true
@@ -985,8 +970,6 @@ snapshots:
       fsevents: 2.3.3
     optional: true
 
-  typescript@5.9.3: {}
-
   typescript@7.0.2:
     optionalDependencies:
       '@typescript/typescript-aix-ppc64': 7.0.2
@@ -1010,7 +993,8 @@ snapshots:
       '@typescript/typescript-win32-arm64': 7.0.2
       '@typescript/typescript-win32-x64': 7.0.2
 
-  undici-types@8.9.0: {}
+  undici-types@8.9.0:
+    optional: true
 
   vite@8.3.4(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.12)(yaml@2.9.0):
     dependencies:

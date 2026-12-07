@@ -2,7 +2,7 @@
 // with one implementation. Run under /usr/bin/time -l for the process's peak memory.
 //
 //   node --expose-gc --import ./conformance/upstream/node_modules/tsx/dist/esm/index.mjs \
-//     bench/fixture-bench.mts <guild-ts|guild-wasm|guild-wasm-sdl|guild-napi|none> <dir> <runs>
+//     bench/fixture-bench.mts <guild-ts|guild-wasm|guild-napi|none> <dir> <runs>
 //
 // `none` only reads the files: the process's own baseline.
 import { readdirSync, readFileSync } from "node:fs";
@@ -28,12 +28,8 @@ const load = {
     return () => composeServices(services.map((s) => ({ name: s.name, typeDefs: parse(s.sdl) }))).supergraphSdl;
   },
   "guild-wasm": async () => {
-    const { composeServices } = await import("../npm/dist/compose.js");
-    return () => composeServices(services.map((s) => ({ name: s.name, typeDefs: parse(s.sdl) }))).supergraphSdl;
-  },
-  "guild-wasm-sdl": async () => {
-    const { composeServicesFromSdl } = await import("../npm/dist/compose.js");
-    return () => composeServicesFromSdl(services).supergraphSdl;
+    const { composeServices } = createRequire(import.meta.url)("../packages/federation-composition-wasm/index.js");
+    return () => composeServices(services).supergraphSdl;
   },
   "guild-napi": async () => {
     const { composeServices } = createRequire(import.meta.url)(

@@ -119,11 +119,11 @@ export function upstreamBin(name) {
 
 /**
  * The known exceptions (format in conformance/README.md): deliberate divergences from
- * upstream, as `{ upstreamTests: [{ file, test, reason }], compositions: [{ id, reason }] }`.
+ * upstream, as `{ compositions: [{ id, reason }] }`.
  */
 export function readExceptions() {
   const json = JSON.parse(fs.readFileSync(exceptionsFile, "utf8"));
-  for (const key of ["upstreamTests", "compositions"]) {
+  for (const key of ["compositions"]) {
     if (!Array.isArray(json[key])) {
       throw new Error(`${exceptionsFile}: "${key}" must be an array`);
     }
@@ -136,9 +136,4 @@ export function readExceptions() {
     }
   }
   return json;
-}
-
-/** The key of an upstream test in known-exceptions.json and in reports. */
-export function testKey(file, ancestorTitles, title) {
-  return `${file} > ${[...ancestorTitles, title].join(" > ")}`;
 }

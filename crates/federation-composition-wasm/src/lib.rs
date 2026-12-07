@@ -1,39 +1,30 @@
-//! WebAssembly bindings of `federation_composition` for the TypeScript shim
-//! in `npm/src` (the npm package @graphql-hive/federation-composition-wasm). Everything JS-specific lives here and in the shim.
+//! WebAssembly bindings of `federation_composition`, for the npm package
+//! @graphql-hive/federation-composition-wasm (packages/federation-composition-wasm/). The API is the one of the Node-API addon
+//! (crates/federation-composition-napi, the npm package @graphql-hive/federation-composition-napi):
+//! each subgraph's SDL goes in as a string and is parsed in Rust, the supergraph SDL comes out.
 //!
-//! Conventions shared with `npm/src/runtime.ts`:
+//! Conventions shared with `packages/federation-composition-wasm/index.js`:
 //!
-//! * Structured arguments and results are JSON. AST nodes use the graphql-js
-//!   JSON form (`graphql_core` serde); the shim leaves out `loc` and the
-//!   deserializer ignores any `loc` left in. Arguments that carry documents
-//!   are UTF-8 bytes (`&[u8]`, a `Uint8Array` from `encodeJSON` in the shim):
-//!   wasm-bindgen copies those, while it re-encodes a `&str` argument one
-//!   character at a time in JS. A composition's supergraph document is
-//!   returned as bytes too, which the shim decodes only when it is read.
-//!   Small arguments and other results are strings.
-//! * A function that throws in TypeScript returns `Err` with a JSON string,
-//!   `ThrownError`, which the shim rethrows as `Error` (or `TypeError`...) or
-//!   `GraphQLError`. A JS exception thrown by a callback passed in (such as
-//!   `resolveName`) is rethrown unchanged.
-//! * A Rust panic traps the instance. The panic hook records the payload
-//!   first; the shim reads it with [`take_panic_message`], throws an `Error`
-//!   with that message and loads a fresh instance.
-//! * GraphQL errors that are results (composition errors) are JSON
-//!   `{ message, extensions? }` objects inside the result.
+//! * Arguments are JSON, as UTF-8 bytes (`&[u8]`, a `Uint8Array` the wrapper encodes): wasm-bindgen
+//!   copies those, while it re-encodes a `&str` argument in JS.
+//! * A composition is returned as a [`Composition`], kept on the Rust side: the wrapper reads its
+//!   errors or SDLs when JS asks for them, as the addon's `CompositionSuccess`.
+//! * What the library throws (and SDL that does not parse) is thrown as a JS `Error` with the
+//!   library's message, as the addon does.
+//! * A Rust panic traps the instance. The panic hook records the payload first; the wrapper reads
+//!   it with [`take_panic_message`], throws an `Error` with that message and loads a fresh
+//!   instance.
 
 use std::cell::RefCell;
 
-use serde::Serialize;
+use fc::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
+use federation_composition as fc;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
-mod convert;
-mod exports;
-
-pub use exports::*;
-
 // This crate is the final WebAssembly artifact, so it picks the allocator (the library crates
-// never do). Talc instead of the default dlmalloc: measured on the corpus through the shim,
-// 2-3% faster (huge-schema 304 -> 298 ms, test-suite geomean 0.302 -> 0.294 ms); rlsf was
+// never do). Talc instead of the default dlmalloc: measured on the corpus (through the former
+// graphql-js document API), 2-3% faster (huge-schema 304 -> 298 ms, test-suite geomean 0.302 -> 0.294 ms); rlsf was
 // slower than dlmalloc. Talc needs no `getrandom`. It grows the memory through `GeometricGrow`
 // instead of talc's own `WasmGrowAndExtend`, see there.
 #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
@@ -123,8 +114,8 @@ fn start() {
     }));
 }
 
-/// The message and location of the last panic, as JSON
-/// `{ message, location }`, or `undefined`. Clears it.
+/// The message and location of the last panic, as JSON `{ message, location }`, or `undefined`.
+/// Clears it.
 #[wasm_bindgen]
 pub fn take_panic_message() -> Option<String> {
     LAST_PANIC
@@ -132,158 +123,156 @@ pub fn take_panic_message() -> Option<String> {
         .map(|info| serde_json::to_string(&info).unwrap())
 }
 
-/// What a function that throws in TypeScript throws.
+type JsResult<T> = Result<T, JsValue>;
+
+/// A JS `Error` with `message`.
+fn js_error(message: &str) -> JsValue {
+    js_sys::Error::new(message).into()
+}
+
+fn from_json<'a, T: Deserialize<'a>>(what: &str, json: &'a [u8]) -> JsResult<T> {
+    serde_json::from_slice(json).map_err(|e| js_error(&format!("invalid {what}: {e}")))
+}
+
+/// A subgraph: `{ name, url?, sdl }`.
+#[derive(Deserialize)]
+struct Service {
+    name: String,
+    url: Option<String>,
+    sdl: String,
+}
+
+/// Upstream's `__internal` argument of `composeServices`: `{ disableValidationRules? }`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InternalOptions {
+    disable_validation_rules: Option<Vec<String>>,
+}
+
+/// A schema contract: `{ filter: { include, exclude }, removeUnreachableTypes? }`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SchemaContract {
+    filter: ContractFilter,
+    remove_unreachable_types: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct ContractFilter {
+    include: Vec<String>,
+    exclude: Vec<String>,
+}
+
+/// A composition error: the message and `extensions.code`.
 #[derive(Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum ThrownError {
-    /// `throw new Error(message)`, or a runtime error (`name` is then e.g. `"TypeError"`).
-    Error { name: String, message: String },
-    /// `throw new GraphQLError(message, { extensions })`.
-    #[serde(rename = "graphql")]
-    GraphQL {
-        message: String,
-        #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
-        extensions: serde_json::Map<String, serde_json::Value>,
-    },
+struct CompositionError<'a> {
+    message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'a str>,
 }
 
-impl ThrownError {
-    pub(crate) fn error(message: impl Into<String>) -> Self {
-        ThrownError::Error {
-            name: "Error".to_owned(),
-            message: message.into(),
+/// A composition's result: the crate's own `CompositionResult`, kept on the Rust side. Its SDLs
+/// are read when JS asks for them (index.js reads each once), and the public schema is the
+/// crate's own, descriptions included, not one rebuilt from the printed SDL.
+#[wasm_bindgen]
+pub struct Composition {
+    inner: fc::CompositionResult,
+}
+
+#[wasm_bindgen]
+impl Composition {
+    /// The errors of a failed composition, as JSON `{ message, code? }[]`, or `undefined`.
+    pub fn errors(&self) -> Option<String> {
+        match &self.inner {
+            fc::CompositionResult::Success(_) => None,
+            fc::CompositionResult::Failure(failure) => {
+                let errors: Vec<CompositionError> = failure
+                    .errors()
+                    .iter()
+                    .map(|e| CompositionError {
+                        message: &e.message,
+                        code: e.code(),
+                    })
+                    .collect();
+                Some(serde_json::to_string(&errors).unwrap())
+            }
         }
     }
 
-    pub(crate) fn graphql(error: federation_composition::graphql_core::GraphQLError) -> Self {
-        ThrownError::GraphQL {
-            message: error.message,
-            extensions: error.extensions.into_iter().collect(),
+    /// The supergraph SDL of a successful composition: upstream's `supergraphSdl` getter.
+    pub fn supergraph_sdl(&self) -> Option<String> {
+        match &self.inner {
+            fc::CompositionResult::Success(success) => Some(success.supergraph_sdl().to_string()),
+            fc::CompositionResult::Failure(_) => None,
+        }
+    }
+
+    /// The public schema's SDL of a successful composition: upstream's `publicSdl` getter.
+    /// Throws where upstream's `transformSupergraphToPublicSchema` throws.
+    pub fn public_sdl(&self) -> JsResult<Option<String>> {
+        match &self.inner {
+            fc::CompositionResult::Success(success) => success
+                .public_sdl()
+                .map(|sdl| Some(sdl.to_string()))
+                .map_err(|e| js_error(e.message())),
+            fc::CompositionResult::Failure(_) => Ok(None),
         }
     }
 }
 
-impl From<federation_composition::__internal::utils::js::JsError> for ThrownError {
-    fn from(e: federation_composition::__internal::utils::js::JsError) -> Self {
-        use federation_composition::__internal::utils::js::JsError;
-        match e {
-            JsError::Error { name, message } => ThrownError::Error {
-                name: name.to_owned(),
-                message,
-            },
-            JsError::GraphQL(e) => ThrownError::graphql(e),
-        }
-    }
+fn service_definitions(json: &[u8]) -> JsResult<Vec<fc::ServiceDefinition>> {
+    Ok(from_json::<Vec<Service>>("services", json)?
+        .into_iter()
+        .map(|s| fc::ServiceDefinition {
+            name: s.name,
+            url: s.url,
+            sdl: s.sdl,
+        })
+        .collect())
 }
 
-/// A thrown error of the library (its `JsError`, or the public `Error` that wraps one) as the
-/// value the shim rethrows.
-pub(crate) fn thrown(e: impl Into<federation_composition::__internal::utils::js::JsError>) -> JsValue {
-    ThrownError::from(e.into()).into()
-}
-
-impl From<ThrownError> for JsValue {
-    fn from(e: ThrownError) -> JsValue {
-        JsValue::from_str(&serde_json::to_string(&e).unwrap())
-    }
-}
-
-pub(crate) type JsResult<T> = Result<T, JsValue>;
-
-/// The deepest nesting of arrays and objects a JSON argument may have: enough for a document at
-/// the parser's nesting limit (`federation_composition::graphql_core::MAX_NESTING_DEPTH`), whose deepest levels (object
-/// values and selection sets) take three JSON levels each, inside the arguments' own structure.
-/// serde_json's default limit, 128 JSON levels, would reject documents graphql-js and the Rust
-/// parser accept (a list value 60 levels deep).
-pub(crate) const MAX_JSON_DEPTH: usize = 3 * federation_composition::graphql_core::MAX_NESTING_DEPTH + 64;
-
-/// Parses a JSON argument sent by the shim, either a string (`json.as_bytes()`) or the UTF-8
-/// bytes of one (`encodeJSON` in the shim, for documents).
+/// Parses each subgraph's SDL and composes them: upstream's `composeServices(services, __internal?)`.
 ///
-/// An argument nested deeper than [`MAX_JSON_DEPTH`] is an `Error`, found before parsing (which
-/// recurses once per level), and the parser's own recursion limit is off.
-pub(crate) fn from_json<T: serde::de::DeserializeOwned>(what: &str, json: &[u8]) -> JsResult<T> {
-    let invalid = |e: &dyn std::fmt::Display| -> JsValue {
-        ThrownError::error(format!("composition-wasm: invalid {what} argument: {e}")).into()
-    };
-    if json_depth_exceeds(json, MAX_JSON_DEPTH) {
-        return Err(invalid(&format_args!("nested deeper than {MAX_JSON_DEPTH} levels")));
-    }
-    // Checking the whole input once and parsing a `&str` is faster than `from_slice`, which
-    // checks every string it reads (~5% of a large document's parse). Invalid UTF-8 (which
-    // `TextEncoder` never produces) still goes through `from_slice`, which reports where it is.
-    let parsed = match std::str::from_utf8(json) {
-        Ok(json) => deserialize(serde_json::Deserializer::from_str(json)),
-        Err(_) => deserialize(serde_json::Deserializer::from_slice(json)),
-    };
-    parsed.map_err(|e| invalid(&e))
+/// Throws where upstream throws, and for SDL that does not parse.
+#[wasm_bindgen]
+pub fn compose_services(services_json: &[u8], internal_json: Option<Vec<u8>>) -> JsResult<Composition> {
+    let services = service_definitions(services_json)?;
+    // Only upstream's test suite passes `__internal`.
+    let internal = internal_json
+        .map(|json| from_json::<InternalOptions>("__internal", &json))
+        .transpose()?
+        .map(|i| CoreInternalOptions {
+            disable_validation_rules: i.disable_validation_rules,
+        });
+    // Each subgraph's SDL is parsed when composition reads it and the document dropped right after;
+    // a syntax error throws. The parser enforces the input limits (nesting depth).
+    let result = fc::__internal::compose::compose_services_sdl(&services, internal.as_ref())
+        .map_err(|e| js_error(e.message()))?;
+    drop(services);
+    Ok(Composition { inner: result })
 }
 
-/// `serde_json::from_str` without its recursion limit ([`from_json`] has checked the depth).
-fn deserialize<'de, R: serde_json::de::Read<'de>, T: serde::de::DeserializeOwned>(
-    mut deserializer: serde_json::Deserializer<R>,
-) -> serde_json::Result<T> {
-    deserializer.disable_recursion_limit();
-    let value = T::deserialize(&mut deserializer)?;
-    deserializer.end()?;
-    Ok(value)
-}
-
-/// Whether arrays and objects nest deeper than `max_depth` in `json` (brackets in strings do not
-/// count). Malformed JSON is left for the parser to report.
-fn json_depth_exceeds(json: &[u8], max_depth: usize) -> bool {
-    let mut depth = 0usize;
-    let mut in_string = false;
-    let mut escaped = false;
-    for &byte in json {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match byte {
-            b'"' => in_string = true,
-            b'[' | b'{' => {
-                depth += 1;
-                if depth > max_depth {
-                    return true;
-                }
-            }
-            b']' | b'}' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    false
-}
-
-/// Rejects a document nested deeper than the parser allows, as the library's public functions
-/// do (`federation_composition::graphql_core::check_nesting_depth`), before the binding recurses into it. Within
-/// [`MAX_JSON_DEPTH`] a document can be up to that many levels deep.
-pub(crate) fn check_nesting_depth(document: &federation_composition::graphql_core::Document) -> JsResult<()> {
-    federation_composition::graphql_core::check_nesting_depth(
-        document,
-        federation_composition::graphql_core::MAX_NESTING_DEPTH,
-    )
-    .map_err(|error| ThrownError::graphql(error).into())
-}
-
-/// Serializes a result for the shim.
-pub(crate) fn to_json<T: Serialize + ?Sized>(value: &T) -> String {
-    serde_json::to_string(value).expect("results serialize")
-}
-
-/// Serializes a result for the shim as UTF-8 bytes, which reach JS as a `Uint8Array` that the
-/// shim decodes only if it needs the value (the supergraph document of a composition).
-pub(crate) fn to_json_bytes<T: Serialize + ?Sized>(value: &T) -> Vec<u8> {
-    serde_json::to_vec(value).expect("results serialize")
-}
-
-/// A GraphQL error as the shim rebuilds it: `{ message, extensions? }`.
-pub(crate) fn graphql_error_json(error: &federation_composition::graphql_core::GraphQLError) -> serde_json::Value {
-    serde_json::to_value(error).unwrap()
+/// Parses each subgraph's SDL and composes the supergraph and its schema contracts in one go:
+/// upstream's `composeServicesWithContracts(services, contracts)`. Returns the supergraph's
+/// composition, then each contract's, in the order of the contracts.
+///
+/// Throws where upstream throws, and for SDL that does not parse.
+#[wasm_bindgen]
+pub fn compose_services_with_contracts(services_json: &[u8], contracts_json: &[u8]) -> JsResult<Vec<Composition>> {
+    let services = service_definitions(services_json)?;
+    let contracts: Vec<fc::SchemaContract> = from_json::<Vec<SchemaContract>>("contracts", contracts_json)?
+        .into_iter()
+        .map(|c| fc::SchemaContract {
+            filter: fc::SchemaContractFilter::new(c.filter.include, c.filter.exclude),
+            remove_unreachable_types: c.remove_unreachable_types,
+        })
+        .collect();
+    let result = fc::compose_services_with_contracts(&services, &contracts).map_err(|e| js_error(e.message()))?;
+    drop(services);
+    let mut out = Vec::with_capacity(1 + result.contracts.len());
+    out.push(Composition {
+        inner: result.supergraph,
+    });
+    out.extend(result.contracts.into_iter().map(|inner| Composition { inner }));
+    Ok(out)
 }

@@ -8,7 +8,7 @@ repository.workspace = true
 rust-version = "1.88"
 authors.workspace = true
 # Not published to crates.io: it ships in the npm package @graphql-hive/federation-composition-napi
-# (napi/), released together with the WebAssembly package by .github/workflows/npm-publish.yml.
+# (packages/federation-composition-napi/), released together with the WebAssembly package by .github/workflows/npm-publish.yml.
 publish = false
 description = "Node-API (napi-rs) bindings of federation_composition: SDL strings in, supergraph SDL out"
 

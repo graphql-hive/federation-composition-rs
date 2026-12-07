@@ -1,0 +1,48 @@
+{
+  "name": "@graphql-hive/federation-composition",
+  "version": "0.0.0",
+  "description": "Apollo Federation composition from the Rust port of @theguild/federation-composition: the native Node-API addon where it has a binary, WebAssembly everywhere else, browsers included",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/graphql-hive/federation-composition-rs.git",
+    "directory": "packages/federation-composition"
+  },
+  "keywords": [
+    "graphql",
+    "federation",
+    "graphql-federation",
+    "napi",
+    "webassembly"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "browser": "./browser.mjs",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "browser.mjs",
+    "index.d.ts",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mts"
+  },
+  "dependencies": {
+    "@graphql-hive/federation-composition-napi": "workspace:*",
+    "@graphql-hive/federation-composition-wasm": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
