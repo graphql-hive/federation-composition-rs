@@ -13,7 +13,7 @@ release recorded in [`UPSTREAM`](../UPSTREAM).
 ## The crates and how they depend on each other
 
 ```
-federation-composition (with graphql_core)  <--  federation-composition-wasm  <--  packages/federation-composition-wasm/ (index.js)
+hive-federation-composition (with graphql_core)  <--  hive-federation-composition-wasm  <--  packages/federation-composition-wasm/ (index.js)
 ```
 
 | Crate or package                                                                   | Ports                                                                                    | Notes                                                                                                                                                                       |
@@ -220,7 +220,7 @@ these are the rules contributors most often need:
   function whose TypeScript can throw returns `JsResult<T>`. A `catch` becomes a match on the
   `Err`, and it must catch what JavaScript would, including runtime `TypeError`s from reading a
   property of `undefined`. A throw that nothing in upstream's `src/` catches reaches the caller:
-  the crate root's functions return it as `federation_composition::Error`, which keeps the
+  the crate root's functions return it as `hive_federation_composition::Error`, which keeps the
   `JsError` unchanged. Never `unwrap()` a value derived from user input unless the TypeScript also
   crashes there.
 - **Error messages are compared verbatim** by upstream's tests. Copy them exactly.

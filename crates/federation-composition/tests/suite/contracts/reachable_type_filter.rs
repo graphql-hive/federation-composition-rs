@@ -2,7 +2,7 @@
 
 use crate::shared::*;
 
-use federation_composition::__internal::contracts::reachable_type_filter::{
+use hive_federation_composition::__internal::contracts::reachable_type_filter::{
     add_directive_on_types, get_reachable_types, AddDirectiveOnTypesArgs,
 };
 

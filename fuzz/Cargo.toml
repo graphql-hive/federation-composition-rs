@@ -1,7 +1,7 @@
 # cargo-fuzz targets (`cargo +nightly fuzz run <target>`; fuzz/README.md). A workspace of its own,
 # so the main workspace's builds, lints and `Cargo.lock` never see libFuzzer.
 [package]
-name = "federation-composition-fuzz"
+name = "hive-federation-composition-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2021"
@@ -12,7 +12,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-federation-composition = { path = "../crates/federation-composition" }
+hive-federation-composition = { path = "../crates/federation-composition" }
 
 [workspace]
 members = ["."]

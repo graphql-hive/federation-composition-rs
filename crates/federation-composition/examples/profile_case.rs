@@ -1,16 +1,16 @@
 //! Composes one corpus case in a loop so a sampling profiler can attach (see `bench/profile.sh`).
 //!
-//! `cargo run -p federation-composition --release --example profile_case -- <case-id> <seconds>`
+//! `cargo run -p hive-federation-composition --release --example profile_case -- <case-id> <seconds>`
 
 // Opt in with `--features mimalloc`. The library never sets a global allocator; final artifacts do.
 #[cfg(feature = "mimalloc")]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-use federation_composition::__internal::compose::compose_services;
-use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
-use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
-use federation_composition::graphql_core::Document;
+use hive_federation_composition::__internal::compose::compose_services;
+use hive_federation_composition::__internal::compose::ParsedService as ServiceDefinition;
+use hive_federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
+use hive_federation_composition::graphql_core::Document;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 

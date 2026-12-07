@@ -1,20 +1,20 @@
-# federation-composition
+# hive-federation-composition
 
 A Rust port of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition), the Apollo Federation v1/v2 schema composition library by [The Guild](https://the-guild.dev). Given a set of subgraph schemas, it validates them and composes the supergraph schema, with the same output and error messages as the TypeScript library: the supergraph SDL is byte for byte what the TypeScript produces, and errors have the same message, `extensions.code` and order.
 
-GraphQL documents are parsed and printed with the `federation_composition::graphql_core` module, a port of graphql-js 17.0.2.
+GraphQL documents are parsed and printed with the `hive_federation_composition::graphql_core` module, a port of graphql-js 17.0.2.
 
 ## Usage
 
 ```toml
 [dependencies]
-federation-composition = "0.1"
+hive-federation-composition = "0.1"
 ```
 
 Compose two subgraphs into a supergraph:
 
 ```rust
-use federation_composition::{compose_services, CompositionResult, ServiceDefinition};
+use hive_federation_composition::{compose_services, CompositionResult, ServiceDefinition};
 
 let users = ServiceDefinition::new(
     "users",
@@ -67,7 +67,7 @@ match compose_services(&[users, reviews])? {
 When the subgraphs do not compose, the result is a `CompositionResult::Failure` whose errors carry the TypeScript library's message and code:
 
 ```rust
-use federation_composition::{compose_services, ServiceDefinition};
+use hive_federation_composition::{compose_services, ServiceDefinition};
 
 let result = compose_services(&[
     ServiceDefinition::new("a", "type Query { price: Int }"),
@@ -91,7 +91,7 @@ There are two kinds of errors, as in the TypeScript library:
 ### Schema contracts
 
 ```rust
-use federation_composition::{compose_schema_contract, SchemaContractFilter, ServiceDefinition};
+use hive_federation_composition::{compose_schema_contract, SchemaContractFilter, ServiceDefinition};
 
 let products = ServiceDefinition::new(
     "products",

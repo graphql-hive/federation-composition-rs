@@ -6,11 +6,11 @@
 //! The tests run on threads with a 2 MiB stack, the default of a spawned thread, so they fail
 //! the same way under any `RUST_MIN_STACK`.
 
-use federation_composition::graphql_core::{
+use hive_federation_composition::graphql_core::{
     check_nesting_depth, parse, parse_with_options, Definition, Directive, Document, ListType, NamedType, ParseOptions,
     Type, Value, Variable, MAX_NESTING_DEPTH,
 };
-use federation_composition::{CompositionResult, Error, ServiceDefinition};
+use hive_federation_composition::{CompositionResult, Error, ServiceDefinition};
 
 const HEADER: &str =
     "extend schema @link(url: \"https://specs.apollo.dev/federation/v2.3\", import: [\"@key\", \"@shareable\", \"@tag\"])\n";
@@ -28,8 +28,8 @@ fn on_small_stack(test: impl FnOnce() + Send + 'static) {
 /// Composes documents built in code, as the WebAssembly bindings' `composeServices` does with
 /// graphql-js documents: the nesting limit is checked first, then the documents are composed.
 fn compose_documents(documents: Vec<Document>) -> Result<CompositionResult, Error> {
-    use federation_composition::__internal::compose::{compose_services, ParsedService};
-    use federation_composition::__internal::utils::js::JsError;
+    use hive_federation_composition::__internal::compose::{compose_services, ParsedService};
+    use hive_federation_composition::__internal::utils::js::JsError;
     let services = documents
         .into_iter()
         .zip(["a", "b", "c", "d"])
@@ -74,7 +74,7 @@ fn thrown(result: Result<CompositionResult, Error>) -> String {
 fn field_definitions(
     document: &mut Document,
     index: usize,
-) -> &mut Vec<federation_composition::graphql_core::FieldDefinition> {
+) -> &mut Vec<hive_federation_composition::graphql_core::FieldDefinition> {
     match &mut document.definitions[index] {
         Definition::ObjectTypeDefinition(object) => &mut object.fields,
         other => panic!("not an object type: {other:?}"),
@@ -103,7 +103,7 @@ fn variable_as_a_directive_argument_throws() {
     ))
     .unwrap();
     field_definitions(&mut document, 2)[0].directives[0].arguments[0].value = Value::Variable(Variable {
-        name: federation_composition::graphql_core::Name::new("x"),
+        name: hive_federation_composition::graphql_core::Name::new("x"),
     });
     assert_eq!(
         thrown(compose_documents(vec![document])),
@@ -279,9 +279,9 @@ fn long_chain_of_object_types_composes() {
         );
         let result = compose(&[&sdl]).expect("a composition result");
         assert!(result.is_success(), "{:?}", messages(&result));
-        let filter = federation_composition::SchemaContractFilter::new(["public"], Vec::<String>::new());
+        let filter = hive_federation_composition::SchemaContractFilter::new(["public"], Vec::<String>::new());
         let services = [ServiceDefinition::new("a", sdl.clone())];
-        let contract = federation_composition::compose_schema_contract(&services, &filter, true, None).unwrap();
+        let contract = hive_federation_composition::compose_schema_contract(&services, &filter, true, None).unwrap();
         assert!(contract.is_success(), "{:?}", messages(&contract));
     });
 }

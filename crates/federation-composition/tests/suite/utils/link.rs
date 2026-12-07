@@ -2,7 +2,7 @@
 
 use crate::shared::*;
 
-use federation_composition::FederatedLink;
+use hive_federation_composition::FederatedLink;
 
 /// `trimMultiline(str)`.
 fn trim_multiline(str: &str) -> String {

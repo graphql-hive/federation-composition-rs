@@ -19,12 +19,12 @@ use crate::graphql_core::error::GraphQLError;
 /// The `Err` message is `AST nesting depth exceeds {max_depth}.`
 ///
 /// ```
-/// use federation_composition::graphql_core::{check_nesting_depth, parse, MAX_NESTING_DEPTH};
+/// use hive_federation_composition::graphql_core::{check_nesting_depth, parse, MAX_NESTING_DEPTH};
 ///
 /// let document = parse("{ a { b } }")?;
 /// assert!(check_nesting_depth(&document, MAX_NESTING_DEPTH).is_ok());
 /// assert!(check_nesting_depth(&document, 1).is_err());
-/// # Ok::<(), federation_composition::graphql_core::GraphQLError>(())
+/// # Ok::<(), hive_federation_composition::graphql_core::GraphQLError>(())
 /// ```
 pub fn check_nesting_depth<'a>(node: impl Into<NodeRef<'a>>, max_depth: usize) -> Result<(), GraphQLError> {
     let mut stack: Vec<(NodeRef<'a>, usize)> = vec![(node.into(), 0)];

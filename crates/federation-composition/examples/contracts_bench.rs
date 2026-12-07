@@ -8,12 +8,14 @@
 //! `public` and excludes `t{i}` (odd `i`). Every way's results are checked to be identical before
 //! timing.
 //!
-//!   cargo run -p federation-composition --release --features mimalloc --example contracts_bench -- bench/fixtures/large-graph 10
+//!   cargo run -p hive-federation-composition --release --features mimalloc --example contracts_bench -- bench/fixtures/large-graph 10
 
 use std::time::Instant;
 
-use federation_composition::graphql_core::{parse, print, Argument, Definition, Directive, FieldDefinition, Value};
-use federation_composition::{
+use hive_federation_composition::graphql_core::{
+    parse, print, Argument, Definition, Directive, FieldDefinition, Value,
+};
+use hive_federation_composition::{
     compose_schema_contract, compose_services, compose_services_with_contracts, extract_link_implementations,
     ComposeSchemaContractOptions, CompositionResult, SchemaContract, SchemaContractFilter, ServiceDefinition,
 };

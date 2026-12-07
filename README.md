@@ -14,16 +14,16 @@ own test suite performs (see [Correctness](#correctness) and [Staying in sync wi
 
 | Package                                                                             | Language   | What it is                                                                                                                                                                                                                                                             |
 | ----------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`federation-composition`](crates/federation-composition)                           | Rust       | The composition library: a module-for-module port of upstream's `src/`, and in its `graphql_core` module the part of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2 it needs: AST, lexer, parser, printer, visitor, and `buildSchema`/`assertValidSchema`. |
+| [`hive-federation-composition`](crates/federation-composition)                      | Rust       | The composition library: a module-for-module port of upstream's `src/`, and in its `graphql_core` module the part of [graphql-js](https://github.com/graphql/graphql-js) 17.0.2 it needs: AST, lexer, parser, printer, visitor, and `buildSchema`/`assertValidSchema`. |
 | [`@graphql-hive/federation-composition`](packages/federation-composition)           | JavaScript | The one to install from JavaScript: the Node-API addon where it has a binary, WebAssembly everywhere else. Same API as the two below.                                                                                                                                  |
 | [`@graphql-hive/federation-composition-wasm`](packages/federation-composition-wasm) | JavaScript | The library compiled to WebAssembly, with the API of the Node-API addon: `composeServices` on SDL strings, on any platform.                                                                                                                                            |
 | [`@graphql-hive/federation-composition-napi`](packages/federation-composition-napi) | JavaScript | The library as a native Node-API addon (Linux x64/arm64 with glibc, macOS arm64): `composeServices` on SDL strings.                                                                                                                                                    |
 
-### federation-composition
+### hive-federation-composition
 
 ```toml
 [dependencies]
-federation-composition = "0.1"
+hive-federation-composition = "0.1"
 ```
 
 The subgraph schemas are SDL strings, parsed during composition; `compose_services` returns the
@@ -31,7 +31,7 @@ supergraph or the composition errors.
 
 ```rust
 // README example: compose
-use federation_composition::{compose_services, CompositionResult, ServiceDefinition};
+use hive_federation_composition::{compose_services, CompositionResult, ServiceDefinition};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let services = vec![ServiceDefinition::new(
@@ -53,16 +53,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The other functions upstream's `src/index.ts` exports (`validate`, `compose_schema_contract`,
 `sort_sdl`, `transform_supergraph_to_public_schema`, ...) are at the crate root under their
 snake_case names; the [crate README](crates/federation-composition/README.md#api) maps each
-one. The Rust examples in this README run as doctests of `federation-composition`.
+one. The Rust examples in this README run as doctests of `hive-federation-composition`.
 
 ### graphql_core
 
-The graphql-js port is the `federation_composition::graphql_core` module. Parsing, printing and
+The graphql-js port is the `hive_federation_composition::graphql_core` module. Parsing, printing and
 schema validation behave like graphql-js, including its error messages:
 
 ```rust
 // README example: graphql_core
-use federation_composition::graphql_core;
+use hive_federation_composition::graphql_core;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let document = graphql_core::parse("type Query { hello: String }")?;

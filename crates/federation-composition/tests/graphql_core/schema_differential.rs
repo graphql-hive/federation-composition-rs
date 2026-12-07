@@ -6,13 +6,13 @@
 
 use std::sync::OnceLock;
 
-use federation_composition::graphql_core::__internal::is_introspection_type;
-use federation_composition::graphql_core::__internal::jsutils::JsValue;
-use federation_composition::graphql_core::__internal::r#type::definition::{
+use hive_federation_composition::graphql_core::__internal::is_introspection_type;
+use hive_federation_composition::graphql_core::__internal::jsutils::JsValue;
+use hive_federation_composition::graphql_core::__internal::r#type::definition::{
     argument_default, input_field_default, DefaultInput,
 };
-use federation_composition::graphql_core::{assert_valid_schema, build_schema, print, validate_schema};
-use federation_composition::graphql_core::{GraphQLArgument, GraphQLNamedType, GraphQLSchema};
+use hive_federation_composition::graphql_core::{assert_valid_schema, build_schema, print, validate_schema};
+use hive_federation_composition::graphql_core::{GraphQLArgument, GraphQLNamedType, GraphQLSchema};
 use serde_json::{json, Value as Json};
 
 fn corpus() -> &'static Json {

@@ -4,9 +4,9 @@
 //! a document), `sortSDL` (the library's) and graphql-js `print`; then the printed strings are
 //! compared for equality or containment.
 
-use federation_composition::__internal::graphql::sort_sdl::sort_sdl;
-use federation_composition::__internal::utils::js::JsError;
-use federation_composition::graphql_core::{Definition, Document};
+use hive_federation_composition::__internal::graphql::sort_sdl::sort_sdl;
+use hive_federation_composition::__internal::utils::js::JsError;
+use hive_federation_composition::graphql_core::{Definition, Document};
 
 /// A value `toEqualGraphQL`/`toContainGraphQL` accept: a string, a `DocumentNode`, or a
 /// type-system definition node. `Option::None` is `undefined`, which the matchers reject the
@@ -17,7 +17,7 @@ pub trait GraphQLValue {
 }
 
 fn parse_or_panic(source: &str) -> Document {
-    match federation_composition::graphql_core::parse(source) {
+    match hive_federation_composition::graphql_core::parse(source) {
         Ok(document) => document,
         Err(error) => panic!("parse threw: {}\n{source}", error.message),
     }
@@ -95,7 +95,7 @@ fn printed(received: impl GraphQLValue, expected: impl GraphQLValue) -> Result<(
         .ensure_document_node()
         .map_err(|()| "expected value is not a string or AST node")?;
     let print_sorted = |document: &Document| match sort_sdl(document) {
-        Ok(sorted) => federation_composition::graphql_core::print(&sorted),
+        Ok(sorted) => hive_federation_composition::graphql_core::print(&sorted),
         Err(error) => panic!("sortSDL threw: {}", error.to_js_string()),
     };
     Ok((print_sorted(&received), print_sorted(&expected)))

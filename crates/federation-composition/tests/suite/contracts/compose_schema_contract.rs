@@ -2,8 +2,8 @@
 
 use crate::shared::*;
 
-use federation_composition::__internal::contracts::schema_contract::compose_schema_contract;
-use federation_composition::ComposeSchemaContractOptions;
+use hive_federation_composition::__internal::contracts::schema_contract::compose_schema_contract;
+use hive_federation_composition::ComposeSchemaContractOptions;
 
 // TS: the spec file's top-level `describe` block has the file's name.
 #[allow(clippy::module_inception)]

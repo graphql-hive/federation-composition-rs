@@ -3,7 +3,7 @@
 //! `pnpm conformance`) and compares the Rust output with the recorded TypeScript output.
 //!
 //! Ignored by default because the corpus is generated, not committed:
-//! `pnpm conformance --only=capture && cargo test -p federation-composition --release --test corpus -- --ignored`
+//! `pnpm conformance --only=capture && cargo test -p hive-federation-composition --release --test corpus -- --ignored`
 //! (`pnpm conformance` runs both). The corpus is `conformance/out/corpus.jsonl`, or the file
 //! named by `CONFORMANCE_CORPUS`. Compositions listed under `compositions` in
 //! `conformance/known-exceptions.json` (or the file named by `CONFORMANCE_EXCEPTIONS`) may
@@ -11,12 +11,12 @@
 //! Writes every mismatch to `target/corpus-mismatches.jsonl` and the counts to
 //! `target/corpus-summary.json`.
 
-use federation_composition::__internal::compose::compose_services;
-use federation_composition::__internal::compose::ParsedService as ServiceDefinition;
-use federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
-use federation_composition::__internal::utils::js::JsError;
-use federation_composition::graphql_core::Document;
-use federation_composition::CompositionResult;
+use hive_federation_composition::__internal::compose::compose_services;
+use hive_federation_composition::__internal::compose::ParsedService as ServiceDefinition;
+use hive_federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
+use hive_federation_composition::__internal::utils::js::JsError;
+use hive_federation_composition::graphql_core::Document;
+use hive_federation_composition::CompositionResult;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;

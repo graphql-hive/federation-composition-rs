@@ -1,6 +1,6 @@
 //! Port of the TypeScript test suite (`__tests__/**/*.spec.ts`) to Rust, guild side only.
 //!
-//! One integration test binary: `cargo test -p federation-composition --test suite`.
+//! One integration test binary: `cargo test -p hive-federation-composition --test suite`.
 //! The module tree mirrors `__tests__/` (`__tests__/supergraph/errors/FIELD_TYPE_MISMATCH.spec.ts`
 //! is `supergraph/errors/field_type_mismatch.rs`). `src/specifications/link.spec.ts` is ported
 //! by the unit tests in `crates/federation-composition/src/specifications/link.rs`.

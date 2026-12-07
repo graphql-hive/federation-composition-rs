@@ -1,4 +1,4 @@
-//! WebAssembly bindings of `federation_composition`, for the npm package
+//! WebAssembly bindings of `hive_federation_composition`, for the npm package
 //! @graphql-hive/federation-composition-wasm (packages/federation-composition-wasm/). The API is the one of the Node-API addon
 //! (crates/federation-composition-napi, the npm package @graphql-hive/federation-composition-napi):
 //! each subgraph's SDL goes in as a string and is parsed in Rust, the supergraph SDL comes out.
@@ -18,7 +18,7 @@
 use std::cell::RefCell;
 
 use fc::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
-use federation_composition as fc;
+use hive_federation_composition as fc;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 

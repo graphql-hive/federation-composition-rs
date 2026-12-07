@@ -1,13 +1,13 @@
 // Times both printers on parsed documents: graphql-js `print` over every subgraph SDL of a
 // fixture, and the supergraph printer over the fixture's composed supergraph. Counts allocations.
 //
-//   cargo run -p federation-composition --release --example print_bench -- bench/fixtures/edge0 5
+//   cargo run -p hive-federation-composition --release --example print_bench -- bench/fixtures/edge0 5
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
-use federation_composition::graphql_core::parse;
-use federation_composition::{compose_services, CompositionResult, ServiceDefinition};
+use hive_federation_composition::graphql_core::parse;
+use hive_federation_composition::{compose_services, CompositionResult, ServiceDefinition};
 
 struct Counting;
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
@@ -75,7 +75,7 @@ fn main() {
     let docs: Vec<_> = sdls.iter().map(|(_, s)| parse(s).unwrap()).collect();
     time("graphql_core::print subgraphs", runs, || {
         docs.iter()
-            .map(|d| federation_composition::graphql_core::print(d).len())
+            .map(|d| hive_federation_composition::graphql_core::print(d).len())
             .sum()
     });
 
@@ -88,9 +88,9 @@ fn main() {
     };
     let supergraph = parse(success.supergraph_sdl()).unwrap();
     time("supergraph printer", runs, || {
-        federation_composition::__internal::graphql::printer::print(&supergraph).len()
+        hive_federation_composition::__internal::graphql::printer::print(&supergraph).len()
     });
     time("graphql_core::print supergraph", runs, || {
-        federation_composition::graphql_core::print(&supergraph).len()
+        hive_federation_composition::graphql_core::print(&supergraph).len()
     });
 }

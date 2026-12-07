@@ -30,7 +30,7 @@ function run(cmd, args, cwd = repo) {
 run("cargo", [
   "build",
   "-p",
-  "federation-composition-wasm",
+  "hive-federation-composition-wasm",
   "--target",
   "wasm32-unknown-unknown",
   ...(dev ? [] : ["--release"]),
@@ -63,7 +63,7 @@ const wasmFile = path.join(
   repo,
   "target/wasm32-unknown-unknown",
   profile,
-  "federation_composition_wasm.wasm",
+  "hive_federation_composition_wasm.wasm",
 );
 run("wasm-bindgen", ["--target", "nodejs", "--out-dir", out, wasmFile]);
 
@@ -76,20 +76,20 @@ const sameWasm = (name) =>
   fs
     .readFileSync(path.join(out, name))
     .equals(fs.readFileSync(path.join(web, name)));
-if (!sameWasm("federation_composition_wasm_bg.wasm")) {
+if (!sameWasm("hive_federation_composition_wasm_bg.wasm")) {
   console.error(
     "wasm-bindgen wrote different .wasm files for the nodejs and web targets",
   );
   process.exit(1);
 }
 fs.renameSync(
-  path.join(web, "federation_composition_wasm.js"),
-  path.join(out, "federation_composition_wasm.web.js"),
+  path.join(web, "hive_federation_composition_wasm.js"),
+  path.join(out, "hive_federation_composition_wasm.web.js"),
 );
 fs.rmSync(web, { recursive: true });
 
 const wasmOpt = spawnSync("wasm-opt", ["--version"], { env });
-const bindgenWasm = path.join(out, "federation_composition_wasm_bg.wasm");
+const bindgenWasm = path.join(out, "hive_federation_composition_wasm_bg.wasm");
 if (!dev && wasmOpt.status === 0) {
   run("wasm-opt", [
     "-O3",

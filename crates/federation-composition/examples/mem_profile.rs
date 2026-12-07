@@ -1,6 +1,6 @@
 //! Heap profile of one composition of a directory of `.graphqls` subgraphs.
 //!
-//! `cargo run -p federation-composition --release --example mem_profile -- <dir> [pause-at-MB] [pause-secs]`
+//! `cargo run -p hive-federation-composition --release --example mem_profile -- <dir> [pause-at-MB] [pause-secs]`
 //!
 //! Prints live heap bytes every 100 ms and the peak. With `pause-at-MB`, the first allocation that
 //! takes the live heap past it sleeps `pause-secs` (default 20) so `malloc_history -callTree` can
@@ -16,7 +16,7 @@ use std::alloc::System as Inner;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-use federation_composition::ServiceDefinition;
+use hive_federation_composition::ServiceDefinition;
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
@@ -116,10 +116,10 @@ fn main() {
             }
         }
     });
-    let result = federation_composition::compose_services(&services).expect("no throw");
+    let result = hive_federation_composition::compose_services(&services).expect("no throw");
     DONE.store(true, Relaxed);
     sampler.join().unwrap();
-    let ok = matches!(result, federation_composition::CompositionResult::Success(_));
+    let ok = matches!(result, hive_federation_composition::CompositionResult::Success(_));
     eprintln!(
         "composed (success={ok}) in {:.2}s: peak {:.1} MB ({:.1} MB above inputs), result live {:.1} MB",
         start.elapsed().as_secs_f64(),

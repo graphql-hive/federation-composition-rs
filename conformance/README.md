@@ -37,7 +37,7 @@ Conformance with upstream v0.27.0 (6272ad80299b):
    `{ id, source: "tests" | "fixture", services, internal?, success, expected }`, where `id` is a
    hash of the input and `expected` is the TypeScript output (`{ supergraphSdl, publicSdl }` or
    `{ errors: [{ message, code }] }`).
-3. **native.** Runs `cargo test -p federation-composition --release --test corpus -- --ignored`
+3. **native.** Runs `cargo test -p hive-federation-composition --release --test corpus -- --ignored`
    ([`tests/corpus.rs`](../crates/federation-composition/tests/corpus.rs)), which composes every
    corpus case with the native Rust and requires the output to equal `expected` exactly. Mismatches
    go to `target/corpus-mismatches.jsonl`, the counts to `target/corpus-summary.json`.

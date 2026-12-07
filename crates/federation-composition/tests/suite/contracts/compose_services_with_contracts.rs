@@ -2,14 +2,14 @@
 
 use crate::shared::*;
 
-use federation_composition::__internal::compose::compose_services as library_compose_services;
-use federation_composition::__internal::contracts::schema_contract::{
+use hive_federation_composition::__internal::compose::compose_services as library_compose_services;
+use hive_federation_composition::__internal::contracts::schema_contract::{
     compose_schema_contract, compose_services_with_contracts,
 };
-use federation_composition::graphql_core::{
+use hive_federation_composition::graphql_core::{
     visit_edit, Argument, Directive, EditAction, EditVisitor, Kind, NodeRef, Value, VisitInfo,
 };
-use federation_composition::{extract_link_implementations, ComposedWithContracts, SchemaContract};
+use hive_federation_composition::{extract_link_implementations, ComposedWithContracts, SchemaContract};
 
 type Service = ServiceDefinition;
 
@@ -611,10 +611,10 @@ fn create_random(mut seed: u32) -> impl FnMut() -> f64 {
 /// `addRandomTags(typeDefs, random, density)`: adds `@tag(name: "a" | "b" | "c")` to a share
 /// (`density`) of types, fields, arguments and enum values.
 fn add_random_tags(
-    type_defs: &federation_composition::graphql_core::Document,
+    type_defs: &hive_federation_composition::graphql_core::Document,
     random: &mut dyn FnMut() -> f64,
     density: f64,
-) -> federation_composition::graphql_core::Document {
+) -> hive_federation_composition::graphql_core::Document {
     let tag_directive_name = extract_link_implementations(type_defs)
         .unwrap()
         .resolve_import_name("https://specs.apollo.dev/federation", "@tag");

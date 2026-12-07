@@ -46,7 +46,7 @@ pub use compose::{
 /// with the same name, and for SDL that does not parse.
 ///
 /// ```
-/// use federation_composition::{compose_services, ServiceDefinition};
+/// use hive_federation_composition::{compose_services, ServiceDefinition};
 ///
 /// let users = ServiceDefinition::new(
 ///     "users",
@@ -114,7 +114,7 @@ pub use utils::link::{
 /// `Err` where upstream throws: an invalid `url` or `import` argument of a `@link`.
 ///
 /// ```
-/// use federation_composition::{extract_link_implementations, graphql_core, LinkVersion};
+/// use hive_federation_composition::{extract_link_implementations, graphql_core, LinkVersion};
 ///
 /// let type_defs = graphql_core::parse(
 ///     r#"

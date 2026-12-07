@@ -18,8 +18,8 @@ This repository does not contain the TypeScript. `pnpm conformance` checks upstr
 
 | Crate | Purpose |
 |---|---|
-| `crates/federation-composition/src/graphql_core` (`federation_composition::graphql_core`) | Port of graphql-js 17.0.2's language layer: AST, lexer, parser, printer, visitor, `stripIgnoredCharacters`, `GraphQLError`, specified scalars/directives; and of `buildSchema`/`buildASTSchema` (with the SDL validation rules) and `validateSchema`/`assertValidSchema`, with the type system they build (`type/`, `utilities/`, `validation/`, `execution/values`, `jsutils/`, mirroring graphql-js's files). |
-| `crates/federation-composition` (`federation_composition`) | Port of `src/`. The graphql-js port is its `graphql_core` module, not `graphql`, because `crate::graphql` is the port of `src/graphql/`. |
+| `crates/federation-composition/src/graphql_core` (`hive_federation_composition::graphql_core`) | Port of graphql-js 17.0.2's language layer: AST, lexer, parser, printer, visitor, `stripIgnoredCharacters`, `GraphQLError`, specified scalars/directives; and of `buildSchema`/`buildASTSchema` (with the SDL validation rules) and `validateSchema`/`assertValidSchema`, with the type system they build (`type/`, `utilities/`, `validation/`, `execution/values`, `jsutils/`, mirroring graphql-js's files). |
+| `crates/federation-composition` (`hive_federation_composition`) | Port of `src/`. The graphql-js port is its `graphql_core` module, not `graphql`, because `crate::graphql` is the port of `src/graphql/`. |
 | `crates/federation-composition-wasm` | wasm-bindgen bindings, wrapped by `packages/federation-composition-wasm/index.js`. |
 | `packages/federation-composition-wasm/` | The npm package `@graphql-hive/federation-composition-wasm` (`index.js`, `index.d.ts`), backed by the WebAssembly build. Its API is the one of the Node-API addon (`crates/federation-composition-napi`, `packages/federation-composition-napi/`): `composeServices` and `composeServicesWithContracts`, SDL strings in, `{ supergraphSdl, publicSdl }` or `{ errors }` out. The wasm crate and `packages/federation-composition-wasm/index.js` must keep the same API as the napi crate and `packages/federation-composition-napi/index.js`. |
 | `conformance/` | The upstream conformance check and watcher ([conformance/README.md](../conformance/README.md)). |
@@ -61,8 +61,8 @@ Use rustup's toolchain (Homebrew's cargo is first on PATH and has no wasm32 std)
 export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"
 ```
 
-`cargo build -p federation-composition`, and before calling a module done,
-`cargo build --release --target wasm32-unknown-unknown -p federation-composition`.
+`cargo build -p hive-federation-composition`, and before calling a module done,
+`cargo build --release --target wasm32-unknown-unknown -p hive-federation-composition`.
 Linking a wasm32 `cdylib` (the bindings) runs rustup's `rust-lld`, which on macOS
 finds `libLLVM.dylib` only with
 `DYLD_FALLBACK_LIBRARY_PATH=$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/lib`
@@ -241,7 +241,7 @@ whose TS can throw (directly, via `ensureValue`, `parseFields`, the `getOrCreate
 
 **Public API.** The modules are private. `lib.rs` re-exports `src/index.ts`'s export list at the
 crate root with Rust naming: functions that can throw are wrappers returning
-`Result<_, federation_composition::Error>` (`error.rs`, a newtype over `JsError` that
+`Result<_, hive_federation_composition::Error>` (`error.rs`, a newtype over `JsError` that
 converts both ways without loss, so the bindings rethrow the same JS error), and their
 `__internal` options are dropped. Methods of public types return `Error` too
 (`CompositionSuccess::public_sdl`, `FederatedLinkUrl::from_url`); inside the crate `?` converts
@@ -371,7 +371,7 @@ The port matches the upstream release in `UPSTREAM` (v0.28.0).
 | Build, no warnings | `cargo build --workspace` and `cargo build --release --target wasm32-unknown-unknown --workspace` | 0 warnings |
 | Format and lints | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | Rust unit and differential tests | `cargo test --workspace` | all pass; includes the robustness tests (`tests/robustness.rs` and `tests/graphql_core/robustness.rs`: the nesting limits, long chains of types, and inputs that once panicked) and the `graphql_core` module's differential tests against graphql-js (`tests/graphql_core/`). Their expected values are generated from the upstream checkout (graphql-js 17.0.2 and upstream's test documents), so run `pnpm conformance` first, then `node crates/federation-composition/tests/graphql_core/gen-corpus.mts` (`crates/federation-composition/tests/graphql_core/corpus.json`) and `node crates/federation-composition/tests/graphql_core/gen-schema-corpus.mts [corpus.jsonl]` (`crates/federation-composition/tests/graphql_core/schema-corpus.json`, from the conformance corpus by default); 1,992 schemas identical to graphql-js on 2026-11-19 |
-| The ported test suite | `cargo test -p federation-composition --test suite` (plus the `src/specifications/link.rs` unit tests) | 3,841 passed, 17 ignored on 2026-12-02 (per-file counts under "Rust test suite") |
+| The ported test suite | `cargo test -p hive-federation-composition --test suite` (plus the `src/specifications/link.rs` unit tests) | 3,841 passed, 17 ignored on 2026-12-02 (per-file counts under "Rust test suite") |
 | Rust vs TS on every composition upstream's test suite runs | `pnpm conformance` (its `capture` and `native` steps: `tests/corpus.rs`) | every captured composition identical (3714/3714 on 2026-12-02). Without `DYLD_FALLBACK_LIBRARY_PATH` (see Toolchain), a release test build prints a `rust-objcopy` "Library not loaded: libLLVM.dylib" warning; it comes from the toolchain, not the code; `pnpm conformance` sets it |
 | The npm package | `pnpm wasm:build && pnpm test:npm` | 8 passed: the smoke test of the package as users import it (`packages/federation-composition-wasm/test/smoke.test.mts`) |
 
@@ -380,7 +380,7 @@ The port matches the upstream release in `UPSTREAM` (v0.28.0).
 Upstream's TypeScript tests (`__tests__/**/*.spec.ts`, `src/**/*.spec.ts`) are ported to Rust, so
 the library is tested without the WebAssembly bridge. When an upstream release adds or changes
 tests, port them here with the rules below (docs/upstream-sync.md). Run them with
-`cargo test -p federation-composition --test suite`.
+`cargo test -p hive-federation-composition --test suite`.
 
 **Layout.** One integration test binary, `crates/federation-composition/tests/suite/main.rs`, whose module
 tree mirrors `__tests__/`: `__tests__/supergraph/errors/FIELD_TYPE_MISMATCH.spec.ts` is

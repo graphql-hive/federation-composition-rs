@@ -2,8 +2,8 @@
 //! references into the document (as the library's `TypeNodeInfo` does), and
 //! how a context is shared by visitors running in parallel.
 
-use federation_composition::graphql_core::__internal::*;
-use federation_composition::graphql_core::*;
+use hive_federation_composition::graphql_core::__internal::*;
+use hive_federation_composition::graphql_core::*;
 
 /// A port of the library's `src/graphql/type-node-info.ts`, as a design check
 /// of the visitor API: it keeps `&'a` references to nodes of the document.
