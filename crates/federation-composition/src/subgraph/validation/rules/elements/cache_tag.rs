@@ -148,8 +148,8 @@ fn report(context: &mut SubgraphValidationContext<'_>, mut errors: Vec<(String, 
 }
 
 /// What Apollo accepts but Hive Router can't use. NOTE(port): not in Apollo.
-/// - `{$key { upc }}`: the router reads only `$key.upc` paths, and a format it can't read stops
-///   caching for its whole type or field.
+/// - `{$key { upc }}` or `{$key . upc}`: the router reads only `$key.upc` paths, and a format it
+///   can't read stops caching for its whole type or field.
 /// - Fixed text starting with `subgraph-` or `type-`: the router's own CDN cache tag labels
 ///   (`subgraph-{subgraph}`, `type-{subgraph}-{type}`), so a purge by one would hit the other.
 fn hive_router_errors(format: &str) -> Vec<(String, &'static str)> {
@@ -167,12 +167,12 @@ fn hive_router_errors(format: &str) -> Vec<(String, &'static str)> {
         if let Expression::Variable {
             namespace,
             selection,
-            sub_selection: true,
+            router_readable: false,
         } = expression
         {
             errors.push((
                 invalid_format(format!(
-                    "selection sets are not supported by Hive Router, use a path like \"{{{namespace}.{}}}\"",
+                    "Hive Router only reads paths without spaces or selection sets, use \"{{{namespace}.{}}}\"",
                     path(&selection)
                 )),
                 INVALID_FORMAT,
@@ -428,8 +428,9 @@ enum Expression {
     Variable {
         namespace: String,
         selection: SelectionTrie,
-        /// Written with a `{ … }` sub-selection.
-        sub_selection: bool,
+        /// A plain `$var.a.b` path, without spaces or a `{ … }` sub-selection: all Hive Router
+        /// reads.
+        router_readable: bool,
     },
     /// A bare `$`, which Apollo does not check.
     Ignored,
@@ -498,6 +499,8 @@ fn parse_expression(expression: &str) -> Expression {
         node = node.children.entry(field.to_string()).or_default();
         has_path = true;
     }
+    let path_text = parser.input[..parser.position].trim_end();
+    let spaced_path = path_text.contains(|c: char| c.is_whitespace() || c == ',');
     let sub_selection = parser.eat('{');
     if sub_selection {
         if !parser.sub_selection(node) {
@@ -514,7 +517,7 @@ fn parse_expression(expression: &str) -> Expression {
     Expression::Variable {
         namespace: format!("${variable}"),
         selection,
-        sub_selection,
+        router_readable: !sub_selection && !spaced_path,
     }
 }
 

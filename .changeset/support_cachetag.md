@@ -10,7 +10,7 @@ Subgraphs can now link Federation `v2.10`, `v2.11` and `v2.12`. In `v2.12`, `@ca
 
 Two more checks, for Hive Router, reject formats Apollo accepts:
 
-- `{$key { upc }}` (a selection set): write the path, `{$key.upc}`. Hive Router reads only paths, and a format it can't read stops caching for its whole type or field.
+- `{$key { upc }}` (a selection set) or `{$key . upc}` (spaces in the path): write the path, `{$key.upc}`. Hive Router reads only paths, and a format it can't read stops caching for its whole type or field.
 - Fixed text starting with `subgraph-` or `type-` (`CACHE_TAG_RESERVED_PREFIX`): Hive Router uses these for its own CDN cache tags (`subgraph-{subgraph}`, `type-{subgraph}-{type}`), so purging one would purge the other.
 
 Upstream (`@theguild/federation-composition` v0.28.0) supports Federation up to `v2.9`, so this goes beyond it. Every composition upstream supports still gives the same output.

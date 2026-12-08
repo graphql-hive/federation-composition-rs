@@ -476,7 +476,7 @@ fn hive_router_rejects_selection_sets() {
     assert_eq!(
         errors(r#"type Query { p: P } type P @key(fields: "upc") @cacheTag(format: "p-{$key { upc }}") { upc: ID! }"#),
         [
-            r#"cacheTag format is invalid: selection sets are not supported by Hive Router, use a path like "{$key.upc}""#
+            r#"cacheTag format is invalid: Hive Router only reads paths without spaces or selection sets, use "{$key.upc}""#
         ]
     );
     assert_eq!(
@@ -485,9 +485,29 @@ fn hive_router_rejects_selection_sets() {
             type P @key(fields: "country { name }") @cacheTag(format: "p-{$key.country { name }}") { country: C! }"#
         ),
         [
-            r#"cacheTag format is invalid: selection sets are not supported by Hive Router, use a path like "{$key.country.name}""#
+            r#"cacheTag format is invalid: Hive Router only reads paths without spaces or selection sets, use "{$key.country.name}""#
         ]
     );
+}
+
+#[test]
+fn hive_router_rejects_spaced_paths() {
+    assert_eq!(
+        errors(
+            r#"type Query { p(id: ID!): Int @cacheTag(format: "p-{$args . id}") @cacheTag(format: "q-{$args.\nid}") }"#
+        ),
+        [
+            r#"cacheTag format is invalid: Hive Router only reads paths without spaces or selection sets, use "{$args.id}""#,
+            r#"cacheTag format is invalid: Hive Router only reads paths without spaces or selection sets, use "{$args.id}""#,
+        ]
+    );
+    // Spaces inside the braces are fine.
+    let a = format!(
+        r#"{}
+      type Query {{ p(id: ID!): Int @cacheTag(format: "p-{{ $args.id }}") }}"#,
+        link("v2.12", r#"["@cacheTag"]"#)
+    );
+    compose(&[("a", &a)]).unwrap();
 }
 
 #[test]
