@@ -45,22 +45,37 @@ const addon = load();
 /**
  * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`. As upstream's
  * `CompositionSuccess`, each SDL is read from Rust when first read here (`publicSdl` is computed
- * then, and can throw) and kept.
+ * then, and can throw) and kept. `dispose()` frees the Rust side; SDLs read before stay readable.
  */
 function toResult({ success, errors }) {
-  if (errors) return { errors };
+  if (errors) return withDispose({ errors }, () => {});
   let supergraphSdl;
   let publicSdl;
-  return {
-    get supergraphSdl() {
-      if (supergraphSdl == null) supergraphSdl = success.supergraphSdl();
-      return supergraphSdl;
+  return withDispose(
+    {
+      get supergraphSdl() {
+        if (supergraphSdl == null) supergraphSdl = success.supergraphSdl();
+        return supergraphSdl;
+      },
+      get publicSdl() {
+        if (publicSdl == null) publicSdl = success.publicSdl();
+        return publicSdl;
+      },
     },
-    get publicSdl() {
-      if (publicSdl == null) publicSdl = success.publicSdl();
-      return publicSdl;
-    },
-  };
+    () => success.dispose(),
+  );
+}
+
+/**
+ * Adds `dispose()`, and `[Symbol.dispose]` for `using` where the runtime has it. Non-enumerable,
+ * so spreading or serializing a result is unchanged.
+ */
+function withDispose(target, dispose) {
+  Object.defineProperty(target, "dispose", { value: dispose });
+  if (typeof Symbol.dispose === "symbol") {
+    Object.defineProperty(target, Symbol.dispose, { value: dispose });
+  }
+  return target;
 }
 
 function composeServices(services, internal) {
@@ -72,7 +87,11 @@ function composeServicesWithContracts(services, contracts) {
     services,
     contracts,
   );
-  return { supergraph: toResult(supergraph), contracts: results.map(toResult) };
+  const result = { supergraph: toResult(supergraph), contracts: results.map(toResult) };
+  return withDispose(result, () => {
+    result.supergraph.dispose();
+    for (const contract of result.contracts) contract.dispose();
+  });
 }
 
 module.exports = { composeServices, composeServicesWithContracts };
