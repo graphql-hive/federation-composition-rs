@@ -91,8 +91,14 @@ fs.rmSync(web, { recursive: true });
 const wasmOpt = spawnSync("wasm-opt", ["--version"], { env });
 const bindgenWasm = path.join(out, "hive_federation_composition_wasm_bg.wasm");
 if (!dev && wasmOpt.status === 0) {
+  // -O3, but without inlining large functions into their callers: V8 compiles each hot function
+  // with TurboFan, whose memory grows with the function's size, and -O3's default inlining
+  // (functions of 116 KB) nearly doubled the process's memory on small schemas
+  // (bench/fixtures/large-graph: 199 MB -> 107 MB) for no speed.
   run("wasm-opt", [
     "-O3",
+    "--flexible-inline-max-function-size=20",
+    "--one-caller-inline-max-function-size=200",
     "--enable-bulk-memory",
     "--enable-nontrapping-float-to-int",
     "--enable-sign-ext",
