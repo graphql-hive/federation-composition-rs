@@ -71,27 +71,44 @@ pub struct CompositionResult {
 /// A composition's success: the crate's own `CompositionSuccess`, kept on the Rust side. Its SDLs
 /// are read when JS asks for them (index.js reads each once), and the public schema is the crate's
 /// own, descriptions included, not one rebuilt from the printed SDL.
+///
+/// V8 does not see the memory held here: without `dispose`, it is freed only when a GC collects
+/// the JS object (and its finalizer runs on a later tick), which a small JS heap may not do for
+/// many compositions.
 #[napi]
 pub struct CompositionSuccess {
-    inner: hive_federation_composition::CompositionSuccess,
+    /// `None` once disposed.
+    inner: Option<hive_federation_composition::CompositionSuccess>,
 }
 
 #[napi]
 impl CompositionSuccess {
-    /// The supergraph SDL: upstream's `supergraphSdl` getter.
+    fn inner(&self) -> napi::Result<&hive_federation_composition::CompositionSuccess> {
+        self.inner
+            .as_ref()
+            .ok_or_else(|| napi::Error::from_reason("The composition result was disposed."))
+    }
+
+    /// The supergraph SDL: upstream's `supergraphSdl` getter. Throws once disposed.
     #[napi(catch_unwind)]
-    pub fn supergraph_sdl(&self) -> String {
-        self.inner.supergraph_sdl().to_string()
+    pub fn supergraph_sdl(&self) -> napi::Result<String> {
+        Ok(self.inner()?.supergraph_sdl().to_string())
     }
 
     /// The public schema's SDL: upstream's `publicSdl` getter. Throws where upstream's
-    /// `transformSupergraphToPublicSchema` throws.
+    /// `transformSupergraphToPublicSchema` throws, and once disposed.
     #[napi(catch_unwind)]
     pub fn public_sdl(&self) -> napi::Result<String> {
-        self.inner
+        self.inner()?
             .public_sdl()
             .map(str::to_string)
             .map_err(|e| napi::Error::from_reason(e.message()))
+    }
+
+    /// Frees the composition now instead of when the JS object is collected. Idempotent.
+    #[napi]
+    pub fn dispose(&mut self) {
+        self.inner = None;
     }
 }
 
@@ -184,7 +201,7 @@ fn service_definitions(services: Vec<Service>) -> Vec<ServiceDefinition> {
 fn composition_result(result: CoreResult) -> CompositionResult {
     match result {
         CoreResult::Success(success) => CompositionResult {
-            success: Some(CompositionSuccess { inner: success }),
+            success: Some(CompositionSuccess { inner: Some(success) }),
             errors: None,
         },
         CoreResult::Failure(failure) => CompositionResult {

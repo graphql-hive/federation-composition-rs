@@ -12,18 +12,31 @@ export interface CompositionError {
 }
 
 /**
+ * Frees the WebAssembly memory of a result now. Without it, the memory is freed only when a GC
+ * collects the result, and V8 does not count WebAssembly memory towards scheduling one (which
+ * then never shrinks), so call it once done with a result (or declare the result with `using`).
+ */
+export interface Disposable {
+  /** Idempotent. */
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+
+/**
  * A successful composition: upstream's `CompositionSuccess`, as SDL. Both SDLs are read when
  * first read, as upstream, and kept. `publicSdl`, the public schema (the supergraph without the
  * federation machinery and the `@inaccessible` elements), throws then where upstream throws.
+ *
+ * After `dispose()`, the SDLs read before stay readable; reading one not read before throws.
  */
-export interface CompositionSuccess {
+export interface CompositionSuccess extends Disposable {
   readonly supergraphSdl: string;
   readonly publicSdl: string;
   errors?: undefined;
 }
 
-/** A failed composition: upstream's `CompositionFailure`. */
-export interface CompositionFailure {
+/** A failed composition: upstream's `CompositionFailure`. `dispose()` does nothing. */
+export interface CompositionFailure extends Disposable {
   supergraphSdl?: undefined;
   publicSdl?: undefined;
   errors: CompositionError[];
@@ -63,8 +76,11 @@ export interface SchemaContract {
   removeUnreachableTypes?: boolean | null;
 }
 
-/** The supergraph's composition and each contract's, in the order of the contracts. */
-export interface CompositionWithContractsResult {
+/**
+ * The supergraph's composition and each contract's, in the order of the contracts.
+ * `dispose()` disposes the supergraph's and every contract's.
+ */
+export interface CompositionWithContractsResult extends Disposable {
   supergraph: CompositionResult;
   contracts: CompositionResult[];
 }

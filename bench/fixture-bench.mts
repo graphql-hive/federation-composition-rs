@@ -32,9 +32,7 @@ const load = {
     return () => composeServices(services).supergraphSdl;
   },
   "guild-napi": async () => {
-    const { composeServices } = createRequire(import.meta.url)(
-      "../crates/federation-composition-napi/federation-composition.node",
-    );
+    const { composeServices } = createRequire(import.meta.url)("../packages/federation-composition-napi/index.js");
     return () => composeServices(services).supergraphSdl;
   },
 };

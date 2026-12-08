@@ -103,13 +103,16 @@ subgraph's SDL as a string. They compose the same supergraph SDL as
 ```js
 import { composeServices } from "@graphql-hive/federation-composition";
 
-const { supergraphSdl, publicSdl, errors } = composeServices([
+using result = composeServices([
   { name: "users", url: "http://users", sdl: usersSdl },
   { name: "reviews", url: "http://reviews", sdl: reviewsSdl },
 ]);
+const { supergraphSdl, publicSdl, errors } = result;
 ```
 
-Errors are `{ message, code }` objects, `code` being upstream's `extensions.code`. They need
+Errors are `{ message, code }` objects, `code` being upstream's `extensions.code`. A result holds
+the composition in native or WebAssembly memory, which V8 does not count when it schedules a GC:
+declare it with `using`, as above, or call `result.dispose()` once done with it. The packages need
 Node.js 26 or later; `@graphql-hive/federation-composition` and the WebAssembly package also run in
 browsers, through bundlers (the `"browser"` export condition). See [packages/federation-composition/README.md](packages/federation-composition/README.md), [packages/federation-composition-napi/README.md](packages/federation-composition-napi/README.md) and
 [packages/federation-composition-wasm/README.md](packages/federation-composition-wasm/README.md).

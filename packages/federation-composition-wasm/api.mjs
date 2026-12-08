@@ -18,6 +18,18 @@ function servicesJSON(services) {
 }
 
 /**
+ * Adds `dispose()`, and `[Symbol.dispose]` for `using` where the runtime has it. Non-enumerable,
+ * so spreading or serializing a result is unchanged.
+ */
+function withDispose(target, dispose) {
+  Object.defineProperty(target, "dispose", { value: dispose });
+  if (typeof Symbol.dispose === "symbol") {
+    Object.defineProperty(target, Symbol.dispose, { value: dispose });
+  }
+  return target;
+}
+
+/**
  * What a call that trapped throws: an `Error` with the message of the Rust panic that trapped
  * the instance (and `rustPanicLocation`), or the trap itself if no panic was recorded.
  */
@@ -41,27 +53,46 @@ export function createApi(call) {
   /**
    * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`. As upstream's
    * `CompositionSuccess`, each SDL is read from Rust when first read here (`publicSdl` is
-   * computed then, and can throw) and kept.
+   * computed then, and can throw) and kept. `dispose()` frees the Rust side; SDLs read before
+   * stay readable.
    */
   function toResult(composition) {
     const errors = call(() => composition.errors());
     if (errors !== undefined) {
       composition.free();
-      return { errors: JSON.parse(errors) };
+      return withDispose({ errors: JSON.parse(errors) }, () => {});
     }
+    let disposed = false;
+    /** Reads from Rust, which throws once disposed. */
+    const read = (fn) => {
+      if (disposed) throw new Error("The composition result was disposed.");
+      return call(fn);
+    };
     let supergraphSdl;
     let publicSdl;
-    return {
-      get supergraphSdl() {
-        if (supergraphSdl == null)
-          supergraphSdl = call(() => composition.supergraph_sdl());
-        return supergraphSdl;
+    return withDispose(
+      {
+        get supergraphSdl() {
+          if (supergraphSdl == null)
+            supergraphSdl = read(() => composition.supergraph_sdl());
+          return supergraphSdl;
+        },
+        get publicSdl() {
+          if (publicSdl == null) publicSdl = read(() => composition.public_sdl());
+          return publicSdl;
+        },
       },
-      get publicSdl() {
-        if (publicSdl == null) publicSdl = call(() => composition.public_sdl());
-        return publicSdl;
+      () => {
+        if (disposed) return;
+        disposed = true;
+        try {
+          composition.free();
+        } catch (error) {
+          // The instance that made the composition trapped since: its memory is lost anyway.
+          if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+        }
       },
-    };
+    );
   }
 
   function composeServices(services, internal) {
@@ -80,10 +111,14 @@ export function createApi(call) {
         encodeJSON(contracts),
       ),
     );
-    return {
+    const result = {
       supergraph: toResult(supergraph),
       contracts: results.map(toResult),
     };
+    return withDispose(result, () => {
+      result.supergraph.dispose();
+      for (const contract of result.contracts) contract.dispose();
+    });
   }
 
   return { composeServices, composeServicesWithContracts };
