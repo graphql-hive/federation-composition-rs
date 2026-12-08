@@ -1,7 +1,16 @@
+![Hive Platform](https://the-guild.dev/graphql/hive/github-org-image.png)
+
 # Federation Composition in Rust
 
 Apollo Federation v1 and v2 schema composition in Rust. Given a set of subgraph schemas, it
 validates them and composes the supergraph schema.
+
+This library is part of the [Hive Platform](https://the-guild.dev/graphql/hive) and is maintained
+by [The Guild](https://the-guild.dev). [Hive Console](https://github.com/graphql-hive/console) uses
+it to compose federated supergraphs, and you can also use it as a standalone library.
+
+- [Hive Console website](https://the-guild.dev/graphql/hive)
+- [Hive documentation](https://the-guild.dev/graphql/hive/docs)
 
 It is a port of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition),
 the open source composition library by [The Guild](https://the-guild.dev) ("upstream"). The port
