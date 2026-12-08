@@ -144,3 +144,38 @@ test("loads with require()", () => {
   assert.equal(typeof napi.composeServices, "function");
   assert.equal(typeof napi.composeServicesWithContracts, "function");
 });
+
+test("dispose frees a result, keeping the SDLs read before", () => {
+  const result = composeServices([users, reviews]);
+  const supergraphSdl = result.supergraphSdl;
+  result.dispose();
+  result.dispose(); // idempotent
+  assert.equal(result.supergraphSdl, supergraphSdl);
+  assert.throws(() => result.publicSdl, /disposed/);
+  // Not enumerable: spreading a result is unchanged.
+  assert.deepEqual(Object.keys(result), ["supergraphSdl", "publicSdl"]);
+});
+
+test("dispose of a failure does nothing", () => {
+  const failure = composeServices([
+    users,
+    { name: "other", sdl: "type Query { users: Int }" },
+  ]);
+  failure.dispose();
+  assert.ok(failure.errors && failure.errors.length > 0);
+});
+
+test("dispose of composeServicesWithContracts disposes every result", () => {
+  const result = composeServicesWithContracts([products], [withoutInternal]);
+  result.dispose();
+  assert.throws(() => result.supergraph.supergraphSdl, /disposed/);
+  assert.throws(() => result.contracts[0].publicSdl, /disposed/);
+});
+
+test("results are disposable with using", () => {
+  assert.equal(typeof Symbol.dispose, "symbol");
+  const result = composeServices([users, reviews]);
+  assert.equal(typeof result[Symbol.dispose], "function");
+  result[Symbol.dispose]();
+  assert.throws(() => result.supergraphSdl, /disposed/);
+});

@@ -17,10 +17,11 @@ x64...). Both have the same API, so the choice changes nothing but speed.
 ```js
 import { composeServices } from "@graphql-hive/federation-composition";
 
-const { supergraphSdl, publicSdl, errors } = composeServices([
+using result = composeServices([
   { name: "users", url: "http://users", sdl: usersSdl },
   { name: "reviews", url: "http://reviews", sdl: reviewsSdl },
 ]);
+const { supergraphSdl, publicSdl, errors } = result;
 ```
 
 To compose the supergraph and its schema contracts in one go, as upstream's
@@ -29,13 +30,14 @@ To compose the supergraph and its schema contracts in one go, as upstream's
 ```js
 import { composeServicesWithContracts } from "@graphql-hive/federation-composition";
 
-const { supergraph, contracts } = composeServicesWithContracts(services, [
+using result = composeServicesWithContracts(services, [
   { filter: { include: ["public"], exclude: [] } },
   {
     filter: { include: [], exclude: ["internal"] },
     removeUnreachableTypes: false,
   },
 ]);
+const { supergraph, contracts } = result;
 // supergraph and contracts[i]: { supergraphSdl, publicSdl } or { errors }, as composeServices returns.
 ```
 
@@ -44,6 +46,29 @@ subgraph's SDL as a string, not a `DocumentNode`. A contract's `filter` has arra
 has `Set`s. Errors are `{ message, code }` objects, `code` being upstream's `extensions.code`. SDL
 that does not parse throws. A success has `supergraphSdl` and `publicSdl` (the public schema), both
 getters read when first read, as in upstream.
+
+## Freeing results
+
+A result holds the composition in native or WebAssembly memory, which V8 does not see: without
+`dispose()`, it is freed only when a GC collects the result, and V8 does not count that memory when
+it schedules a GC, so a process that composes many times can build up memory. WebAssembly memory
+never shrinks, so on that backend what builds up stays for as long as the process runs. Declare the
+result with `using` (as in the examples above), or call `dispose()` once done with it:
+
+```js
+const result = composeServices(services);
+try {
+  publish(result.supergraphSdl);
+} finally {
+  result.dispose();
+}
+```
+
+After `dispose()`, an SDL read before stays readable; reading one not read before throws.
+`dispose()` can be called more than once, does nothing on a failure, and on the result of
+`composeServicesWithContracts` disposes the supergraph's result and every contract's. Destructure
+the result only after `using` (or keep it to dispose it): destructuring alone leaves nothing to
+dispose.
 
 ## Choosing the implementation
 
