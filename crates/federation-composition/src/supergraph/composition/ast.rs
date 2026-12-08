@@ -70,6 +70,16 @@ pub struct JoinAst {
     pub field: Vec<JoinFieldAst>,
     pub union_member: Vec<JoinUnionMemberAst>,
     pub enum_value: Vec<JoinEnumValueAst>,
+    /// NOTE(port): not in upstream.
+    pub cache_tag: Vec<JoinCacheTagAst>,
+}
+
+/// `@join__directive(graphs:, name: "federation__cacheTag", args: { format: })`, as Apollo
+/// composes `@cacheTag`. NOTE(port): not in upstream.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JoinCacheTagAst {
+    pub graphs: Vec<String>,
+    pub format: String,
 }
 
 /// `SchemaAST`: the argument of `createSchemaNode`.
@@ -807,6 +817,24 @@ fn create_join_field_directive_node(join: impl AstArg<JoinFieldAst>) -> ConstDir
     ConstDirective::new("join__field", arguments)
 }
 
+/// NOTE(port): not in upstream.
+fn create_join_cache_tag_directive_node(join: JoinCacheTagAst) -> ConstDirective {
+    ConstDirective::new(
+        "join__directive",
+        vec![
+            ConstArgument::new(
+                "graphs",
+                ConstValue::list(join.graphs.into_iter().map(ConstValue::enum_value).collect()),
+            ),
+            ConstArgument::new("name", ConstValue::string("federation__cacheTag".to_string())),
+            ConstArgument::new(
+                "args",
+                ConstValue::object(vec![create_string_object_field_node("format", join.format)]),
+            ),
+        ],
+    )
+}
+
 fn create_string_object_field_node(name: &str, value: String) -> ConstObjectField {
     ConstObjectField::new(name, ConstValue::string(value))
 }
@@ -1027,6 +1055,7 @@ fn apply_directives(common: CommonDirectivesAst<'_>) -> Vec<ConstDirective> {
                 .map(create_join_union_member_directive_node),
         );
         directives.extend(join.enum_value.into_iter().map(create_join_enum_value_directive_node));
+        directives.extend(join.cache_tag.into_iter().map(create_join_cache_tag_directive_node));
     }
     directives.extend(common.contexts.iter().map(|name| create_context_directive_node(name)));
     directives.extend(common.tags.into_iter().map(create_tag_directive_node));

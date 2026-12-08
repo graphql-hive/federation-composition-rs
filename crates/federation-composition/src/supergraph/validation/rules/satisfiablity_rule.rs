@@ -573,6 +573,7 @@ mod tests {
                 scopes: vec![],
                 contexts: IndexSet::default().into(),
                 cost: None,
+                cache_tags: Vec::new(),
                 has_definition: true,
                 by_graph: graphs.iter().map(|g| (g.to_string(), type_in_graph())).collect(),
                 interfaces: IndexSet::default().into(),

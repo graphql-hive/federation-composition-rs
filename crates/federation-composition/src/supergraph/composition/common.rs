@@ -297,3 +297,28 @@ where
 pub fn convert_to_const(nodes: &[DirectiveNode]) -> Vec<ConstDirective> {
     nodes.to_vec()
 }
+
+/// The `@cacheTag` formats of a type or field, each with the graphs that set it, in the order
+/// first seen. NOTE(port): not in upstream.
+pub type CacheTags = Vec<(Atom, Vec<Atom>)>;
+
+/// Records the `@cacheTag` formats `graph_id` sets. NOTE(port): not in upstream.
+pub(crate) fn add_cache_tags(cache_tags: &mut CacheTags, graph_id: &Atom, formats: &IndexSet<Atom>) {
+    for format in formats {
+        match cache_tags.iter_mut().find(|(f, _)| f == format) {
+            Some((_, graphs)) => graphs.push(graph_id.clone()),
+            None => cache_tags.push((format.clone(), vec![graph_id.clone()])),
+        }
+    }
+}
+
+/// One `@join__directive` per format. NOTE(port): not in upstream.
+pub(crate) fn join_cache_tags(cache_tags: &CacheTags) -> Vec<super::ast::JoinCacheTagAst> {
+    cache_tags
+        .iter()
+        .map(|(format, graphs)| super::ast::JoinCacheTagAst {
+            graphs: graphs.iter().map(|g| g.to_string()).collect(),
+            format: format.to_string(),
+        })
+        .collect()
+}

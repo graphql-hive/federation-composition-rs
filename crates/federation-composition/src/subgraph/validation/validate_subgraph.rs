@@ -16,6 +16,7 @@ use crate::graphql_core::{Definition, Document, GraphQLError, OperationType};
 use crate::utils::collections::{IndexMap, IndexSet};
 
 use super::rules::elements::authenticated::AuthenticatedRule;
+use super::rules::elements::cache_tag::CacheTagRule;
 use super::rules::elements::compose_directive::ComposeDirectiveRules;
 use super::rules::elements::context::ContextDirectiveRules;
 use super::rules::elements::cost::CostRule;
@@ -172,6 +173,7 @@ pub fn validate_subgraph(
     visitors.push(federation_rule::<RequiresScopesRule>(skip, cx));
     visitors.push(federation_rule::<CostRule>(skip, cx));
     visitors.push(federation_rule::<ListSizeRule>(skip, cx));
+    visitors.push(federation_rule::<CacheTagRule>(skip, cx));
     visitors.push(federation_rule::<OverrideRules>(skip, cx));
     visitors.push(federation_rule::<ContextDirectiveRules>(skip, cx));
     visitors.push(federation_rule::<FromContextDirectiveRules>(skip, cx));

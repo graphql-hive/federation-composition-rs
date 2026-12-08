@@ -170,6 +170,12 @@ A deliberate divergence from upstream would be listed, with its reason, in
 [`conformance/known-exceptions.json`](conformance/known-exceptions.json) (empty today). Upstream's
 recorded outputs are never edited.
 
+The port also supports what upstream does not: Federation v2.10 to v2.12, with `@cacheTag`
+(validated and composed into `@join__directive`, as Apollo does). Those subgraphs fail in
+upstream, so the corpus has none of them;
+[`tests/cache_tag.rs`](crates/federation-composition/tests/cache_tag.rs) covers them against
+Apollo's composition and Apollo's `@cacheTag` validator tests.
+
 ## Staying in sync with upstream
 
 - [`UPSTREAM`](UPSTREAM) records the upstream release the Rust matches.

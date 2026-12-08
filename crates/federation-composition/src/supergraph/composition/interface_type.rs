@@ -9,7 +9,10 @@ use super::ast::{
     create_interface_type_node, CostAst, FieldArgumentAst, FieldAst, InterfaceTypeAst, JoinAst, JoinFieldAst,
     JoinImplementsAst, JoinTypeAst, ListSizeAst,
 };
-use super::common::{convert_to_const, get_or_insert_with, ComposeHelpers, Graph, Key, MapByGraph, TypeBuilder};
+use super::common::{
+    add_cache_tags, convert_to_const, get_or_insert_with, join_cache_tags, CacheTags, ComposeHelpers, Graph, Key,
+    MapByGraph, TypeBuilder,
+};
 use super::object_type::ObjectTypeState;
 use crate::specifications::federation::FederationVersion;
 use crate::subgraph::state::{ArgumentKind, Ast, Deprecated, Description, FromContext, InterfaceType, ListSize};
@@ -81,6 +84,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
         for tag in &ty.tags {
             interface_type_state.tags.insert(tag.to_string().into());
         }
+        add_cache_tags(&mut interface_type_state.cache_tags, &graph.id, &ty.cache_tags);
         for context_name in &ty.contexts {
             interface_type_state
                 .contexts
@@ -434,6 +438,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
             join: JoinAst {
                 r#type: join_types,
                 implements,
+                cache_tag: join_cache_tags(&interface_type.cache_tags),
                 ..Default::default()
             },
         })
@@ -508,6 +513,8 @@ pub struct InterfaceTypeState {
     pub has_interface_object: bool,
     pub is_entity: bool,
     pub ast: Ast,
+    /// NOTE(port): not in upstream.
+    pub cache_tags: CacheTags,
 }
 
 /// `InterfaceTypeFieldState`.
@@ -606,6 +613,7 @@ fn get_or_create_interface_type<'s>(
         implemented_by: IndexSet::default().into(),
         description: None,
         ast: Ast::default(),
+        cache_tags: CacheTags::new(),
     })
 }
 

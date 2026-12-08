@@ -89,6 +89,8 @@ pub(crate) fn create_supergraph(
     let used_policy_spec = validation_result.specs.policy;
     let used_requires_scopes_spec = validation_result.specs.requires_scopes;
     let used_authenticated_spec = validation_result.specs.authenticated;
+    // NOTE(port): not in upstream.
+    let used_cache_tag_spec = validation_result.specs.cache_tag;
 
     let mut cost_link_imports = String::new();
 
@@ -128,7 +130,11 @@ pub(crate) fn create_supergraph(
             | FederationVersion::V2_5
             | FederationVersion::V2_6 => "v0.3",
             FederationVersion::V2_7 => "v0.4",
-            FederationVersion::V2_8 | FederationVersion::V2_9 => "v0.5",
+            FederationVersion::V2_8
+            | FederationVersion::V2_9
+            | FederationVersion::V2_10
+            | FederationVersion::V2_11
+            | FederationVersion::V2_12 => "v0.5",
         }
     };
 
@@ -144,6 +150,7 @@ pub(crate) fn create_supergraph(
     {policy_link}
     {requires_scopes_link}
     {authenticated_link}
+    {cache_tag_link}
     {links}
   {{
     {query}
@@ -160,6 +167,7 @@ pub(crate) fn create_supergraph(
   {policy_sdl}
   {requires_scopes_sdl}
   {authenticated_sdl}
+  {cache_tag_sdl}
   "#,
         join_version = federation_version_to_join_version(validation_result.federation_version),
         context_link = if used_context_spec {
@@ -197,6 +205,12 @@ pub(crate) fn create_supergraph(
         } else {
             ""
         },
+        cache_tag_link = if used_cache_tag_spec {
+            r#"@link(url: "https://specs.apollo.dev/cacheTag/v0.1", for: EXECUTION)"#
+        } else {
+            ""
+        },
+        cache_tag_sdl = if used_cache_tag_spec { CACHE_TAG_SDL } else { "" },
         links = validation_result
             .links
             .iter()
@@ -262,6 +276,14 @@ pub(crate) fn create_supergraph(
 
     Ok(CompositionSuccess::from_sdl(supergraph_sdl, block_descriptions))
 }
+
+/// What a supergraph with `@cacheTag` adds: Apollo composes it into `@join__directive`, which
+/// upstream's join spec does not define. NOTE(port): not in upstream.
+const CACHE_TAG_SDL: &str = r#"
+  directive @join__directive(graphs: [join__Graph!], name: String!, args: join__DirectiveArguments) repeatable on SCHEMA | OBJECT | INTERFACE | FIELD_DEFINITION
+
+  scalar join__DirectiveArguments
+"#;
 
 /// The block-string descriptions of a printed supergraph, with their position among the
 /// description slots of its definitions ([`for_each_description`]). Parsing a block string
