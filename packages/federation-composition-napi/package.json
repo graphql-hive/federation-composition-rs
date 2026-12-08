@@ -1,6 +1,6 @@
 {
   "name": "@graphql-hive/federation-composition-napi",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Apollo Federation composition as a native Node-API addon, built from the Rust port of @theguild/federation-composition",
   "license": "MIT",
   "repository": {
