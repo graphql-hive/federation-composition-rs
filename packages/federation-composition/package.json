@@ -1,6 +1,6 @@
 {
   "name": "@graphql-hive/federation-composition",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Apollo Federation composition from the Rust port of @theguild/federation-composition: the native Node-API addon where it has a binary, WebAssembly everywhere else, browsers included",
   "license": "MIT",
   "repository": {
