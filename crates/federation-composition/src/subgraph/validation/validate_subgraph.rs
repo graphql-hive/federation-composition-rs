@@ -16,6 +16,7 @@ use crate::graphql_core::{Definition, Document, GraphQLError, OperationType};
 use crate::utils::collections::{IndexMap, IndexSet};
 
 use super::rules::elements::authenticated::AuthenticatedRule;
+use super::rules::elements::cache_control::CacheControlRule;
 use super::rules::elements::cache_tag::CacheTagRule;
 use super::rules::elements::compose_directive::ComposeDirectiveRules;
 use super::rules::elements::context::ContextDirectiveRules;
@@ -174,6 +175,7 @@ pub fn validate_subgraph(
     visitors.push(federation_rule::<CostRule>(skip, cx));
     visitors.push(federation_rule::<ListSizeRule>(skip, cx));
     visitors.push(federation_rule::<CacheTagRule>(skip, cx));
+    visitors.push(federation_rule::<CacheControlRule>(skip, cx));
     visitors.push(federation_rule::<OverrideRules>(skip, cx));
     visitors.push(federation_rule::<ContextDirectiveRules>(skip, cx));
     visitors.push(federation_rule::<FromContextDirectiveRules>(skip, cx));
@@ -197,6 +199,10 @@ pub fn validate_subgraph(
     if let Some(error) = validation_context.take_thrown() {
         return Err(error);
     }
+
+    // NOTE(port): not in upstream.
+    let cache_control_definitions =
+        super::rules::elements::cache_control::after_visit(validation_context.state_builder, type_defs)?;
 
     let federation_definition_replacements = validation_context.collect_federation_definition_replacements().clone();
 
@@ -245,10 +251,12 @@ pub fn validate_subgraph(
     let mut full_definitions: Vec<Definition> = Vec::with_capacity(
         available_federation_definitions.len()
             + link_spec_document.as_ref().map_or(0, Vec::len)
+            + cache_control_definitions.len()
             + type_defs.definitions.len(),
     );
     full_definitions.extend(available_federation_definitions);
     full_definitions.extend(link_spec_document.into_iter().flatten().cloned());
+    full_definitions.extend(cache_control_definitions);
 
     // validate built subgraph state
     let subgraph_state_errors = validate_subgraph_state(&validation_context.state_builder.state, &validation_context)?;

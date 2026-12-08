@@ -112,6 +112,16 @@ fn directive<'a>(node: &'a Directive, context: &mut SubgraphValidationContext<'a
             return Ok(());
         }
 
+        // NOTE(port): not in upstream. A matching `@cacheControl` is composed as the spec's.
+        if context
+            .state_builder
+            .cache_control
+            .as_ref()
+            .is_some_and(|names| names.directive == matching_directive.name.value)
+        {
+            return Ok(());
+        }
+
         context
             .state_builder
             .directive()

@@ -91,6 +91,8 @@ pub(crate) fn create_supergraph(
     let used_authenticated_spec = validation_result.specs.authenticated;
     // NOTE(port): not in upstream.
     let used_cache_tag_spec = validation_result.specs.cache_tag;
+    // NOTE(port): not in upstream.
+    let used_cache_control_spec = validation_result.specs.cache_control;
 
     let mut cost_link_imports = String::new();
 
@@ -151,6 +153,7 @@ pub(crate) fn create_supergraph(
     {requires_scopes_link}
     {authenticated_link}
     {cache_tag_link}
+    {cache_control_link}
     {links}
   {{
     {query}
@@ -210,7 +213,16 @@ pub(crate) fn create_supergraph(
         } else {
             ""
         },
-        cache_tag_sdl = if used_cache_tag_spec { CACHE_TAG_SDL } else { "" },
+        cache_control_link = if used_cache_control_spec {
+            crate::specifications::cache_control::SUPERGRAPH_LINK
+        } else {
+            ""
+        },
+        cache_tag_sdl = if used_cache_tag_spec || used_cache_control_spec {
+            JOIN_DIRECTIVE_SDL
+        } else {
+            ""
+        },
         links = validation_result
             .links
             .iter()
@@ -277,9 +289,9 @@ pub(crate) fn create_supergraph(
     Ok(CompositionSuccess::from_sdl(supergraph_sdl, block_descriptions))
 }
 
-/// What a supergraph with `@cacheTag` adds: Apollo composes it into `@join__directive`, which
-/// upstream's join spec does not define. NOTE(port): not in upstream.
-const CACHE_TAG_SDL: &str = r#"
+/// What a supergraph with `@cacheTag` or `@cacheControl` adds: both compose into
+/// `@join__directive`, which upstream's join spec does not define. NOTE(port): not in upstream.
+const JOIN_DIRECTIVE_SDL: &str = r#"
   directive @join__directive(graphs: [join__Graph!], name: String!, args: join__DirectiveArguments) repeatable on SCHEMA | OBJECT | INTERFACE | FIELD_DEFINITION
 
   scalar join__DirectiveArguments

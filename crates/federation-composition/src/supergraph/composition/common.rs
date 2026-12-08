@@ -312,6 +312,35 @@ pub(crate) fn add_cache_tags(cache_tags: &mut CacheTags, graph_id: &Atom, format
     }
 }
 
+/// The `@cacheControl` hints of a type or field, each with the graphs that wrote it, in the
+/// order first seen. NOTE(port): not in upstream.
+pub type CacheControls = Vec<(crate::specifications::cache_control::CacheControl, Vec<Atom>)>;
+
+/// Records the `@cacheControl` hint `graph_id` wrote, next to the graphs with the same one.
+/// NOTE(port): not in upstream.
+pub(crate) fn add_cache_control(
+    cache_controls: &mut CacheControls,
+    graph_id: &Atom,
+    hint: Option<crate::specifications::cache_control::CacheControl>,
+) {
+    let Some(hint) = hint else { return };
+    match cache_controls.iter_mut().find(|(h, _)| *h == hint) {
+        Some((_, graphs)) => graphs.push(graph_id.clone()),
+        None => cache_controls.push((hint, vec![graph_id.clone()])),
+    }
+}
+
+/// One `@join__directive` per distinct hint. NOTE(port): not in upstream.
+pub(crate) fn join_cache_controls(cache_controls: &CacheControls) -> Vec<super::ast::JoinCacheControlAst> {
+    cache_controls
+        .iter()
+        .map(|(hint, graphs)| super::ast::JoinCacheControlAst {
+            graphs: graphs.iter().map(|g| g.to_string()).collect(),
+            hint: *hint,
+        })
+        .collect()
+}
+
 /// One `@join__directive` per format. NOTE(port): not in upstream.
 pub(crate) fn join_cache_tags(cache_tags: &CacheTags) -> Vec<super::ast::JoinCacheTagAst> {
     cache_tags

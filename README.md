@@ -174,7 +174,10 @@ The port also supports what upstream does not: Federation v2.10 to v2.12, with `
 (validated and composed into `@join__directive`, as Apollo does). Those subgraphs fail in
 upstream, so the corpus has none of them;
 [`tests/cache_tag.rs`](crates/federation-composition/tests/cache_tag.rs) covers them against
-Apollo's composition and Apollo's `@cacheTag` validator tests.
+Apollo's composition and Apollo's `@cacheTag` validator tests. It also composes Hive's
+`@cacheControl`, imported from `https://specs.graphql-hive.com/cache/v0.1`, into one
+`@join__directive` per subgraph hint;
+[`tests/cache_control.rs`](crates/federation-composition/tests/cache_control.rs) covers it.
 
 ## Staying in sync with upstream
 

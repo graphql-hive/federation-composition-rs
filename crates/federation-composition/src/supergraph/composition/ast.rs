@@ -72,6 +72,15 @@ pub struct JoinAst {
     pub enum_value: Vec<JoinEnumValueAst>,
     /// NOTE(port): not in upstream.
     pub cache_tag: Vec<JoinCacheTagAst>,
+    /// NOTE(port): not in upstream.
+    pub cache_control: Vec<JoinCacheControlAst>,
+}
+
+/// `@join__directive(graphs:, name: "hive__cacheControl", args: {...})`. NOTE(port): not in upstream.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JoinCacheControlAst {
+    pub graphs: Vec<String>,
+    pub hint: crate::specifications::cache_control::CacheControl,
 }
 
 /// `@join__directive(graphs:, name: "federation__cacheTag", args: { format: })`, as Apollo
@@ -835,6 +844,32 @@ fn create_join_cache_tag_directive_node(join: JoinCacheTagAst) -> ConstDirective
     )
 }
 
+/// NOTE(port): not in upstream.
+fn create_join_cache_control_directive_node(join: JoinCacheControlAst) -> ConstDirective {
+    use crate::specifications::cache_control::JOIN_DIRECTIVE_NAME;
+    let mut args = Vec::new();
+    if let Some(max_age) = join.hint.max_age {
+        args.push(ConstObjectField::new("maxAge", ConstValue::int(max_age.to_string())));
+    }
+    if join.hint.private {
+        args.push(ConstObjectField::new("scope", ConstValue::enum_value("PRIVATE")));
+    }
+    if join.hint.inherit_max_age {
+        args.push(ConstObjectField::new("inheritMaxAge", ConstValue::boolean(true)));
+    }
+    ConstDirective::new(
+        "join__directive",
+        vec![
+            ConstArgument::new(
+                "graphs",
+                ConstValue::list(join.graphs.into_iter().map(ConstValue::enum_value).collect()),
+            ),
+            ConstArgument::new("name", ConstValue::string(JOIN_DIRECTIVE_NAME.to_string())),
+            ConstArgument::new("args", ConstValue::object(args)),
+        ],
+    )
+}
+
 fn create_string_object_field_node(name: &str, value: String) -> ConstObjectField {
     ConstObjectField::new(name, ConstValue::string(value))
 }
@@ -1056,6 +1091,11 @@ fn apply_directives(common: CommonDirectivesAst<'_>) -> Vec<ConstDirective> {
         );
         directives.extend(join.enum_value.into_iter().map(create_join_enum_value_directive_node));
         directives.extend(join.cache_tag.into_iter().map(create_join_cache_tag_directive_node));
+        directives.extend(
+            join.cache_control
+                .into_iter()
+                .map(create_join_cache_control_directive_node),
+        );
     }
     directives.extend(common.contexts.iter().map(|name| create_context_directive_node(name)));
     directives.extend(common.tags.into_iter().map(create_tag_directive_node));

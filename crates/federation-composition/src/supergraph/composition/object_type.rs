@@ -11,8 +11,8 @@ use super::ast::{
     JoinImplementsAst, JoinTypeAst, ObjectTypeAst,
 };
 use super::common::{
-    add_cache_tags, convert_to_const, get_or_insert_with, join_cache_tags, CacheTags, ComposeHelpers, Graph, Key,
-    MapByGraph, TypeBuilder,
+    add_cache_control, add_cache_tags, convert_to_const, get_or_insert_with, join_cache_controls, join_cache_tags,
+    CacheControls, CacheTags, ComposeHelpers, Graph, Key, MapByGraph, TypeBuilder,
 };
 use super::interface_type::{
     graph_federation_version, list_size_ast, merge_list_size, truthy, InterfaceTypeFieldState, InterfaceTypeState,
@@ -155,6 +155,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
             object_type_state.tags.insert(tag.to_string().into());
         }
         add_cache_tags(&mut object_type_state.cache_tags, &graph.id, &ty.cache_tags);
+        add_cache_control(&mut object_type_state.cache_controls, &graph.id, ty.cache_control);
         for context_name in &ty.contexts {
             object_type_state
                 .contexts
@@ -252,6 +253,13 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                     &mut field_state.details_mut().cache_tags,
                     &graph.id,
                     &field.details().cache_tags,
+                );
+            }
+            if field.details().cache_control.is_some() {
+                add_cache_control(
+                    &mut field_state.details_mut().cache_controls,
+                    &graph.id,
+                    field.details().cache_control,
                 );
             }
 
@@ -929,6 +937,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 join: JoinAst {
                     field: join_field,
                     cache_tag: join_cache_tags(&field.details().cache_tags),
+                    cache_control: join_cache_controls(&field.details().cache_controls),
                     ..Default::default()
                 },
                 arguments,
@@ -1059,6 +1068,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 r#type: join_types,
                 implements,
                 cache_tag: join_cache_tags(&object_type.cache_tags),
+                cache_control: join_cache_controls(&object_type.cache_controls),
                 ..Default::default()
             },
         })
@@ -1710,6 +1720,8 @@ pub struct ObjectTypeState {
     pub cost: Option<f64>,
     /// NOTE(port): not in upstream.
     pub cache_tags: CacheTags,
+    /// NOTE(port): not in upstream.
+    pub cache_controls: CacheControls,
     pub has_definition: bool,
     pub by_graph: MapByGraph<ObjectTypeStateInGraph>,
     pub interfaces: AtomSet,
@@ -1750,6 +1762,8 @@ pub struct ObjectTypeFieldDetails {
     pub deprecated: Option<Deprecated>,
     /// NOTE(port): not in upstream.
     pub cache_tags: CacheTags,
+    /// NOTE(port): not in upstream.
+    pub cache_controls: CacheControls,
 }
 
 impl ObjectTypeFieldDetails {
@@ -1763,6 +1777,7 @@ impl ObjectTypeFieldDetails {
         override_label: None,
         deprecated: None,
         cache_tags: Vec::new(),
+        cache_controls: Vec::new(),
     };
 }
 
@@ -1939,6 +1954,7 @@ fn get_or_create_object_type<'s>(
         contexts: IndexSet::default().into(),
         cost: None,
         cache_tags: CacheTags::new(),
+        cache_controls: CacheControls::new(),
         interfaces: IndexSet::default().into(),
         by_graph: MapByGraph::default(),
         fields: IndexMap::default(),
