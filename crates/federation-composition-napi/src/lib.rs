@@ -15,6 +15,8 @@
 use hive_federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
 use hive_federation_composition::CompositionResult as CoreResult;
 use hive_federation_composition::{SchemaContract as CoreSchemaContract, SchemaContractFilter, ServiceDefinition};
+use napi::bindgen_prelude::BufferSlice;
+use napi::Env;
 use napi_derive::napi;
 
 // The addon is a final artifact, so it picks the allocator: mimalloc (v2) returns freed memory to
@@ -89,20 +91,28 @@ impl CompositionSuccess {
             .ok_or_else(|| napi::Error::from_reason("The composition result was disposed."))
     }
 
-    /// The supergraph SDL: upstream's `supergraphSdl` getter. Throws once disposed.
+    /// The supergraph SDL's UTF-8 bytes: upstream's `supergraphSdl` getter, decoded by index.js.
+    /// Throws once disposed.
+    ///
+    /// PERF: bytes, not a string. `napi_create_string_utf8` puts the string on V8's heap, where it
+    /// counts against the heap limit; `TextDecoder` makes a string this large an external one, as
+    /// the WebAssembly package's strings are. The bytes are a view of the SDL, not a copy, which
+    /// would stay until a GC.
     #[napi(catch_unwind)]
-    pub fn supergraph_sdl(&self) -> napi::Result<String> {
-        Ok(self.inner()?.supergraph_sdl().to_string())
+    pub fn supergraph_sdl(&self, env: &Env) -> napi::Result<BufferSlice<'_>> {
+        view(env, self.inner()?.supergraph_sdl())
     }
 
-    /// The public schema's SDL: upstream's `publicSdl` getter. Throws where upstream's
-    /// `transformSupergraphToPublicSchema` throws, and once disposed.
+    /// The public schema SDL's UTF-8 bytes: upstream's `publicSdl` getter, decoded by index.js, as
+    /// `supergraph_sdl`. Throws where upstream's `transformSupergraphToPublicSchema` throws, and
+    /// once disposed.
     #[napi(catch_unwind)]
-    pub fn public_sdl(&self) -> napi::Result<String> {
-        self.inner()?
+    pub fn public_sdl(&self, env: &Env) -> napi::Result<BufferSlice<'_>> {
+        let sdl = self
+            .inner()?
             .public_sdl()
-            .map(str::to_string)
-            .map_err(|e| napi::Error::from_reason(e.message()))
+            .map_err(|e| napi::Error::from_reason(e.message()))?;
+        view(env, sdl)
     }
 
     /// Frees the composition now instead of when the JS object is collected. Idempotent.
@@ -126,9 +136,10 @@ pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions
     let internal = internal.map(|i| CoreInternalOptions {
         disable_validation_rules: i.disable_validation_rules,
     });
-    let result = hive_federation_composition::__internal::compose::compose_services_sdl(&services, internal.as_ref())
-        .map_err(|e| napi::Error::from_reason(e.message()))?;
-    drop(services);
+    // Each SDL is dropped once its subgraph's state is built.
+    let result =
+        hive_federation_composition::__internal::compose::compose_owned_services_sdl(services, internal.as_ref())
+            .map_err(|e| napi::Error::from_reason(e.message()))?;
 
     Ok(composition_result(result))
 }
@@ -185,6 +196,19 @@ pub fn compose_services_with_contracts(
         supergraph: composition_result(result.supergraph),
         contracts: result.contracts.into_iter().map(composition_result).collect(),
     })
+}
+
+/// A `Buffer` over `sdl`'s bytes, for index.js to decode at once.
+///
+/// SAFETY of the view: index.js decodes it right away and keeps only the string, so nothing reads
+/// it once `dispose` frees the SDL; JS never writes to it; and index.js reads each SDL once, so no
+/// two live buffers share these bytes (which Node.js does not allow).
+fn view<'a>(env: &Env, sdl: &'a str) -> napi::Result<BufferSlice<'a>> {
+    if sdl.is_empty() {
+        return BufferSlice::from_data(env, Vec::new());
+    }
+    // SAFETY: see above; the finalizer does nothing, as the result owns the bytes.
+    unsafe { BufferSlice::from_external(env, sdl.as_ptr().cast_mut(), sdl.len(), (), |_, _| {}) }
 }
 
 fn service_definitions(services: Vec<Service>) -> Vec<ServiceDefinition> {

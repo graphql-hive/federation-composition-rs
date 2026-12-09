@@ -24,6 +24,7 @@ use super::contexts::{ContextMask, Contexts};
 use super::edge::{
     assert_abstract_edge, assert_field_edge, is_abstract_edge, Edge, EdgeId, EdgeResolvabilityResult, Resolvability,
 };
+use super::finder::{IndirectSearch, Visited};
 use super::helpers::{is_truthy_str, score_key_fields};
 use super::moves::{FieldMove, FieldMoveOverride, Move, MoveId, Moves};
 use super::node::{
@@ -32,7 +33,7 @@ use super::node::{
 };
 use super::selection::{Field, Fragment, Selection, SelectionNode, SelectionResolver};
 use crate::specifications::federation::FederationVersion;
-use crate::subgraph::state::FromContext;
+use crate::subgraph::state::{FromContext, GraphIndex};
 use crate::supergraph::composition::enum_type::EnumTypeState;
 use crate::supergraph::composition::interface_type::{InterfaceTypeFieldState, InterfaceTypeState};
 use crate::supergraph::composition::object_type::{ObjectTypeFieldState, ObjectTypeState};
@@ -129,24 +130,23 @@ pub type EdgeList = SmallVec<[EdgeId; 8]>;
 #[derive(Clone, Copy, Debug)]
 pub struct IndirectEdge {
     pub edge: EdgeId,
-    /// The tail's graph, with [`ABSTRACT_EDGE`] and [`FIELD_EDGE`].
+    /// The tail's graph, with [`ABSTRACT_EDGE`].
     tail: u32,
+    /// The id of the move's key fields ([`Selection::id`]), [`NO_KEY`] for a move without.
+    key: u32,
 }
 
+const NO_KEY: u32 = u32::MAX;
+
 const ABSTRACT_EDGE: u32 = 1 << 31;
-const FIELD_EDGE: u32 = 1 << 30;
 
 impl IndirectEdge {
     pub fn tail_graph(&self) -> GraphNameId {
-        GraphNameId::from_index(self.tail & !(ABSTRACT_EDGE | FIELD_EDGE))
+        GraphNameId::from_index(self.tail & !ABSTRACT_EDGE)
     }
 
     pub fn is_abstract(&self) -> bool {
         self.tail & ABSTRACT_EDGE != 0
-    }
-
-    pub fn is_field(&self) -> bool {
-        self.tail & FIELD_EDGE != 0
     }
 }
 
@@ -156,6 +156,8 @@ impl IndirectEdge {
 struct WideIndirectEdges {
     /// The tail graphs of the edges, a bit set over the graph names.
     tail_graphs: Box<[u64]>,
+    /// How many graphs `tail_graphs` holds.
+    tail_graph_count: u32,
     /// The positions of the edges, ordered by tail graph and then position.
     by_graph: Box<[u32]>,
 }
@@ -232,9 +234,29 @@ enum JoinMove<'s> {
 }
 
 /// A run of [`Graph::generate_join_edges`]: a dry run only counts the edges.
-struct JoinRun {
+struct JoinRun<'s> {
     dry: bool,
     count: usize,
+    /// `(head type, field)` of the fields with an `@override` somewhere: the override passes
+    /// read and change their edges, so their copies stay edges (see [`FieldCopies`]).
+    overridden: IndexSet<(&'s str, u32)>,
+}
+
+/// The copies `join_subgraphs` makes of a field edge into a union or interface node `of`, by
+/// head (see `Graph::field_copies_of_head`): one edge `head -(move)-> other` per other node of the type, `others` being how many nodes the
+/// type had then (later ones are copies of nodes). In the head's edge list they follow its
+/// other edges, the last other node's first.
+///
+/// PERF: they are recorded here instead of as edges (the TS adds them; on a 745-subgraph schema
+/// they are 1.2M of its 1.4M edges). They go to another graph, so the path finder skips each
+/// (`find_direct_paths` takes no cross-graph edge, the indirect search no field move); only
+/// [`Graph::field_copy_tails`] reads them, for the errors of a field no edge resolves. The
+/// copies of a field with an `@override` stay edges: the override passes change them.
+#[derive(Clone, Copy, Debug)]
+struct FieldCopies {
+    r#move: MoveId,
+    of: NodeId,
+    others: u32,
 }
 
 /// Nodes with more indirect edges than this get a [`WideIndirectEdges`].
@@ -253,6 +275,10 @@ pub struct Graph<'s> {
     ignored: Vec<u64>,
     /// `edge.resolvable` of every edge, recorded while walking.
     resolvability: RefCell<Resolvability<'s>>,
+    /// The buffers of the searches made on this graph, reused from one search to the next
+    /// (searches nest, so one per level of nesting).
+    indirect_searches: RefCell<Vec<IndirectSearch>>,
+    visited_contexts: RefCell<Vec<Visited>>,
     edges_by_head_type_index: Adjacency,
     field_edges: FieldEdges,
     /// `field__X` of each node's `childrenIndex` while the graph is built, sorted by field id;
@@ -275,6 +301,8 @@ pub struct Graph<'s> {
     id: GraphId<'s>,
     /// `id`: the subgraph id, or the symbol's `toString()`.
     id_str: &'s str,
+    /// The subgraph's index; `None` for the supergraph and merged graphs.
+    index: Option<GraphIndex>,
     /// The interned graph names of the `Supergraph` this graph belongs to.
     pub graph_names: Rc<GraphNames<'s>>,
     /// The interned field names of the `Supergraph` this graph belongs to.
@@ -295,20 +323,24 @@ pub struct Graph<'s> {
     // When I detect a Edge<FieldMove> with override(from:), I need to store it
     field_edges_with_override: Vec<EdgeId>,
     super_field_edges_to_apply_override: Vec<EdgeId>,
+    /// The field edges `join_subgraphs` copies without storing them, see [`FieldCopies`].
+    field_copies: Vec<FieldCopies>,
+    /// The positions in `field_copies` of each head's copies, in the order they were made.
+    field_copies_of_head: IndexMap<NodeId, SmallVec<[u32; 2]>>,
 }
 
 /// The `fromContext` of each argument of a field in a graph.
-fn from_contexts_in_graph<'a>(field: FieldStateRef<'a>, graph_id: &str) -> Vec<Option<&'a FromContext>> {
+fn from_contexts_in_graph<'a>(field: FieldStateRef<'a>, graph: Option<GraphIndex>) -> Vec<Option<&'a FromContext>> {
     match field {
         FieldStateRef::Object(f) => f
             .args
             .values()
-            .map(|arg| arg.by_graph.get(graph_id).and_then(|a| a.from_context.as_ref()))
+            .map(|arg| arg.by_graph.get_in(graph).and_then(|a| a.from_context.as_ref()))
             .collect(),
         FieldStateRef::Interface(f) => f
             .args
             .values()
-            .map(|arg| arg.by_graph.get(graph_id).and_then(|a| a.from_context.as_ref()))
+            .map(|arg| arg.by_graph.get_in(graph).and_then(|a| a.from_context.as_ref()))
             .collect(),
     }
 }
@@ -334,6 +366,7 @@ impl<'s> Graph<'s> {
     pub fn new(
         _logger: &Logger,
         id: GraphId<'s>,
+        index: Option<GraphIndex>,
         name: &'s str,
         supergraph_state: &'s SupergraphState,
         selection_resolver: Rc<SelectionResolver<'s>>,
@@ -356,6 +389,8 @@ impl<'s> Graph<'s> {
             moves: Moves::default(),
             ignored: Vec::new(),
             resolvability: RefCell::default(),
+            indirect_searches: RefCell::default(),
+            visited_contexts: RefCell::default(),
             edges_by_head_type_index: Adjacency::default(),
             field_edges: FieldEdges::default(),
             building_field_edges: Vec::new(),
@@ -368,10 +403,12 @@ impl<'s> Graph<'s> {
             is_subgraph,
             id,
             id_str,
+            index,
             graph_names,
             field_names,
             origin: Rc::new(GraphOrigin {
                 id: id_str,
+                index,
                 name,
                 name_id,
             }),
@@ -382,6 +419,8 @@ impl<'s> Graph<'s> {
             field_edges_with_progressive_override: Vec::new(),
             field_edges_with_override: Vec::new(),
             super_field_edges_to_apply_override: Vec::new(),
+            field_copies: Vec::new(),
+            field_copies_of_head: IndexMap::default(),
         }
     }
 
@@ -400,6 +439,11 @@ impl<'s> Graph<'s> {
         self.moves.get(self.edges[edge.index()].r#move)
     }
 
+    /// The move with the given id.
+    pub fn get_move(&self, r#move: MoveId) -> Move<'_, 's> {
+        self.moves.get(r#move)
+    }
+
     /// `edge.isIgnored()`.
     pub fn is_ignored(&self, edge: EdgeId) -> bool {
         self.ignored
@@ -408,6 +452,27 @@ impl<'s> Graph<'s> {
     }
 
     /// `edge.getResolvability(graphNames, labelValues)`, see [`Resolvability::get`].
+    /// Buffers for a `findIndirectPaths` search; give them back with
+    /// [`give_indirect_search`](Self::give_indirect_search).
+    pub fn take_indirect_search(&self) -> IndirectSearch {
+        self.indirect_searches.borrow_mut().pop().unwrap_or_default()
+    }
+
+    pub fn give_indirect_search(&self, mut search: IndirectSearch) {
+        search.clear();
+        self.indirect_searches.borrow_mut().push(search);
+    }
+
+    /// Calls `f` with an empty [`Visited`] (whose buffers are reused across calls).
+    pub fn with_visited<R>(&self, f: impl FnOnce(&mut Visited) -> R) -> R {
+        let mut visited = self.visited_contexts.borrow_mut().pop().unwrap_or_default();
+        let start = visited.mark();
+        let result = f(&mut visited);
+        visited.rollback(start);
+        self.visited_contexts.borrow_mut().push(visited);
+        result
+    }
+
     pub fn get_resolvability(
         &self,
         edge: EdgeId,
@@ -436,7 +501,7 @@ impl<'s> Graph<'s> {
     /// `edge.isCrossGraphEdge()`.
     pub fn is_cross_graph_edge(&self, edge: EdgeId) -> bool {
         let e = self.edge(edge);
-        self.node(e.head).graph_id() != self.node(e.tail).graph_id()
+        !self.node(e.head).same_graph(self.node(e.tail))
     }
 
     /// `edge.toString()`: `${head} -(${move})-> ${tail}`.
@@ -494,7 +559,7 @@ impl<'s> Graph<'s> {
         let state = self.supergraph_state;
         for type_name in ["Query", "Mutation", "Subscription"] {
             if let Some(type_state) = state.object_types.get(type_name) {
-                if self.true_or_if_subgraph_then(|| type_state.by_graph.contains_key(self.id_str)) {
+                if self.true_or_if_subgraph_then(|| type_state.by_graph.contains_graph(self.index)) {
                     self.create_nodes_and_edges_for_type(&type_state.name)?;
                 }
             }
@@ -543,7 +608,7 @@ impl<'s> Graph<'s> {
             }
 
             for (type_name, s) in &state.object_types {
-                if s.by_graph.contains_key(self.id_str) {
+                if s.by_graph.contains_graph(self.index) {
                     self.create_nodes_and_edges_for_type(type_name)?;
                 }
             }
@@ -565,7 +630,8 @@ impl<'s> Graph<'s> {
 
         let state = self.supergraph_state;
         for type_state in state.object_types.values() {
-            if type_state.is_entity && self.true_or_if_subgraph_then(|| type_state.by_graph.contains_key(self.id_str)) {
+            if type_state.is_entity && self.true_or_if_subgraph_then(|| type_state.by_graph.contains_graph(self.index))
+            {
                 self.create_nodes_and_edges_for_type(&type_state.name)?;
             }
         }
@@ -608,7 +674,7 @@ impl<'s> Graph<'s> {
 
     /// Adds an edge made by `join_subgraphs` at the end of the edge array, without indexing it;
     /// a dry run only counts it (and makes no move).
-    fn emit_join_edge(&mut self, run: &mut JoinRun, head: NodeId, r#move: JoinMove<'s>, tail: NodeId) {
+    fn emit_join_edge(&mut self, run: &mut JoinRun<'s>, head: NodeId, r#move: JoinMove<'s>, tail: NodeId) {
         run.count += 1;
         if run.dry {
             return;
@@ -625,7 +691,7 @@ impl<'s> Graph<'s> {
         &mut self,
         node_index: usize,
         same_type_name_node_indexes: &[u32],
-        run: &mut JoinRun,
+        run: &mut JoinRun<'s>,
     ) {
         // `nodesByTypeIndex[nodeIndex]` holds a single node.
         let head_node = NodeId::new(node_index);
@@ -648,9 +714,72 @@ impl<'s> Graph<'s> {
 
             for &edge in &edges {
                 let e = *self.edge(edge);
+                if self.copied_without_edges(run, edge) {
+                    continue;
+                }
                 self.emit_join_edge(run, e.head, JoinMove::Same(e.r#move), tail_node);
             }
         }
+
+        // The copies recorded instead of made, once per edge (see `FieldCopies`).
+        let others = same_type_name_node_indexes.len() as u32;
+        if run.dry || !same_type_name_node_indexes.iter().any(|&i| i as usize != node_index) {
+            return;
+        }
+        for &edge in &edges {
+            if self.copied_without_edges(run, edge) {
+                let e = *self.edge(edge);
+                self.field_copies_of_head
+                    .entry(e.head)
+                    .or_default()
+                    .push(self.field_copies.len() as u32);
+                self.field_copies.push(FieldCopies {
+                    r#move: e.r#move,
+                    of: head_node,
+                    others,
+                });
+            }
+        }
+    }
+
+    /// Whether the copies of `edge` into the other nodes of its tail's type are recorded
+    /// instead of made: a field edge whose field has no `@override`.
+    fn copied_without_edges(&self, run: &JoinRun<'s>, edge: EdgeId) -> bool {
+        let Move::Field(m) = self.move_of(edge) else {
+            return false;
+        };
+        let head_type = self.node(self.edge(edge).head).type_name;
+        !run.overridden.contains(&(head_type, m.field_name.id()))
+    }
+
+    /// The tails of the copies of `head`'s `field_name` edges (see [`FieldCopies`]), with
+    /// their move, in the order of the head's edge list.
+    pub fn field_copy_tails(
+        &self,
+        head: NodeId,
+        field_name: FieldName<'s>,
+    ) -> impl Iterator<Item = (MoveId, NodeId)> + use<'_, 's> {
+        let copies = self.field_copies_of_head.get(&head).map_or(&[][..], |c| c.as_slice());
+        copies
+            .iter()
+            .map(|&i| self.field_copies[i as usize])
+            .filter(move |c| {
+                self.moves
+                    .get(c.r#move)
+                    .as_field()
+                    .is_some_and(|m| m.field_name == field_name)
+            })
+            .flat_map(move |c| {
+                let nodes = self
+                    .get_indexes_of_type(self.node(c.of).type_name)
+                    .map_or(&[][..], |n| &n[..c.others as usize]);
+                nodes
+                    .iter()
+                    .rev()
+                    .map(|&i| NodeId::new(i as usize))
+                    .filter(move |&n| n != c.of)
+                    .map(move |n| (c.r#move, n))
+            })
     }
 
     /// Connects the entity node to the other nodes of its type, one edge per resolvable key of
@@ -661,7 +790,7 @@ impl<'s> Graph<'s> {
         node_index: usize,
         same_type_name_node_indexes: &[u32],
         tail_keys: &mut [Option<TailKeys<'s>>],
-        run: &mut JoinRun,
+        run: &mut JoinRun<'s>,
     ) -> JsResult<()> {
         let head_node = NodeId::new(node_index);
 
@@ -703,12 +832,12 @@ impl<'s> Graph<'s> {
         let (is_entity, keys, is_object) = match tail.type_state {
             Some(NodeTypeState::Object(ts)) => (
                 ts.is_entity,
-                ts.by_graph.get(tail.graph_id()).map(|g| g.keys.as_slice()),
+                ts.by_graph.get_in(tail.graph_index()).map(|g| g.keys.as_slice()),
                 true,
             ),
             Some(NodeTypeState::Interface(ts)) => (
                 ts.is_entity,
-                ts.by_graph.get(tail.graph_id()).map(|g| g.keys.as_slice()),
+                ts.by_graph.get_in(tail.graph_index()).map(|g| g.keys.as_slice()),
                 false,
             ),
             _ => (false, None, false),
@@ -982,7 +1111,7 @@ impl<'s> Graph<'s> {
 
     /// The edges `joinSubgraphs` connects the subgraphs with, in the order the TS makes them,
     /// given to [`Self::emit_join_edge`].
-    fn generate_join_edges(&mut self, tail_keys: &mut [Option<TailKeys<'s>>], run: &mut JoinRun) -> JsResult<()> {
+    fn generate_join_edges(&mut self, tail_keys: &mut [Option<TailKeys<'s>>], run: &mut JoinRun<'s>) -> JsResult<()> {
         for i in 0..self.nodes.len() {
             let type_node = NodeId::new(i);
             let Some(type_state) = self.node(type_node).type_state else {
@@ -1041,7 +1170,7 @@ impl<'s> Graph<'s> {
                                 )));
                             };
 
-                            let keys = match interface_state.by_graph.get(node.graph_id()).map(|g| &g.keys) {
+                            let keys = match interface_state.by_graph.get_in(node.graph_index()).map(|g| &g.keys) {
                                 Some(keys) if !keys.is_empty() => keys,
                                 _ => continue,
                             };
@@ -1075,13 +1204,32 @@ impl<'s> Graph<'s> {
         // end; that region is reversed and indexed in order, which gives each edge the id and
         // the places in the indexes the TS gives it. No list of edges is held on the side.
         let mut tail_keys: Vec<Option<TailKeys<'s>>> = vec![None; self.nodes.len()];
-        let mut dry = JoinRun { dry: true, count: 0 };
+        let overridden: IndexSet<(&'s str, u32)> = self
+            .field_edges_with_progressive_override
+            .iter()
+            .chain(&self.field_edges_with_override)
+            .map(|&edge| {
+                (
+                    self.node(self.edge(edge).head).type_name,
+                    self.field_move_of(edge).field_name.id(),
+                )
+            })
+            .collect();
+        let mut dry = JoinRun {
+            dry: true,
+            count: 0,
+            overridden,
+        };
         self.generate_join_edges(&mut tail_keys, &mut dry)?;
         // The `@provides` rewiring below adds a few more edges (copies of nodes' edges); the
         // headroom keeps them from doubling the whole array.
         self.edges.reserve_exact(dry.count + dry.count / 32 + 1024);
         let start = self.edges.len();
-        let mut run = JoinRun { dry: false, count: 0 };
+        let mut run = JoinRun {
+            dry: false,
+            count: 0,
+            overridden: dry.overridden,
+        };
         self.generate_join_edges(&mut tail_keys, &mut run)?;
         debug_assert_eq!(run.count, dry.count, "the dry run counts every edge");
         drop(tail_keys);
@@ -1349,6 +1497,11 @@ impl<'s> Graph<'s> {
             let new_edge = Edge::new(new_node, e.r#move, e.tail);
             self.add_edge(new_edge);
         }
+        // The copies of its edges follow them, as the copies' copies would.
+        if let Some(copies) = self.field_copies_of_head.get(&original_node).cloned() {
+            // The records are shared: only the head differs.
+            self.field_copies_of_head.insert(new_node, copies);
+        }
 
         new_node
     }
@@ -1484,7 +1637,7 @@ impl<'s> Graph<'s> {
             .of(head.index())
             .iter()
             .enumerate()
-            .filter(|&(_, &edge)| self.node(self.edge(edge).tail).graph_id() != node.graph_id())
+            .filter(|&(_, &edge)| !self.node(self.edge(edge).tail).same_graph(node))
             .map(|(i, _)| i as u32)
             .collect();
         let abstract_only = node
@@ -1502,26 +1655,36 @@ impl<'s> Graph<'s> {
         )
     }
 
-    /// Lays out `indirectEdgesOfHead` of every node (see [`Graph::indirect_edges_of_head`]).
-    /// Called once the graph is built; edges added or ignored afterwards are not seen.
+    /// The indirect edges the path finder can take from `head`: those of
+    /// [`scan_indirect_edges`](Self::scan_indirect_edges) without the field moves. Both of its
+    /// searches skip a field move (one looks for entity and abstract moves, the other for
+    /// abstract ones), so they are left out of the index instead. They are most of the
+    /// cross-graph edges: `join_subgraphs` copies every field edge into a union or interface to
+    /// the type's node in each other subgraph.
+    fn path_finder_indirect_edges(&self, head: NodeId) -> impl Iterator<Item = EdgeId> + use<'_, 's> {
+        self.scan_indirect_edges(head)
+            .filter(|&edge| !self.edge(edge).r#move.is_field())
+    }
+
+    /// Lays out `indirectEdgesOfHead` of every node, without its field moves (see
+    /// [`Graph::indirect_edges_of_head`]). Called once the graph is frozen.
     pub fn index_indirect_edges(&mut self) {
         // Counted first, so the array is made at its size instead of growing to it.
         let count: usize = (0..self.nodes.len())
-            .map(|i| self.scan_indirect_edges(NodeId::new(i)).count())
+            .map(|i| self.path_finder_indirect_edges(NodeId::new(i)).count())
             .sum();
         let mut edges = Vec::with_capacity(count);
         let mut offsets = Vec::with_capacity(self.nodes.len() + 1);
         offsets.push(0);
         for i in 0..self.nodes.len() {
-            edges.extend(self.scan_indirect_edges(NodeId::new(i)).map(|edge| {
+            edges.extend(self.path_finder_indirect_edges(NodeId::new(i)).map(|edge| {
                 let e = self.edge(edge);
                 let tail_graph = self.node(e.tail).graph_name_id().index() as u32;
-                debug_assert!(tail_graph < FIELD_EDGE);
+                debug_assert!(tail_graph < ABSTRACT_EDGE);
                 IndirectEdge {
                     edge,
-                    tail: tail_graph
-                        | if is_abstract_edge(e) { ABSTRACT_EDGE } else { 0 }
-                        | if e.r#move.is_field() { FIELD_EDGE } else { 0 },
+                    tail: tail_graph | if is_abstract_edge(e) { ABSTRACT_EDGE } else { 0 },
+                    key: self.move_of(edge).key_fields().map_or(NO_KEY, |k| k.id()),
                 }
             }));
             offsets.push(edges.len() as u32);
@@ -1543,7 +1706,12 @@ impl<'s> Graph<'s> {
             let mut by_graph: Box<[u32]> = (0..node_edges.len() as u32).collect();
             by_graph.sort_by_key(|&p| (node_edges[p as usize].tail_graph().index(), p));
             wide_at.push(wide.len() as u32);
-            wide.push(WideIndirectEdges { tail_graphs, by_graph });
+            let tail_graph_count = tail_graphs.iter().map(|w| w.count_ones()).sum();
+            wide.push(WideIndirectEdges {
+                tail_graphs,
+                tail_graph_count,
+                by_graph,
+            });
         }
 
         edges.shrink_to_fit();
@@ -1555,11 +1723,28 @@ impl<'s> Graph<'s> {
 
     /// Ends the building of the graph: the lists only read while building are dropped, the head
     /// lists are laid out in one array, and the arrays lose their spare capacity. The walk reads
-    /// a frozen graph; [`Graph::index_indirect_edges`] runs before.
+    /// a frozen graph.
+    ///
+    /// PERF: this is the peak of a composition's memory, so what is dropped or shrunk goes
+    /// first, and every new array is made at its size.
     pub fn freeze(&mut self) {
+        self.edges_by_tail_type_index = Adjacency::default();
+        self.nodes.shrink_to_fit();
+        self.edges.shrink_to_fit();
+        self.moves.shrink_to_fit();
+        self.ignored.shrink_to_fit();
+        self.type_name_to_node_indexes.shrink_to_fit();
         self.edges_by_head_type_index.freeze();
         let field_edges = &mut self.field_edges;
+        let (fields, positions) = self
+            .building_field_edges
+            .iter()
+            .flatten()
+            .fold((0, 0), |(f, p), (_, positions)| (f + 1, p + positions.len()));
         field_edges.nodes.reserve_exact(self.nodes.len() + 1);
+        field_edges.fields.reserve_exact(fields);
+        field_edges.starts.reserve_exact(fields + 1);
+        field_edges.positions.reserve_exact(positions);
         field_edges.nodes.push(0);
         field_edges.starts.push(0);
         for fields in std::mem::take(&mut self.building_field_edges) {
@@ -1570,45 +1755,51 @@ impl<'s> Graph<'s> {
             }
             field_edges.nodes.push(field_edges.fields.len() as u32);
         }
-        field_edges.fields.shrink_to_fit();
-        field_edges.starts.shrink_to_fit();
-        field_edges.positions.shrink_to_fit();
         let edges = self.edges.len();
         self.resolvability.get_mut().reserve_edges(edges);
-        self.edges_by_tail_type_index = Adjacency::default();
-        self.nodes.shrink_to_fit();
-        self.edges.shrink_to_fit();
-        self.moves.shrink_to_fit();
-        self.ignored.shrink_to_fit();
-        self.type_name_to_node_indexes.shrink_to_fit();
     }
 
     /// Fills `out` with the positions in `indirect_edges_of_head(head)` of the edges whose tail
-    /// graph is in neither `a` nor `b`, in order.
-    pub fn indirect_edges_outside(&self, head: NodeId, a: &GraphNameSet, b: &GraphNameSet, out: &mut Vec<u32>) {
+    /// graph is in neither `a` nor `b` and whose key fields are none of `visited_keys`, in order.
+    pub fn indirect_edges_outside(
+        &self,
+        head: NodeId,
+        a: &GraphNameSet,
+        b: &GraphNameSet,
+        visited_keys: &[u32],
+        out: &mut Vec<u32>,
+    ) {
         out.clear();
         let edges = self.indirect_edges_of_head(head);
-        let outside = |p: &u32| {
-            let g = edges[*p as usize].tail_graph();
-            !a.contains(g) && !b.contains(g)
-        };
         let Some(wide) = self
             .wide_indirect_edges
             .get(self.wide_indirect_edges_at[head.index()] as usize)
         else {
-            out.extend((0..edges.len() as u32).filter(outside));
+            out.extend((0..edges.len() as u32).filter(|&p| {
+                let e = &edges[p as usize];
+                !a.contains(e.tail_graph()) && !b.contains(e.tail_graph()) && !visited_keys.contains(&e.key)
+            }));
             return;
         };
 
-        let open = |w: usize| wide.tail_graphs[w] & !a.word(w) & !b.word(w);
-        let count = |f: &dyn Fn(usize) -> u64| (0..wide.tail_graphs.len()).map(|w| f(w).count_ones()).sum::<u32>();
+        // Bit `g % 64` of word `g / 64`: graph `g` has an edge here and is in neither set.
+        let open: SmallVec<[u64; 16]> = wide
+            .tail_graphs
+            .iter()
+            .enumerate()
+            .map(|(w, &tails)| tails & !a.word(w) & !b.word(w))
+            .collect();
         // Most graphs open (early in a search): one pass in order is cheaper than gathering.
-        if count(&open) * 4 > count(&|w| wide.tail_graphs[w]) {
-            out.extend((0..edges.len() as u32).filter(outside));
+        if open.iter().map(|w| w.count_ones()).sum::<u32>() * 4 > wide.tail_graph_count {
+            out.extend((0..edges.len() as u32).filter(|&p| {
+                let e = &edges[p as usize];
+                let g = e.tail_graph().index();
+                open[g / 64] & (1 << (g % 64)) != 0 && !visited_keys.contains(&e.key)
+            }));
             return;
         }
-        for w in 0..wide.tail_graphs.len() {
-            let mut bits = open(w);
+        for (w, &word) in open.iter().enumerate() {
+            let mut bits = word;
             while bits != 0 {
                 let g = w * 64 + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
@@ -1618,14 +1809,16 @@ impl<'s> Graph<'s> {
                 out.extend(
                     wide.by_graph[start..]
                         .iter()
-                        .take_while(|&&p| edges[p as usize].tail_graph().index() == g),
+                        .take_while(|&&p| edges[p as usize].tail_graph().index() == g)
+                        .filter(|&&p| !visited_keys.contains(&edges[p as usize].key)),
                 );
             }
         }
         out.sort_unstable();
     }
 
-    /// `indirectEdgesOfHead(head)` of a graph laid out by [`Graph::index_indirect_edges`].
+    /// `indirectEdgesOfHead(head)` of a graph laid out by [`Graph::index_indirect_edges`],
+    /// without the field moves (see [`Graph::path_finder_indirect_edges`]).
     pub fn indirect_edges_of_head(&self, head: NodeId) -> &[IndirectEdge] {
         let i = head.index();
         &self.indirect_edges[self.indirect_edge_offsets[i] as usize..self.indirect_edge_offsets[i + 1] as usize]
@@ -1758,7 +1951,7 @@ impl<'s> Graph<'s> {
                 let type_state: &'s ObjectTypeState = type_state;
                 while let Some((_, field)) = type_state.fields.get_index(*next_field) {
                     *next_field += 1;
-                    if self.true_or_if_subgraph_then(|| field.by_graph.contains_key(self.id_str)) {
+                    if self.true_or_if_subgraph_then(|| field.by_graph.contains_graph(self.index)) {
                         if let Some(output_type_name) = self.begin_edge_for_object_type_field(field) {
                             frame.pending = Some(PendingEdge::ObjectField(field, output_type_name));
                             return Ok(CreateStep::Create(output_type_name));
@@ -1790,10 +1983,10 @@ impl<'s> Graph<'s> {
                     let adds_field = if type_state.has_interface_object && self.is_subgraph {
                         // We need to add fields of interface types with @interfaceObject
                         // but only add fields that are owned by the subgraph.
-                        field.by_graph.contains_key(self.id_str)
+                        field.by_graph.contains_graph(self.index)
                     } else if self.is_subgraph {
                         // We're adding just leafs
-                        field.is_leaf && field.by_graph.contains_key(self.id_str)
+                        field.is_leaf && field.by_graph.contains_graph(self.index)
                     } else {
                         false
                     };
@@ -1874,7 +2067,7 @@ impl<'s> Graph<'s> {
         let members = if self.is_supergraph() {
             Some(&type_state.members)
         } else {
-            type_state.by_graph.get(self.id_str).map(|g| &g.members)
+            type_state.by_graph.get_in(self.index).map(|g| &g.members)
         };
 
         Ok(CreateStarted::Frame(CreateFrame::new(
@@ -1901,7 +2094,7 @@ impl<'s> Graph<'s> {
         let implemented_by = if self.is_supergraph() {
             Some(&type_state.implemented_by)
         } else {
-            type_state.by_graph.get(self.id_str).map(|g| &g.implemented_by)
+            type_state.by_graph.get_in(self.index).map(|g| &g.implemented_by)
         };
 
         Ok(CreateStarted::Frame(CreateFrame::new(
@@ -1954,7 +2147,7 @@ impl<'s> Graph<'s> {
         tail: NodeId,
     ) -> JsResult<()> {
         let head_type_name = self.node(head).type_name;
-        let field_state_in_graph = field.by_graph.get(self.node(head).graph_id());
+        let field_state_in_graph = field.by_graph.get_in(self.node(head).graph_index());
         let requires = field_state_in_graph.and_then(|f| f.requires.as_deref());
         let provides = field_state_in_graph.and_then(|f| f.provides.as_deref());
 
@@ -1995,7 +2188,7 @@ impl<'s> Graph<'s> {
         let mut required_contexts = ContextMask::zero();
         let head_node = self.node(head);
 
-        for from_context in from_contexts_in_graph(field, head_node.graph_id()) {
+        for from_context in from_contexts_in_graph(field, head_node.graph_index()) {
             let Some(from_context) = from_context else {
                 continue;
             };
@@ -2034,7 +2227,7 @@ impl<'s> Graph<'s> {
         // We always want to connect it to the field type within our graph not the field type from another graph/supergraph
         let field_type = field
             .by_graph
-            .get(self.id_str)
+            .get_in(self.index)
             .map(|f| f.r#type())
             .unwrap_or(&field.r#type);
         Some(self.output_type_name(field_type))
@@ -2077,7 +2270,7 @@ impl<'s> Graph<'s> {
             return Ok(());
         }
 
-        let field_state_in_graph = field.by_graph.get(self.node(head).graph_id());
+        let field_state_in_graph = field.by_graph.get_in(self.node(head).graph_index());
         let requires = field_state_in_graph.and_then(|f| f.requires.as_deref());
         let provides = field_state_in_graph.and_then(|f| f.provides.as_deref());
         let r#override = field_state_in_graph.and_then(|f| f.r#override());

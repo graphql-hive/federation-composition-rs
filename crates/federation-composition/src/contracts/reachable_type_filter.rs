@@ -225,32 +225,35 @@ pub struct AddDirectiveOnTypesArgs<'a> {
 /// NOTE(port): the TS `visit`s the document with callbacks on the six type definition kinds;
 /// those nodes only occur in `document.definitions`, so the port maps the definitions.
 pub fn add_directive_on_types(args: AddDirectiveOnTypesArgs<'_>) -> Document {
-    let excluded = args.excluded_type_names;
-    let directive_name = args.directive_name;
     let definitions = args
         .document_node
         .definitions
         .iter()
         .map(|definition| {
             let mut definition = definition.clone();
-            let directives = match &mut definition {
-                Definition::ObjectTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
-                Definition::InterfaceTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
-                Definition::UnionTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
-                Definition::EnumTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
-                Definition::InputObjectTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
-                Definition::ScalarTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
-                _ => None,
-            };
-            if let Some((name, directives)) = directives {
-                if !excluded.contains(name.as_str()) {
-                    *directives = add_directive_if_not_exists(directive_name, directives);
-                }
-            }
+            add_directive_on_type(&mut definition, args.excluded_type_names, args.directive_name);
             definition
         })
         .collect();
     Document { definitions }
+}
+
+/// [`add_directive_on_types`] for one definition, in place.
+pub(crate) fn add_directive_on_type(definition: &mut Definition, excluded: &IndexSet<Atom>, directive_name: &str) {
+    let directives = match definition {
+        Definition::ObjectTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
+        Definition::InterfaceTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
+        Definition::UnionTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
+        Definition::EnumTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
+        Definition::InputObjectTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
+        Definition::ScalarTypeDefinition(n) => Some((&n.name.value, &mut n.directives)),
+        _ => None,
+    };
+    if let Some((name, directives)) = directives {
+        if !excluded.contains(name.as_str()) {
+            *directives = add_directive_if_not_exists(directive_name, directives);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

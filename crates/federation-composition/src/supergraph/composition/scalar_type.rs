@@ -70,7 +70,7 @@ impl<'a> TypeBuilder<'a, ScalarType, ScalarTypeState> for ScalarTypeBuilder {
         }
 
         scalar_type_state.by_graph.insert(
-            graph.id.clone(),
+            graph,
             ScalarTypeStateInGraph {
                 inaccessible: ty.inaccessible,
                 version: graph.version,

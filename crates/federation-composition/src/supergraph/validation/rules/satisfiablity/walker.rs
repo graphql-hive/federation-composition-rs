@@ -8,12 +8,12 @@ use smallvec::SmallVec;
 use super::contexts::ContextMask;
 use super::edge::{is_abstract_edge, is_field_edge, EdgeId};
 use super::errors::{LazyErrors, SatisfiabilityError, SatisfiabilityErrorKind};
-use super::finder::{PathFinder, PathFinderResult};
+use super::finder::{PathFinder, Visited};
 use super::graph::Graph;
 use super::helpers::OverrideLabels;
 use super::move_validator::MoveValidator;
 use super::moves::Move;
-use super::node::{GraphCombo, GraphNameSet, NodeId};
+use super::node::{GraphCombo, NodeId};
 use super::operation_path::{OperationPath, Step};
 use crate::utils::js::{JsError, JsResult};
 use crate::utils::logger::Logger;
@@ -67,11 +67,7 @@ impl<'s> WalkTracker<'s> {
 
     pub fn add_path(&mut self, path: OperationPath) {
         self.paths.push(path);
-        self.errors = LazyErrors::new();
-    }
-
-    pub fn add_error(&mut self, errors: LazyErrors<'s>) {
-        self.errors.add_all(errors);
+        self.errors.truncate(0);
     }
 
     pub fn is_possible(&self) -> bool {
@@ -428,33 +424,27 @@ impl<'s> Walker<'s> {
         };
         let super_tail_is_leaf = supergraph.node(se.tail).is_leaf;
 
+        let mut found = Vec::new();
         for path in &state.paths {
             self.logger
                 .group(|| format!("Advance path: {}", path.to_string(merged_graph)));
 
-            let direct_paths_result = self.path_finder.find_direct_paths(
+            let direct_success = self.path_finder.find_direct_paths(
                 path,
                 target_type_name,
                 target_field_name,
                 &[],
                 &next_state.label_values,
+                &mut found,
+                &mut next_state.errors,
             )?;
 
-            let direct_success = matches!(direct_paths_result, PathFinderResult::Success { .. });
-
-            match direct_paths_result {
-                // Special case when it's an abstract type and there are no direct paths
-                PathFinderResult::Success { paths } if paths.is_empty() => {
-                    self.logger.group_end("Abstract type");
-                    continue;
-                }
-                PathFinderResult::Success { paths } => {
-                    set_shortest_path(merged_graph, &mut shortest_path_per_tail, paths);
-                }
-                PathFinderResult::Failure { errors } => {
-                    next_state.add_error(errors);
-                }
+            // Special case when it's an abstract type and there are no direct paths
+            if direct_success && found.is_empty() {
+                self.logger.group_end("Abstract type");
+                continue;
             }
+            set_shortest_path(merged_graph, &mut shortest_path_per_tail, found.drain(..));
 
             if direct_success && super_tail_is_leaf {
                 self.logger
@@ -462,26 +452,17 @@ impl<'s> Walker<'s> {
                 break;
             }
 
-            let indirect_paths_result = self.path_finder.find_indirect_paths(
+            let indirect_success = self.path_finder.find_indirect_paths(
                 path,
                 target_type_name,
                 target_field_name,
-                &[],
-                &GraphNameSet::default(),
-                &[],
+                &mut Visited::default(),
                 &next_state.label_values,
+                &mut found,
+                &mut next_state.errors,
             )?;
+            set_shortest_path(merged_graph, &mut shortest_path_per_tail, found.drain(..));
 
-            let indirect_success = matches!(indirect_paths_result, PathFinderResult::Success { .. });
-
-            match indirect_paths_result {
-                PathFinderResult::Success { paths } => {
-                    set_shortest_path(merged_graph, &mut shortest_path_per_tail, paths);
-                }
-                PathFinderResult::Failure { errors } => {
-                    next_state.add_error(errors);
-                }
-            }
             self.logger.group_end(|| {
                 if direct_success || indirect_success {
                     "Can advance".to_string()
@@ -649,7 +630,11 @@ struct DfsFrame<'s> {
 
 /// `setShortestPath(shortestPathPerTail, paths)`. Paths reaching the same node are
 /// interchangeable, so only the shortest is kept, per contexts set by their ancestors.
-fn set_shortest_path(merged_graph: &Graph<'_>, shortest_path_per_tail: &mut ShortestPaths, paths: Vec<OperationPath>) {
+fn set_shortest_path(
+    merged_graph: &Graph<'_>,
+    shortest_path_per_tail: &mut ShortestPaths,
+    paths: impl IntoIterator<Item = OperationPath>,
+) {
     for path in paths {
         let tail = path.tail_or_root(merged_graph);
         let paths_by_contexts = match shortest_path_per_tail.iter().position(|(t, _)| *t == tail) {

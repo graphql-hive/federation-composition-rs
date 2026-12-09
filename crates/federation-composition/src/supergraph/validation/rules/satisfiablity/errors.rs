@@ -6,7 +6,7 @@ use smallvec::SmallVec;
 
 use super::edge::EdgeId;
 use super::graph::Graph;
-use super::move_validator::is_external;
+use super::move_validator::is_external_move;
 use super::moves::Move;
 use super::node::{FieldName, NodeId, NodeTypeState};
 use crate::utils::js::JsResult;
@@ -255,22 +255,35 @@ fn build_missing_field_or_no_key<'s>(
     ));
     // find graphs with the same type and field name, but no @key defined
     for type_node in graph.nodes_of(type_name, true)? {
-        for edge in graph.field_edges_of_head(type_node, field_name) {
-            let e = graph.edge(edge);
-            let Move::Field(field_move) = graph.move_of(edge) else {
+        // The head's field edges, then the copies of them recorded without edges, as they
+        // follow in its edge list.
+        let edges = graph
+            .field_edges_of_head(type_node, field_name)
+            .into_iter()
+            .map(|edge| {
+                let e = graph.edge(edge);
+                (e.head, e.r#move, e.tail)
+            })
+            .chain(
+                graph
+                    .field_copy_tails(type_node, field_name)
+                    .map(|(r#move, tail)| (type_node, r#move, tail)),
+            );
+        for (head, r#move, tail) in edges {
+            let Move::Field(field_move) = graph.get_move(r#move) else {
                 continue;
             };
             if
             // edge.move.typeName === typeName &&
-            field_move.field_name != field_name || is_external(graph, edge) {
+            field_move.field_name != field_name || is_external_move(graph, head, r#move) {
                 continue;
             }
 
-            let head = graph.node(e.head);
+            let head = graph.node(head);
             let resolvable_keys = match head.type_state {
                 Some(NodeTypeState::Object(type_state)) => type_state
                     .by_graph
-                    .get(head.graph_id())
+                    .get_in(head.graph_index())
                     .map_or(0, |g| g.keys.iter().filter(|key| key.resolvable).count()),
                 _ => 0,
             };
@@ -278,7 +291,7 @@ fn build_missing_field_or_no_key<'s>(
             if resolvable_keys == 0 {
                 out.push(SatisfiabilityError::for_no_key(
                     tail_graph_name,
-                    graph.node(e.tail).graph_name(),
+                    graph.node(tail).graph_name(),
                     type_name,
                     field_name.as_str(),
                 ));
@@ -289,10 +302,13 @@ fn build_missing_field_or_no_key<'s>(
 }
 
 /// `LazyErrors<T>`: errors collected lazily and evaluated only when reported. Most results carry
-/// at most one, so one is stored inline.
+/// at most one, so one is stored inline. The path finders append to the caller's collection;
+/// one made by [`discarding`](Self::discarding) drops what is added, for callers that only need
+/// the paths.
 #[derive(Clone, Debug, Default)]
 pub struct LazyErrors<'s> {
     lazy_error: SmallVec<[LazyError<'s>; 1]>,
+    discard: bool,
 }
 
 impl<'s> LazyErrors<'s> {
@@ -300,16 +316,28 @@ impl<'s> LazyErrors<'s> {
         Self::default()
     }
 
+    pub fn discarding() -> Self {
+        LazyErrors {
+            lazy_error: SmallVec::new(),
+            discard: true,
+        }
+    }
+
     /// `add(lazyError)`.
     pub fn add(&mut self, lazy_error: LazyError<'s>) -> &mut Self {
-        self.lazy_error.push(lazy_error);
+        if !self.discard {
+            self.lazy_error.push(lazy_error);
+        }
         self
     }
 
-    /// `add(otherLazyErrors)`: appends the other collection's lazy errors.
-    pub fn add_all(&mut self, other: LazyErrors<'s>) -> &mut Self {
-        self.lazy_error.extend(other.lazy_error);
-        self
+    pub fn len(&self) -> usize {
+        self.lazy_error.len()
+    }
+
+    /// Drops the errors added after the first `len`.
+    pub fn truncate(&mut self, len: usize) {
+        self.lazy_error.truncate(len);
     }
 
     /// `toArray()`: builds every error, in order. Throws if building one throws.

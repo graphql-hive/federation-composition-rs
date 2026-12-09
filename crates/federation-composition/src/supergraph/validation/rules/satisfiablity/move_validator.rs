@@ -4,14 +4,14 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use super::edge::{is_abstract_edge, is_entity_edge, EdgeId, EdgeResolvabilityResult};
-use super::errors::LazyError;
-use super::finder::{concat_edge, concat_if_not_exists_fields, PathFinder, PathFinderResult};
+use super::errors::{LazyError, LazyErrors};
+use super::finder::{PathFinder, Visited};
 use super::graph::Graph;
 use super::helpers::OverrideLabels;
-use super::moves::Move;
-use super::node::{GraphNameSet, NodeTypeState};
+use super::moves::{Move, MoveId};
+use super::node::{NodeId, NodeTypeState};
 use super::operation_path::OperationPath;
-use super::selection::{Field, Selection, SelectionNode};
+use super::selection::{Field, SelectionNode};
 use crate::specifications::federation::FederationVersion;
 use crate::utils::js::{JsError, JsResult};
 use crate::utils::logger::Logger;
@@ -58,13 +58,11 @@ impl<'s> MoveValidator<'s> {
 
     /// `canResolveSelectionSet(..).success`. The TS also returns the failing requirement's
     /// errors, which no caller reads.
-    fn can_resolve_selection_set<'v>(
-        &'v self,
+    fn can_resolve_selection_set(
+        &self,
         selection_set: &[SelectionNode<'s>],
         path: &OperationPath,
-        visited_edges: &[EdgeId],
-        visited_graphs: &GraphNameSet,
-        visited_fields: &[&'v Selection<'s>],
+        visited: &mut Visited,
         label_values: &OverrideLabels<'s>,
     ) -> JsResult<bool> {
         // `requirements.unshift(..)` is `push_front`, `requirements.pop()` is `pop_back`.
@@ -80,13 +78,7 @@ impl<'s> MoveValidator<'s> {
 
         // it's important to pop from the end as we want to process the last added requirement first
         while let Some(requirement) = requirements.pop_back() {
-            let result = self.validate_requirement(
-                &requirement,
-                visited_edges,
-                visited_graphs,
-                visited_fields,
-                label_values,
-            )?;
+            let result = self.validate_requirement(&requirement, visited, label_values)?;
 
             match result {
                 RequirementResult::Failure => return Ok(false),
@@ -102,12 +94,10 @@ impl<'s> MoveValidator<'s> {
     }
 
     /// `requirement.selection` is a `Fragment`.
-    fn validate_fragment_requirement<'v, 'a>(
-        &'v self,
+    fn validate_fragment_requirement<'a>(
+        &self,
         requirement: &MoveRequirement<'s, 'a>,
-        visited_edges: &[EdgeId],
-        visited_graphs: &GraphNameSet,
-        visited_fields: &[&'v Selection<'s>],
+        visited: &mut Visited,
         label_values: &OverrideLabels<'s>,
     ) -> JsResult<RequirementResult<'s, 'a>> {
         let SelectionNode::Fragment(selection) = requirement.selection else {
@@ -143,46 +133,42 @@ impl<'s> MoveValidator<'s> {
         let path_finder = self.path_finder();
 
         for path in requirement.paths.iter() {
-            let direct_paths_result =
-                path_finder.find_direct_paths(path, selection.type_name, None, visited_edges, label_values)?;
-            match direct_paths_result {
-                PathFinderResult::Success { paths } => {
-                    if self.logger.is_enabled {
-                        self.logger.log("Possible direct paths:");
-                        for path in &paths {
-                            self.logger.log(|| format!(" {}", path.to_string(graph)));
-                        }
-                    }
-                    next_paths.extend(paths);
+            let start = next_paths.len();
+            let found = path_finder.find_direct_paths(
+                path,
+                selection.type_name,
+                None,
+                visited.edges(),
+                label_values,
+                &mut next_paths,
+                &mut LazyErrors::discarding(),
+            )?;
+            if found && self.logger.is_enabled {
+                self.logger.log("Possible direct paths:");
+                for path in &next_paths[start..] {
+                    self.logger.log(|| format!(" {}", path.to_string(graph)));
                 }
-                PathFinderResult::Failure { .. } => {}
             }
         }
 
         // // we could add these as lazy
         // try indirect paths
         for path in requirement.paths.iter() {
-            let indirect_paths_result = path_finder.find_indirect_paths(
+            let start = next_paths.len();
+            let found = path_finder.find_indirect_paths(
                 path,
                 selection.type_name,
                 None,
-                visited_edges,
-                visited_graphs,
-                visited_fields,
+                visited,
                 label_values,
+                &mut next_paths,
+                &mut LazyErrors::discarding(),
             )?;
-
-            match indirect_paths_result {
-                PathFinderResult::Success { paths } => {
-                    if self.logger.is_enabled {
-                        self.logger.log("Possible indirect paths:");
-                        for path in &paths {
-                            self.logger.log(|| format!(" {}", path.to_string(graph)));
-                        }
-                    }
-                    next_paths.extend(paths);
+            if found && self.logger.is_enabled {
+                self.logger.log("Possible indirect paths:");
+                for path in &next_paths[start..] {
+                    self.logger.log(|| format!(" {}", path.to_string(graph)));
                 }
-                PathFinderResult::Failure { .. } => {}
             }
         }
 
@@ -219,12 +205,10 @@ impl<'s> MoveValidator<'s> {
     }
 
     /// `requirement.selection` is a `Field`.
-    fn validate_field_requirement<'v, 'a>(
-        &'v self,
+    fn validate_field_requirement<'a>(
+        &self,
         requirement: &MoveRequirement<'s, 'a>,
-        visited_edges: &[EdgeId],
-        visited_graphs: &GraphNameSet,
-        visited_fields: &[&'v Selection<'s>],
+        visited: &mut Visited,
         label_values: &OverrideLabels<'s>,
     ) -> JsResult<RequirementResult<'s, 'a>> {
         let SelectionNode::Field(selection) = requirement.selection else {
@@ -240,45 +224,41 @@ impl<'s> MoveValidator<'s> {
         let path_finder = self.path_finder();
 
         for path in requirement.paths.iter() {
-            let direct_paths_result =
-                path_finder.find_direct_paths(path, type_name, Some(field_name), visited_edges, label_values)?;
-            match direct_paths_result {
-                PathFinderResult::Success { paths } => {
-                    if self.logger.is_enabled {
-                        self.logger.log("Possible direct paths:");
-                        for path in &paths {
-                            self.logger.log(|| format!(" {}", path.to_string(graph)));
-                        }
-                    }
-                    next_paths.extend(paths);
+            let start = next_paths.len();
+            let found = path_finder.find_direct_paths(
+                path,
+                type_name,
+                Some(field_name),
+                visited.edges(),
+                label_values,
+                &mut next_paths,
+                &mut LazyErrors::discarding(),
+            )?;
+            if found && self.logger.is_enabled {
+                self.logger.log("Possible direct paths:");
+                for path in &next_paths[start..] {
+                    self.logger.log(|| format!(" {}", path.to_string(graph)));
                 }
-                PathFinderResult::Failure { .. } => {}
             }
         }
 
         // we could add make it lazy
         for path in requirement.paths.iter() {
-            let indirect_paths_result = path_finder.find_indirect_paths(
+            let start = next_paths.len();
+            let found = path_finder.find_indirect_paths(
                 path,
                 type_name,
                 Some(field_name),
-                visited_edges,
-                visited_graphs,
-                visited_fields,
+                visited,
                 label_values,
+                &mut next_paths,
+                &mut LazyErrors::discarding(),
             )?;
-
-            match indirect_paths_result {
-                PathFinderResult::Success { paths } => {
-                    if self.logger.is_enabled {
-                        self.logger.log("Possible indirect paths:");
-                        for path in &paths {
-                            self.logger.log(|| format!(" {}", path.to_string(graph)));
-                        }
-                    }
-                    next_paths.extend(paths);
+            if found && self.logger.is_enabled {
+                self.logger.log("Possible indirect paths:");
+                for path in &next_paths[start..] {
+                    self.logger.log(|| format!(" {}", path.to_string(graph)));
                 }
-                PathFinderResult::Failure { .. } => {}
             }
         }
 
@@ -315,29 +295,15 @@ impl<'s> MoveValidator<'s> {
         }
     }
 
-    fn validate_requirement<'v, 'a>(
-        &'v self,
+    fn validate_requirement<'a>(
+        &self,
         requirement: &MoveRequirement<'s, 'a>,
-        visited_edges: &[EdgeId],
-        visited_graphs: &GraphNameSet,
-        visited_fields: &[&'v Selection<'s>],
+        visited: &mut Visited,
         label_values: &OverrideLabels<'s>,
     ) -> JsResult<RequirementResult<'s, 'a>> {
         match requirement.selection {
-            SelectionNode::Fragment(_) => self.validate_fragment_requirement(
-                requirement,
-                visited_edges,
-                visited_graphs,
-                visited_fields,
-                label_values,
-            ),
-            SelectionNode::Field(_) => self.validate_field_requirement(
-                requirement,
-                visited_edges,
-                visited_graphs,
-                visited_fields,
-                label_values,
-            ),
+            SelectionNode::Fragment(_) => self.validate_fragment_requirement(requirement, visited, label_values),
+            SelectionNode::Field(_) => self.validate_field_requirement(requirement, visited, label_values),
         }
     }
 
@@ -370,13 +336,11 @@ impl<'s> MoveValidator<'s> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn is_edge_resolvable<'v>(
-        &'v self,
+    pub fn is_edge_resolvable(
+        &self,
         edge: EdgeId,
         path: &OperationPath,
-        visited_edges: &[EdgeId],
-        visited_graphs: &GraphNameSet,
-        visited_fields: &[&'v Selection<'s>],
+        visited: &mut Visited,
         label_values: &OverrideLabels<'s>,
     ) -> JsResult<EdgeResolvabilityResult<'s>> {
         let graph = &*self.supergraph;
@@ -385,7 +349,7 @@ impl<'s> MoveValidator<'s> {
         self.logger
             .group(|| format!("Checking resolvability of {}", graph.edge_to_string(edge)));
         self.logger
-            .log(|| format!("Visited graphs: {}", graph.graph_names.join(visited_graphs, ",")));
+            .log(|| format!("Visited graphs: {}", graph.graph_names.join(visited.graphs(), ",")));
 
         // Access guards always run and are never cached.
         // Keep this order so override/external errors are reported before context errors.
@@ -427,7 +391,7 @@ impl<'s> MoveValidator<'s> {
             }
         }
 
-        let resolvability = graph.get_resolvability(edge, visited_graphs, tail.graph_name_id(), label_values);
+        let resolvability = graph.get_resolvability(edge, visited.graphs(), tail.graph_name_id(), label_values);
 
         if let Some(resolvability) = resolvability {
             self.logger.group_end(|| {
@@ -445,27 +409,30 @@ impl<'s> MoveValidator<'s> {
             if let Some(requires) = field_move.requires() {
                 self.logger.log("Detected @requires");
 
-                let new_visited_graphs = if graph.is_cross_graph_edge(edge) {
-                    visited_graphs.with(tail.graph_name_id())
-                } else {
-                    visited_graphs.clone()
-                };
-                let new_visited_fields = concat_if_not_exists_fields(visited_fields, requires);
+                let mark = visited.mark();
+                if graph.is_cross_graph_edge(edge) {
+                    visited.add_graph(tail.graph_name_id());
+                }
+                visited.add_field(requires);
                 self.logger
-                    .log(|| format!("Visited graphs: {}", graph.graph_names.join(&new_visited_graphs, ",")));
-                let new_visited_edges = concat_edge(visited_edges, edge);
-                if self.can_resolve_selection_set(
-                    &requires.selection_set,
-                    // A `@requires` selection starts with no ancestor contexts in scope.
-                    &path.without_contexts(),
-                    &new_visited_edges,
-                    &new_visited_graphs,
-                    &new_visited_fields,
-                    label_values,
-                )? {
+                    .log(|| format!("Visited graphs: {}", graph.graph_names.join(visited.graphs(), ",")));
+                visited.push_edge(edge);
+                let resolvable = self
+                    .can_resolve_selection_set(
+                        &requires.selection_set,
+                        // A `@requires` selection starts with no ancestor contexts in scope.
+                        &path.without_contexts(),
+                        visited,
+                        label_values,
+                    )
+                    .map(|resolvable| {
+                        resolvable.then(|| graph.set_resolvable(edge, true, visited.graphs(), label_values))
+                    });
+                visited.rollback(mark);
+                if let Some(result) = resolvable? {
                     self.logger
                         .group_end(|| format!("Can move to {}", graph.edge_to_string(edge)));
-                    return Ok(graph.set_resolvable(edge, true, &new_visited_graphs, label_values));
+                    return Ok(result);
                 }
 
                 self.logger.group_end(|| {
@@ -482,7 +449,7 @@ impl<'s> MoveValidator<'s> {
 
             self.logger
                 .group_end(|| format!("Can move to {}", graph.edge_to_string(edge)));
-            return Ok(graph.set_resolvable(edge, true, visited_graphs, label_values));
+            return Ok(graph.set_resolvable(edge, true, visited.graphs(), label_values));
         }
 
         if !is_entity_edge(e) && !is_abstract_edge(e) {
@@ -494,50 +461,50 @@ impl<'s> MoveValidator<'s> {
         let Some(key_fields) = key_fields else {
             self.logger
                 .group_end(|| format!("Can move to {}", graph.edge_to_string(edge)));
-            return Ok(graph.set_resolvable(edge, true, visited_graphs, label_values));
+            return Ok(graph.set_resolvable(edge, true, visited.graphs(), label_values));
         };
 
-        let new_visited_graphs = visited_graphs.with(tail.graph_name_id());
-        let new_visited_fields = concat_if_not_exists_fields(visited_fields, key_fields);
+        let mark = visited.mark();
+        visited.add_graph(tail.graph_name_id());
+        visited.add_field(key_fields);
 
         self.logger.log("Detected @key");
         self.logger
-            .log(|| format!("Visited graphs: {}", graph.graph_names.join(&new_visited_graphs, ",")));
-        let new_visited_edges = concat_edge(visited_edges, edge);
-        let resolvable = self.can_resolve_selection_set(
-            &key_fields.selection_set,
-            path,
-            &new_visited_edges,
-            &new_visited_graphs,
-            &new_visited_fields,
-            label_values,
-        )?;
-
-        if resolvable {
-            self.logger
-                .group_end(|| format!("Can move to {}", graph.edge_to_string(edge)));
-            return Ok(graph.set_resolvable(edge, true, &new_visited_graphs, label_values));
-        }
-
-        self.logger.group_end(|| {
-            format!(
-                "Cannot move to {} because key fields are not resolvable",
-                graph.edge_to_string(edge)
-            )
-        });
-
-        Ok(graph.set_resolvable(edge, false, &new_visited_graphs, label_values))
+            .log(|| format!("Visited graphs: {}", graph.graph_names.join(visited.graphs(), ",")));
+        visited.push_edge(edge);
+        let result = self
+            .can_resolve_selection_set(&key_fields.selection_set, path, visited, label_values)
+            .map(|resolvable| {
+                if resolvable {
+                    self.logger
+                        .group_end(|| format!("Can move to {}", graph.edge_to_string(edge)));
+                } else {
+                    self.logger.group_end(|| {
+                        format!(
+                            "Cannot move to {} because key fields are not resolvable",
+                            graph.edge_to_string(edge)
+                        )
+                    });
+                }
+                graph.set_resolvable(edge, resolvable, visited.graphs(), label_values)
+            });
+        visited.rollback(mark);
+        result
     }
 }
 
 /// `MoveValidator.isExternal(edge)`: it only reads the merged graph.
 pub fn is_external(graph: &Graph<'_>, edge: EdgeId) -> bool {
-    let e = graph.edge(edge);
-    let Move::Field(field_move) = graph.move_of(edge) else {
+    is_external_move(graph, graph.edge(edge).head, graph.edge(edge).r#move)
+}
+
+/// [`is_external`] of an edge from `head` with move `move`.
+pub fn is_external_move(graph: &Graph<'_>, head: NodeId, r#move: MoveId) -> bool {
+    let Move::Field(field_move) = graph.get_move(r#move) else {
         return false;
     };
 
-    let head = graph.node(e.head);
+    let head = graph.node(head);
     let Some(NodeTypeState::Object(type_state)) = head.type_state else {
         return false;
     };
@@ -549,8 +516,8 @@ pub fn is_external(graph: &Graph<'_>, edge: EdgeId) -> bool {
         return false;
     };
 
-    let object_type_state_in_graph = type_state.by_graph.get(head.graph_id());
-    let field_state_in_graph = field_state.by_graph.get(head.graph_id());
+    let object_type_state_in_graph = type_state.by_graph.get_in(head.graph_index());
+    let field_state_in_graph = field_state.by_graph.get_in(head.graph_index());
 
     let (Some(field_state_in_graph), Some(object_type_state_in_graph)) =
         (field_state_in_graph, object_type_state_in_graph)

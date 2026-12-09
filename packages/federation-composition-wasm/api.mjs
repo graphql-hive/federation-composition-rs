@@ -10,11 +10,17 @@ function encodeJSON(value) {
   return encoder.encode(JSON.stringify(value));
 }
 
-/** The JSON of services, with only the fields Rust reads. */
+/** The JSON of the services' names and URLs; their SDLs are passed apart (see `sdls`). */
 function servicesJSON(services) {
-  return encodeJSON(
-    services.map(({ name, url, sdl }) => ({ name, url: url ?? null, sdl })),
-  );
+  return encodeJSON(services.map(({ name, url }) => ({ name, url: url ?? null })));
+}
+
+/**
+ * The services' SDLs. Each string is written straight into the WebAssembly memory: no JSON
+ * string and no encoded copy of the (possibly large) schemas is made on the JS side.
+ */
+function sdls(services) {
+  return services.map(({ sdl }) => sdl);
 }
 
 /**
@@ -99,7 +105,7 @@ export function createApi(call) {
     const internalJSON = internal == null ? undefined : encodeJSON(internal);
     return toResult(
       call((wasm) =>
-        wasm.compose_services(servicesJSON(services), internalJSON),
+        wasm.compose_services(servicesJSON(services), sdls(services), internalJSON),
       ),
     );
   }
@@ -108,6 +114,7 @@ export function createApi(call) {
     const [supergraph, ...results] = call((wasm) =>
       wasm.compose_services_with_contracts(
         servicesJSON(services),
+        sdls(services),
         encodeJSON(contracts),
       ),
     );

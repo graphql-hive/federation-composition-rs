@@ -11,7 +11,7 @@ use crate::specifications::federation::{detect_federation_version, DetectedFeder
 use crate::specifications::link::Link;
 use crate::subgraph::state::{
     clean_subgraph_state_from_federation_spec, clean_subgraph_state_from_link_spec, create_subgraph_state_builder,
-    GraphInput, SubgraphStateBuilder,
+    GraphIndex, GraphInput, SubgraphStateBuilder,
 };
 use crate::subgraph::validation::validate_subgraph::{
     validate_subgraph as internal_validate_subgraph, validate_subgraph_core, ExtractedLinks, InternalOptions,
@@ -222,6 +222,7 @@ struct FirstPass<'a> {
 fn document(type_defs: TypeDefs<'_>) -> JsResult<Document> {
     Ok(move_schema_and_directive_definitions_to_top(match type_defs {
         TypeDefs::Sdl(sdl) => crate::graphql_core::parse(sdl).map_err(JsError::GraphQL)?,
+        TypeDefs::OwnedSdl(sdl) => crate::graphql_core::parse(&sdl).map_err(JsError::GraphQL)?,
         TypeDefs::Document(document) => document,
     }))
 }
@@ -249,6 +250,7 @@ fn validate_subgraphs(
     for SubgraphSource { name, url, type_defs } in subgraphs {
         let (document, type_defs) = match type_defs {
             TypeDefs::Sdl(sdl) => (document(TypeDefs::Sdl(sdl))?, TypeDefs::Sdl(sdl)),
+            TypeDefs::OwnedSdl(sdl) => (document(TypeDefs::Sdl(&sdl))?, TypeDefs::OwnedSdl(sdl)),
             TypeDefs::Document(d) => {
                 let d = move_schema_and_directive_definitions_to_top(d);
                 (d.clone(), TypeDefs::Document(d))
@@ -307,10 +309,13 @@ fn validate_subgraphs(
         rest.push((id, name, url, type_defs, core.links.unwrap_or_default()));
     }
 
-    let builder_of = |id: &str, name: &str, url: &Option<String>, document: &Document, links: &[Link]| {
+    // A graph's index is its position: graphs with equal ids share one builder (see below), so
+    // the index is unique per id among the states composed.
+    let builder_of = |index: usize, id: &str, name: &str, url: &Option<String>, document: &Document, links: &[Link]| {
         create_subgraph_state_builder(
             &GraphInput {
                 id: id.to_string(),
+                index: GraphIndex(index as u32),
                 name: name.into(),
                 url: url.clone(),
             },
@@ -328,9 +333,9 @@ fn validate_subgraphs(
     };
     if unique_ids {
         // Each subgraph: its document, its state builder, its validation.
-        for (id, name, url, type_defs, links) in rest {
+        for (index, (id, name, url, type_defs, links)) in rest.into_iter().enumerate() {
             let mut document = document(type_defs)?;
-            let mut builder = builder_of(&id, &name, &url, &document, &links);
+            let mut builder = builder_of(index, &id, &name, &url, &document, &links);
             let federation = &detected_federation_spec[id.as_str()];
             subgraph_errors.extend(internal_validate_subgraph(
                 SubgraphInput {
@@ -354,9 +359,9 @@ fn validate_subgraphs(
         // value, so subgraphs sharing an id share the last one's builder. Every builder is then
         // made before any subgraph is validated, as in the TS.
         let mut documents = Vec::with_capacity(rest.len());
-        for (id, name, url, type_defs, links) in rest {
+        for (index, (id, name, url, type_defs, links)) in rest.into_iter().enumerate() {
             let document = document(type_defs)?;
-            let builder = builder_of(&id, &name, &url, &document, &links);
+            let builder = builder_of(index, &id, &name, &url, &document, &links);
             subgraph_state_builders.insert(id.clone().into(), builder);
             documents.push((id, name, document));
         }

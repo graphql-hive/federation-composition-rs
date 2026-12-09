@@ -2,6 +2,9 @@
 //!
 //! `cargo run -p hive-federation-composition --release --example mem_profile -- <dir> [pause-at-MB] [pause-secs]`
 //!
+//! With `CONTRACTS=<n>`, composes with `n` contracts (contract `i` excludes the tag `t<i>`) and also
+//! reports the memory after reading every SDL; with `DUMP=<dir>` too, writes them there.
+//!
 //! Prints live heap bytes every 100 ms and the peak. With `pause-at-MB`, the first allocation that
 //! takes the live heap past it sleeps `pause-secs` (default 20) so `malloc_history -callTree` can
 //! read the process at that point (run with `MallocStackLogging=1`).
@@ -116,10 +119,29 @@ fn main() {
             }
         }
     });
-    let result = hive_federation_composition::compose_services(&services).expect("no throw");
+    let contracts: Option<usize> = std::env::var("CONTRACTS")
+        .ok()
+        .map(|n| n.parse().expect("CONTRACTS=<n>"));
+    let results = match contracts {
+        None => vec![hive_federation_composition::compose_services(&services).expect("no throw")],
+        Some(n) => {
+            let contracts: Vec<_> = (0..n)
+                .map(|i| hive_federation_composition::SchemaContract {
+                    filter: hive_federation_composition::SchemaContractFilter::new(
+                        Vec::<String>::new(),
+                        [format!("t{i}")],
+                    ),
+                    remove_unreachable_types: None,
+                })
+                .collect();
+            let result =
+                hive_federation_composition::compose_services_with_contracts(&services, &contracts).expect("no throw");
+            std::iter::once(result.supergraph).chain(result.contracts).collect()
+        }
+    };
     DONE.store(true, Relaxed);
     sampler.join().unwrap();
-    let ok = matches!(result, hive_federation_composition::CompositionResult::Success(_));
+    let ok = results.iter().all(|r| r.is_success());
     eprintln!(
         "composed (success={ok}) in {:.2}s: peak {:.1} MB ({:.1} MB above inputs), result live {:.1} MB",
         start.elapsed().as_secs_f64(),
@@ -127,6 +149,27 @@ fn main() {
         mb(PEAK.load(Relaxed) - base),
         mb(LIVE.load(Relaxed) - base)
     );
+    if contracts.is_some() {
+        let mut chars = 0;
+        let dump = std::env::var("DUMP").ok();
+        for (i, result) in results.iter().enumerate() {
+            if let Some(success) = result.as_success() {
+                let (supergraph, public) = (success.supergraph_sdl(), success.public_sdl().expect("public schema"));
+                chars += supergraph.len() + public.len();
+                if let Some(dir) = &dump {
+                    std::fs::write(format!("{dir}/{i}.supergraph.graphql"), supergraph).unwrap();
+                    std::fs::write(format!("{dir}/{i}.public.graphql"), public).unwrap();
+                }
+            }
+        }
+        eprintln!(
+            "read every SDL ({:.1} MB) at {:.2}s: peak {:.1} MB above inputs, results live {:.1} MB",
+            mb(chars),
+            start.elapsed().as_secs_f64(),
+            mb(PEAK.load(Relaxed) - base),
+            mb(LIVE.load(Relaxed) - base)
+        );
+    }
 }
 
 static DONE: AtomicBool = AtomicBool::new(false);
