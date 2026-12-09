@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0e4bf9cfd526c432ee0b929c1edeec8b1fc0f7456172f840b7a71222a8c901c6 # shrinks to subgraphs = [Subgraph { objects: [None, None, None], implements: [false, false, false], interface_fields: [false, false, false] }, Subgraph { objects: [None, Some(Obj { blocks: [Some(Raw(Some(0), None, None)), Some(Raw(Some(10), None, None))], id: Some(Raw(None, None, Some(true))), fields: [None, None, Some((1, None))] }), None], implements: [false, false, false], interface_fields: [false, false, false] }]

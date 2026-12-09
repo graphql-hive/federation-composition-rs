@@ -28,3 +28,6 @@ mimalloc = { version = "0.1.52", optional = true, features = ["v2"] }
 
 [features]
 mimalloc = ["dep:mimalloc"]
+
+[dev-dependencies]
+proptest = "1.10"

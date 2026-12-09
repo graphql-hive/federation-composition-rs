@@ -385,7 +385,7 @@ fn definition_and_extensions_with_different_hints() {
                 &format!("id: ID! {}", join("A", "maxAge: 60")),
                 &format!("foo: String {}", join("A", "maxAge: 60")),
                 &format!("bar: String {}", join("A", "maxAge: 10, scope: PRIVATE")),
-                &format!("baz: String {}", join("A", "maxAge: 100, scope: PRIVATE")),
+                &format!("baz: String {}", join("A", "maxAge: 10, scope: PRIVATE")),
                 &format!("qux: String {}", join("A", "maxAge: 10, scope: PRIVATE")),
             ]
         ),

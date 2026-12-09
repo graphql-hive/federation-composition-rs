@@ -258,7 +258,7 @@ fn parse_arguments(
 }
 
 /// 2.2: a type's definition and extensions with hints. When they differ, each block's hint goes
-/// onto its fields (a field's own `maxAge` or `inheritMaxAge` wins, private if either is) and the
+/// onto its fields (the lower `maxAge` of the field's and the block's, private if either is) and the
 /// type gets the highest `maxAge`, private only when every block is, else `inheritMaxAge` when
 /// any block has it. A block without fields would cover none, so it's an error (2.5). Otherwise
 /// the one hint is the type's.
@@ -304,15 +304,13 @@ fn apply_blocks(
         }
         for (block, fields) in blocks {
             for field_name in fields {
+                // The type gets the highest maxAge, so the block's own limit has to stay on the field.
                 let own = field_hint(&context.state_builder.state, type_name, field_name).unwrap_or_default();
-                let lifetime = if own.max_age.is_some() || own.inherit_max_age {
-                    own
-                } else {
-                    block
-                };
+                let max_age = own.max_age.into_iter().chain(block.max_age).min();
                 let hint = CacheControl {
+                    max_age,
                     private: own.private || block.private,
-                    ..lifetime
+                    inherit_max_age: max_age.is_none() && (own.inherit_max_age || block.inherit_max_age),
                 };
                 if let Some(hint) = hint.normalize() {
                     context
