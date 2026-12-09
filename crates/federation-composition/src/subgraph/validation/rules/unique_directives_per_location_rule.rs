@@ -15,6 +15,8 @@ pub struct UniqueDirectivesPerLocationVisitor<'a> {
     unique_directive_map: IndexMap<&'a str, bool>,
     schema_directives: IndexSet<&'a str>,
     type_directives_map: IndexMap<&'a str, IndexSet<&'a str>>,
+    /// NOTE(port): not in upstream. Checked per definition and extension, not per type.
+    cache_control_directive: Option<crate::graphql_core::Atom>,
 }
 
 impl<'a> SimpleRule<'a> for UniqueDirectivesPerLocationRule {
@@ -35,6 +37,7 @@ impl<'a> SimpleRule<'a> for UniqueDirectivesPerLocationRule {
             unique_directive_map,
             schema_directives: IndexSet::default(),
             type_directives_map: IndexMap::default(),
+            cache_control_directive: context.cache_control_directive.clone(),
         }
     }
 }
@@ -119,6 +122,7 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for UniqueDirectivesPerLocatio
         };
 
         let mut local_seen: IndexSet<&'a str> = IndexSet::default();
+        let mut node_seen: IndexSet<&'a str> = IndexSet::default();
         let seen_directives: &mut IndexSet<&'a str> =
             if matches!(node, NodeRef::SchemaDefinition(_) | NodeRef::SchemaExtension(_)) {
                 &mut self.schema_directives
@@ -140,6 +144,11 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for UniqueDirectivesPerLocatio
                 .copied()
                 .unwrap_or(false)
             {
+                let seen_directives = if self.cache_control_directive.as_ref() == Some(directive_name) {
+                    &mut node_seen
+                } else {
+                    &mut *seen_directives
+                };
                 if seen_directives.contains(directive_name.as_str()) {
                     cx.report_error(GraphQLError::with_code(
                         format!("The directive \"@{directive_name}\" can only be used once at this location."),

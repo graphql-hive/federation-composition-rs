@@ -9,34 +9,48 @@ use crate::specifications::cache_control::{
 use crate::specifications::link::parse_link_directive;
 use crate::subgraph::state::{SpecName, SubgraphState, SubgraphType};
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
+use crate::utils::collections::IndexMap;
 use crate::utils::js::{JsError, JsResult};
 
-use super::{find_annotated_node, finish, is_interface_kind, node_name};
+use super::{find_annotated_node, finish, node_name};
 
 /// Records each `@cacheControl` on the subgraph state, and checks its arguments, the federation
-/// version and, with the cache link, the subgraph's own definitions.
-pub struct CacheControlRule {
+/// version and the subgraph's own definitions.
+pub struct CacheControlRule<'a> {
     version_reported: bool,
+    /// Each type definition or extension with a hint: its type, hint and fields (2.2).
+    blocks: Vec<(&'a str, CacheControl, Vec<&'a str>)>,
 }
 
-impl<'a> SubgraphRule<'a> for CacheControlRule {
+impl<'a> SubgraphRule<'a> for CacheControlRule<'a> {
     const NAME: &'static str = "CacheControlRule";
 
     fn new(context: &mut SubgraphValidationContext<'a>) -> Self {
         let names = resolve_names(context);
-        if let Some(names) = names.as_ref().filter(|names| names.linked) {
+        if let Some(names) = &names {
             check_own_definitions(context, names);
         }
         context.state_builder.cache_control = names;
         CacheControlRule {
             version_reported: false,
+            blocks: Vec::new(),
         }
     }
 }
 
-impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for CacheControlRule {
+impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for CacheControlRule<'a> {
     fn kinds(&self) -> crate::graphql_core::VisitKinds {
-        crate::graphql_core::VisitKinds::enter(&[Kind::Directive])
+        crate::graphql_core::VisitKinds::enter_leave(&[Kind::Directive], &[Kind::Document])
+    }
+
+    fn leave(
+        &mut self,
+        _node: NodeRef<'a>,
+        cx: &mut SubgraphValidationContext<'a>,
+        _info: &VisitInfo<'a, '_>,
+    ) -> VisitAction {
+        let result = apply_blocks(std::mem::take(&mut self.blocks), cx);
+        finish(cx, result)
     }
 
     fn enter(
@@ -53,71 +67,38 @@ impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for CacheControlRule {
     }
 }
 
-/// The names `@cacheControl` goes by: imported from the cache link (renamed or not, or
-/// `@cache__cacheControl` without an import), or a `@composeDirective` whose definition matches
-/// the spec's.
+/// The names `@cacheControl` goes by: imported from the cache link, renamed or not. Linking
+/// without the import doesn't opt in, and a subgraph's own `@cacheControl` is an ordinary
+/// directive.
 fn resolve_names(context: &SubgraphValidationContext<'_>) -> Option<CacheControlNames> {
     let document = context.get_document();
-    let schema_directives = || {
-        document.definitions.iter().flat_map(|d| match d {
+    let link = document
+        .definitions
+        .iter()
+        .flat_map(|d| match d {
             Definition::SchemaDefinition(s) => s.directives.as_slice(),
             Definition::SchemaExtension(s) => s.directives.as_slice(),
             _ => &[],
         })
+        .filter(|d| d.name.value == "link")
+        .filter_map(|d| parse_link_directive(d).ok().flatten())
+        .find(|link| link.identity == CACHE_LINK_IDENTITY)?;
+    let imported = |name: &str| {
+        link.imports.iter().find(|im| strip_at(&im.name) == name).map(|im| {
+            im.alias
+                .as_deref()
+                .filter(|a| !a.is_empty())
+                .map_or(name, strip_at)
+                .into()
+        })
     };
-
-    for directive in schema_directives().filter(|d| d.name.value == "link") {
-        let Ok(Some(link)) = parse_link_directive(directive) else {
-            continue;
-        };
-        if link.identity != CACHE_LINK_IDENTITY {
-            continue;
-        }
-        let imported = |name: &str| {
-            link.imports.iter().find(|im| strip_at(&im.name) == name).map(|im| {
-                im.alias
-                    .as_deref()
-                    .filter(|a| !a.is_empty())
-                    .map_or(name, strip_at)
-                    .into()
-            })
-        };
-        return Some(CacheControlNames {
-            directive: imported("cacheControl").unwrap_or_else(|| "cache__cacheControl".into()),
-            scope: imported("CacheControlScope").unwrap_or_else(|| "cache__CacheControlScope".into()),
-            linked: true,
-        });
-    }
-
-    for directive in
-        schema_directives().filter(|d| context.is_available_federation_directive("composeDirective", &d.name.value))
-    {
-        let Some(Value::String(name)) = directive
-            .arguments
-            .iter()
-            .find(|arg| arg.name.value == "name")
-            .map(|arg| &arg.value)
-        else {
-            continue;
-        };
-        let name = strip_at(&name.value);
-        let definition = document.definitions.iter().find_map(|d| match d {
-            Definition::DirectiveDefinition(d) if d.name.value == name => Some(d),
-            _ => None,
-        });
-        if let Some(scope) = definition.and_then(|d| matching_scope(d, document, None)) {
-            return Some(CacheControlNames {
-                directive: name.into(),
-                scope,
-                linked: false,
-            });
-        }
-    }
-
-    None
+    Some(CacheControlNames {
+        directive: imported("cacheControl")?,
+        scope: imported("CacheControlScope").unwrap_or_else(|| "cache__CacheControlScope".into()),
+    })
 }
 
-/// With the cache link, a subgraph may declare the definitions itself, but they must match.
+/// A subgraph may declare the definitions itself, but they must match.
 fn check_own_definitions(context: &mut SubgraphValidationContext<'_>, names: &CacheControlNames) {
     let document = context.get_document();
     let mut mismatch = None;
@@ -125,7 +106,7 @@ fn check_own_definitions(context: &mut SubgraphValidationContext<'_>, names: &Ca
         match definition {
             Definition::DirectiveDefinition(d)
                 if d.name.value == names.directive
-                    && matching_scope(d, document, Some(&names.scope)).as_ref() != Some(&names.scope) =>
+                    && matching_scope(d, document, &names.scope).as_ref() != Some(&names.scope) =>
             {
                 mismatch = Some(format!("@{}", names.directive));
             }
@@ -147,8 +128,8 @@ fn check_own_definitions(context: &mut SubgraphValidationContext<'_>, names: &Ca
     }
 }
 
-impl CacheControlRule {
-    fn directive<'a>(
+impl<'a> CacheControlRule<'a> {
+    fn directive(
         &mut self,
         node: &'a Directive,
         context: &mut SubgraphValidationContext<'a>,
@@ -178,17 +159,33 @@ impl CacheControlRule {
         }
 
         let parent = find_annotated_node(info, "Could not find the node annotated with @cacheControl")?;
-        let parent_name = node_name(parent);
-        let (type_name, field_name) = match parent {
-            NodeRef::FieldDefinition(_) => {
-                let Some(type_def) = context.type_node_info.get_type_def() else {
-                    return Err(JsError::error(
-                        "Could not find the parent type of the field annotated with @cacheControl",
-                    ));
-                };
-                (node_name(type_def), Some(parent_name))
+        // On an interface or a union, the graphql rules report the location.
+        let parent_type = match parent {
+            NodeRef::FieldDefinition(_) => context.type_node_info.get_type_def(),
+            _ => Some(parent),
+        };
+        let Some(parent_type) = parent_type else {
+            return Err(JsError::error(
+                "Could not find the parent type of the field annotated with @cacheControl",
+            ));
+        };
+        let type_name = node_name(parent_type);
+        let field_name = matches!(parent, NodeRef::FieldDefinition(_)).then(|| node_name(parent));
+        let fields = match parent_type {
+            NodeRef::ObjectTypeDefinition(t) => &t.fields,
+            NodeRef::ObjectTypeExtension(t) => &t.fields,
+            NodeRef::InterfaceTypeDefinition(_) | NodeRef::InterfaceTypeExtension(_) if field_name.is_some() => {
+                context.report_error(GraphQLError::with_code(
+                    format!(
+                        "@{} can't be used on the interface field \"{type_name}.{}\": interfaces get their hints from their implementations",
+                        node.name.value,
+                        field_name.unwrap_or_default()
+                    ),
+                    "CACHE_CONTROL_INVALID_LOCATION",
+                ));
+                return Ok(());
             }
-            _ => (parent_name, None),
+            _ => return Ok(()),
         };
 
         let Some(hint) = parse_arguments(context, node, type_name, field_name) else {
@@ -198,35 +195,15 @@ impl CacheControlRule {
             return Ok(());
         };
 
-        match (parent, field_name) {
-            (NodeRef::FieldDefinition(_), Some(field_name)) => {
-                let type_kind = context.type_node_info.get_type_def().map(|t| t.kind());
-                if type_kind.is_some_and(is_interface_kind) {
-                    context
-                        .state_builder
-                        .interface_type()
-                        .field()
-                        .set_cache_control(type_name, field_name, hint)?;
-                } else {
-                    context
-                        .state_builder
-                        .object_type()
-                        .field()
-                        .set_cache_control(type_name, field_name, hint)?;
-                }
-            }
-            _ if matches!(parent.kind(), Kind::ObjectTypeDefinition | Kind::ObjectTypeExtension) => {
-                context.state_builder.object_type().set_cache_control(type_name, hint)?;
-            }
-            _ if is_interface_kind(parent.kind()) => {
-                context
-                    .state_builder
-                    .interface_type()
-                    .set_cache_control(type_name, hint)?;
-            }
-            // ponytail: a union's hint is dropped silently (`@join__directive` can't sit on a
-            // union); the spec's composition hint needs a hints channel this composition lacks.
-            _ => return Ok(()),
+        match field_name {
+            Some(field_name) => context
+                .state_builder
+                .object_type()
+                .field()
+                .set_cache_control(type_name, field_name, hint)?,
+            None => self
+                .blocks
+                .push((type_name, hint, fields.iter().map(|f| f.name.value.as_str()).collect())),
         }
 
         context.state_builder.mark_spec_as_used(SpecName::CacheControl);
@@ -280,13 +257,77 @@ fn parse_arguments(
     Some(hint)
 }
 
+/// 2.2: a type's definition and extensions with hints. When they differ, each block's hint goes
+/// onto its fields (a field's own `maxAge` or `inheritMaxAge` wins, private if either is) and the
+/// type gets the highest `maxAge`, private only when every block is, else `inheritMaxAge` when
+/// any block has it. Otherwise the one hint is the type's.
+fn apply_blocks(
+    blocks: Vec<(&str, CacheControl, Vec<&str>)>,
+    context: &mut SubgraphValidationContext<'_>,
+) -> JsResult<()> {
+    let mut by_type: IndexMap<&str, Vec<(CacheControl, Vec<&str>)>> = IndexMap::default();
+    for (type_name, hint, fields) in blocks {
+        by_type.entry(type_name).or_default().push((hint, fields));
+    }
+    for (type_name, blocks) in by_type {
+        let first = blocks[0].0;
+        if blocks.iter().all(|(hint, _)| *hint == first) {
+            context
+                .state_builder
+                .object_type()
+                .set_cache_control(type_name, first)?;
+            continue;
+        }
+        let max_age = blocks.iter().filter_map(|(h, _)| h.max_age).max();
+        let type_hint = CacheControl {
+            max_age,
+            private: blocks.iter().all(|(h, _)| h.private),
+            inherit_max_age: max_age.is_none() && blocks.iter().any(|(h, _)| h.inherit_max_age),
+        };
+        if let Some(hint) = type_hint.normalize() {
+            context.state_builder.object_type().set_cache_control(type_name, hint)?;
+        }
+        for (block, fields) in blocks {
+            for field_name in fields {
+                let own = field_hint(&context.state_builder.state, type_name, field_name).unwrap_or_default();
+                let lifetime = if own.max_age.is_some() || own.inherit_max_age {
+                    own
+                } else {
+                    block
+                };
+                let hint = CacheControl {
+                    private: own.private || block.private,
+                    ..lifetime
+                };
+                if let Some(hint) = hint.normalize() {
+                    context
+                        .state_builder
+                        .object_type()
+                        .field()
+                        .set_cache_control(type_name, field_name, hint)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A field's hint, on an object type or, for an `@interfaceObject`, on the interface.
+fn field_hint(state: &SubgraphState, type_name: &str, field_name: &str) -> Option<CacheControl> {
+    match state.types.get(type_name)? {
+        SubgraphType::Object(o) => o.fields.get(field_name)?.details().cache_control,
+        SubgraphType::Interface(i) => i.fields.get(field_name)?.details().cache_control,
+        _ => None,
+    }
+}
+
 fn strip_at(name: &str) -> &str {
     name.strip_prefix('@').unwrap_or(name)
 }
 
-/// After the visit: the interface hints composition produces, the scope enum and the
-/// `@composeDirective` import taken out of what reaches the supergraph, and the definitions
-/// composition supplies for the graphql rules (cache link only, when the subgraph has none).
+/// After the visit: the interface hints composition produces, the scope enum taken out of what
+/// reaches the supergraph, and the definitions composition supplies for the graphql rules, when
+/// the subgraph has none.
 pub(crate) fn after_visit(
     builder: &mut crate::subgraph::state::SubgraphStateBuilder,
     document: &crate::graphql_core::Document,
@@ -300,16 +341,6 @@ pub(crate) fn after_visit(
 
     if matches!(state.types.get(&names.scope), Some(SubgraphType::Enum(_))) {
         state.types.shift_remove(&names.scope);
-    }
-    if !names.linked {
-        for link in &mut state.links {
-            link.imports
-                .retain(|im| strip_at(im.alias.as_deref().unwrap_or(&im.name)) != names.directive);
-        }
-    }
-
-    if !names.linked {
-        return Ok(Vec::new());
     }
     let declared = |name: &str, directive: bool| {
         document.definitions.iter().any(|d| match d {
@@ -332,7 +363,7 @@ pub(crate) fn after_visit(
 /// 2.3: an interface gets its implementations' hints in the subgraph. Its type: the lowest
 /// `maxAge` when every implementation has one or `inheritMaxAge`, `inheritMaxAge` when all
 /// inherit, private when any is. Its fields: the lowest `maxAge` and private-if-any of the
-/// implementations' hinted fields. Merged with the interface's own as the stricter of the two.
+/// implementations' hinted fields. Unions follow the same rules, but the router works theirs out.
 fn derive_interface_hints(state: &mut SubgraphState) {
     /// An interface's name, its type's hint and its fields' hints.
     type Derived = (Atom, Option<CacheControl>, Vec<(Atom, CacheControl)>);
@@ -392,13 +423,10 @@ fn derive_interface_hints(state: &mut SubgraphState) {
         let Some(SubgraphType::Interface(interface)) = state.types.get_mut(&name) else {
             continue;
         };
-        if let Some(hint) = type_hint {
-            interface.cache_control = Some(interface.cache_control.map_or(hint, |own| own.stricter(hint)));
-        }
+        interface.cache_control = type_hint;
         for (field, hint) in field_hints {
             if let Some(field) = interface.fields.get_mut(&field) {
-                let details = field.details_mut();
-                details.cache_control = Some(details.cache_control.map_or(hint, |own| own.stricter(hint)));
+                field.details_mut().cache_control = Some(hint);
             }
         }
     }

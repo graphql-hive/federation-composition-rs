@@ -204,6 +204,12 @@ pub fn validate_subgraph(
     let cache_control_definitions =
         super::rules::elements::cache_control::after_visit(validation_context.state_builder, type_defs)?;
 
+    let cache_control_directive = validation_context
+        .state_builder
+        .cache_control
+        .as_ref()
+        .map(|names| names.directive.clone());
+
     let federation_definition_replacements = validation_context.collect_federation_definition_replacements().clone();
 
     // Include only link spec definitions that are not already defined in the subgraph
@@ -298,6 +304,7 @@ pub fn validate_subgraph(
     let full_type_defs = Document::new(full_definitions);
 
     let mut simple_validation_context = create_simple_validation_context(&full_type_defs);
+    simple_validation_context.cache_control_directive = cache_control_directive;
 
     {
         let cx = &mut simple_validation_context;

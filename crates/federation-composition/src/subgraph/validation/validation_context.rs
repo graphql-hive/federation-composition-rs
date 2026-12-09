@@ -76,6 +76,9 @@ pub struct SimpleValidationContext<'a> {
     type_definition_map: IndexMap<Atom, KnownTypeDefinition<'a>>,
     /// The error a rule threw (see [`SimpleValidationContext::throw`]).
     thrown: Option<JsError>,
+    /// NOTE(port): not in upstream. `@cacheControl`'s name, which a type's definition and each of
+    /// its extensions may carry once.
+    pub cache_control_directive: Option<Atom>,
 }
 
 /// `createSimpleValidationContext(typeDefs, typeNodeInfo)`.
@@ -106,6 +109,7 @@ pub fn create_simple_validation_context(type_defs: &Document) -> SimpleValidatio
         directive_definition_map,
         type_definition_map,
         thrown: None,
+        cache_control_directive: None,
     }
 }
 

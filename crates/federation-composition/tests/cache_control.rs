@@ -142,15 +142,20 @@ fn renamed_and_namespaced_imports() {
     let sdl = compose(&[("a", &renamed)]).unwrap();
     assert!(sdl.contains(&format!("a: String {}", join("A", "maxAge: 5"))), "{sdl}");
 
-    let namespaced = format!(
-        r#"extend schema {FEDERATION} @link(url: "https://specs.graphql-hive.com/cache/v0.1")
-        type Query {{ a: String @cache__cacheControl(maxAge: 5, scope: PRIVATE) }}"#
-    );
-    let sdl = compose(&[("a", &namespaced)]).unwrap();
-    assert!(
-        sdl.contains(&format!("a: String {}", join("A", "maxAge: 5, scope: PRIVATE"))),
-        "{sdl}"
-    );
+    // Linking without the import doesn't opt in: neither name is defined.
+    for directive in ["cache__cacheControl", "cacheControl"] {
+        let unimported = format!(
+            r#"extend schema {FEDERATION} @link(url: "https://specs.graphql-hive.com/cache/v0.1")
+            type Query {{ a: String @{directive}(maxAge: 5) }}"#
+        );
+        let errors = compose(&[("a", &unimported)]).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains(&format!(r#"Unknown directive "@{directive}""#))),
+            "{errors:?}"
+        );
+    }
 }
 
 #[test]
@@ -182,21 +187,19 @@ fn own_definitions_must_match() {
 }
 
 #[test]
-fn compose_directive_with_a_matching_definition() {
+fn compose_directive_is_an_ordinary_directive() {
     let a = format!(
         r#"extend schema {FEDERATION}
           @link(url: "https://myspecs.dev/cache/v1.0", import: ["@cacheControl"])
           @composeDirective(name: "@cacheControl")
         enum CacheControlScope {{ PUBLIC PRIVATE }}
-        directive @cacheControl(maxAge: Int, scope: CacheControlScope, inheritMaxAge: Boolean) on FIELD_DEFINITION | OBJECT | INTERFACE | UNION
+        directive @cacheControl(maxAge: Int, scope: CacheControlScope, inheritMaxAge: Boolean) on FIELD_DEFINITION | OBJECT
         type Query {{ a: String @cacheControl(maxAge: 5) }}"#
     );
     let sdl = compose(&[("a", &a)]).unwrap();
-    assert!(sdl.contains(&format!("a: String {}", join("A", "maxAge: 5"))), "{sdl}");
-    assert!(sdl.contains(SUPERGRAPH_LINK), "{sdl}");
-    assert!(!sdl.contains("myspecs.dev"), "{sdl}");
-    assert!(!sdl.contains("CacheControlScope"), "{sdl}");
-    assert!(!sdl.contains("@cacheControl"), "{sdl}");
+    assert!(sdl.contains("a: String @cacheControl(maxAge: 5)"), "{sdl}");
+    assert!(!sdl.contains("hive__cacheControl"), "{sdl}");
+    assert!(!sdl.contains(SUPERGRAPH_LINK), "{sdl}");
 }
 
 #[test]
@@ -282,12 +285,12 @@ fn interface_hints_from_implementations() {
     let sdl = compose(&[("a", &a)]).unwrap();
     assert!(sdl.contains("interface Node @join__type(graph: A) {"), "{sdl}");
 
-    // All inherit: the interface inherits. Its own hint still counts, the stricter wins.
+    // All inherit: the interface inherits. One inherits, one has a maxAge: the maxAge.
     let a = subgraph(
         r#"type Query { node: Node other: Other }
         interface Node { id: ID! }
         type A implements Node @cacheControl(inheritMaxAge: true) { id: ID! }
-        interface Other @cacheControl(maxAge: 100) { id: ID! }
+        interface Other { id: ID! }
         type B implements Other @cacheControl(maxAge: 20, scope: PRIVATE) { id: ID! }
         type C implements Other @cacheControl(inheritMaxAge: true) { id: ID! }"#,
     );
@@ -339,23 +342,99 @@ fn interface_object_hints_stay_on_the_interface() {
 }
 
 #[test]
-fn unions_are_dropped() {
-    let a = subgraph(
-        r#"type Query { u: U }
-        union U @cacheControl(maxAge: 5) = A
-        type A { id: ID }"#,
-    );
-    let sdl = compose(&[("a", &a)]).unwrap();
-    assert!(!sdl.contains("cacheControl"), "{sdl}");
+fn interfaces_and_unions_cannot_have_one() {
+    for (sdl, error) in [
+        (
+            "interface I @cacheControl(maxAge: 5) { id: ID }",
+            r#"[a] Directive "@cacheControl" may not be used on INTERFACE."#,
+        ),
+        (
+            "interface I { id: ID @cacheControl(maxAge: 5) }",
+            r#"[a] @cacheControl can't be used on the interface field "I.id": interfaces get their hints from their implementations"#,
+        ),
+        (
+            "union U @cacheControl(maxAge: 5) = A",
+            r#"[a] Directive "@cacheControl" may not be used on UNION."#,
+        ),
+    ] {
+        let a = subgraph(&format!("type Query {{ a: A }} type A {{ id: ID }} {sdl}"));
+        assert_eq!(compose(&[("a", &a)]).unwrap_err(), vec![error], "{sdl}");
+    }
 }
 
 #[test]
-fn type_and_extension_cannot_both_have_one() {
+fn definition_and_extensions_with_different_hints() {
+    let a = subgraph(
+        r#"type Query { user: User }
+        type User @key(fields: "id") @cacheControl(maxAge: 60) { id: ID! foo: String }
+        extend type User @cacheControl(maxAge: 10, scope: PRIVATE) {
+          bar: String
+          baz: String @cacheControl(maxAge: 100)
+          qux: String @cacheControl(scope: PRIVATE)
+        }"#,
+    );
+    let sdl = compose(&[("a", &a)]).unwrap();
+    assert!(
+        has_lines(
+            &sdl,
+            &[
+                &format!(
+                    r#"type User @join__type(graph: A, key: "id") {} {{"#,
+                    join("A", "maxAge: 60")
+                ),
+                &format!("id: ID! {}", join("A", "maxAge: 60")),
+                &format!("foo: String {}", join("A", "maxAge: 60")),
+                &format!("bar: String {}", join("A", "maxAge: 10, scope: PRIVATE")),
+                &format!("baz: String {}", join("A", "maxAge: 100, scope: PRIVATE")),
+                &format!("qux: String {}", join("A", "maxAge: 10, scope: PRIVATE")),
+            ]
+        ),
+        "{sdl}"
+    );
+
+    // Private only when every block is; inheritMaxAge when no block has a maxAge.
     let a = subgraph(
         r#"type Query { a: A }
-        type A @cacheControl(maxAge: 5) { id: ID }
-        extend type A @cacheControl(maxAge: 10)"#,
+        type A @cacheControl(inheritMaxAge: true, scope: PRIVATE) { x: String }
+        extend type A @cacheControl(scope: PRIVATE) { y: String }"#,
     );
+    let sdl = compose(&[("a", &a)]).unwrap();
+    // On the type and on `x`; those lines are long enough to wrap.
+    assert_eq!(
+        sdl.matches("args: {scope: PRIVATE, inheritMaxAge: true}").count(),
+        2,
+        "{sdl}"
+    );
+    assert!(
+        sdl.contains(&format!("y: String {}", join("A", "scope: PRIVATE"))),
+        "{sdl}"
+    );
+}
+
+#[test]
+fn definition_and_extensions_with_the_same_hint() {
+    let a = subgraph(
+        r#"type Query { a: A }
+        type A @cacheControl(maxAge: 5) { x: String }
+        extend type A @cacheControl(maxAge: 5) { y: String }
+        extend type A { z: String }"#,
+    );
+    let sdl = compose(&[("a", &a)]).unwrap();
+    assert!(
+        has_lines(
+            &sdl,
+            &[
+                &format!("type A @join__type(graph: A) {} {{", join("A", "maxAge: 5")),
+                "x: String",
+                "y: String",
+                "z: String",
+            ]
+        ),
+        "{sdl}"
+    );
+
+    // The same directive twice on one block is still an error.
+    let a = subgraph(r#"type Query { a: A } type A @cacheControl(maxAge: 5) @cacheControl(maxAge: 6) { x: String }"#);
     let errors = compose(&[("a", &a)]).unwrap_err();
     assert!(
         errors

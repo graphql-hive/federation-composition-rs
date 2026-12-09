@@ -4,7 +4,7 @@ default: minor
 
 # Support Hive's `@cacheControl`
 
-Subgraphs on Federation `v2.8` or later can import `@cacheControl` from `https://specs.graphql-hive.com/cache/v0.1`. Composition supplies its definitions, like it does for `@key`, and imports can be renamed. Without an import it's `@cache__cacheControl`. A subgraph can also keep its own matching definition and pass it on with `@composeDirective`.
+Subgraphs on Federation `v2.8` or later can import `@cacheControl` from `https://specs.graphql-hive.com/cache/v0.1`. Composition supplies its definitions, like it does for `@key`, and imports can be renamed. The import is the only way to opt in: a subgraph's own `@cacheControl`, with `@composeDirective` or without, is an ordinary directive.
 
 ```graphql
 extend schema
@@ -25,6 +25,6 @@ type User
   @join__directive(graphs: [C], name: "hive__cacheControl", args: {maxAge: 60, scope: PRIVATE})
 ```
 
-The supergraph links the same spec, `https://specs.graphql-hive.com/cache/v0.1`, for `EXECUTION`. Interfaces also get their implementations' hints, per subgraph: the lowest `maxAge`, and `PRIVATE` if any implementation is. A supergraph without hints doesn't change.
+The supergraph links the same spec, `https://specs.graphql-hive.com/cache/v0.1`, for `EXECUTION`. `@cacheControl` goes on object types and their fields. Interfaces get their implementations' hints, per subgraph: the lowest `maxAge`, and `PRIVATE` if any implementation is. When a type's definition and extensions carry different hints, each one's hint goes onto the fields declared in it. A supergraph without hints doesn't change.
 
-Errors: an earlier Federation version (`CACHE_CONTROL_UNSUPPORTED_FEDERATION_VERSION`), an invalid `maxAge` or `scope` (`CACHE_CONTROL_INVALID_ARGUMENT`), and a definition that doesn't match the spec's (`DIRECTIVE_DEFINITION_INVALID`). A hint on a union is dropped.
+Errors: an earlier Federation version (`CACHE_CONTROL_UNSUPPORTED_FEDERATION_VERSION`), an invalid `maxAge` or `scope` (`CACHE_CONTROL_INVALID_ARGUMENT`), a definition that doesn't match the spec's (`DIRECTIVE_DEFINITION_INVALID`), and a hint on an interface, an interface's field (`CACHE_CONTROL_INVALID_LOCATION`) or a union.
