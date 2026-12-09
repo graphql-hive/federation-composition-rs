@@ -2,8 +2,8 @@
 //!
 //! `cargo run -p hive-federation-composition --release --example mem_profile -- <dir> [pause-at-MB] [pause-secs]`
 //!
-//! With `CONTRACTS=<n>`, composes with `n` contracts (each excluding a tag of its own) and also
-//! reports the memory after reading every SDL.
+//! With `CONTRACTS=<n>`, composes with `n` contracts (contract `i` excludes the tag `t<i>`) and also
+//! reports the memory after reading every SDL; with `DUMP=<dir>` too, writes them there.
 //!
 //! Prints live heap bytes every 100 ms and the peak. With `pause-at-MB`, the first allocation that
 //! takes the live heap past it sleeps `pause-secs` (default 20) so `malloc_history -callTree` can
@@ -129,7 +129,7 @@ fn main() {
                 .map(|i| hive_federation_composition::SchemaContract {
                     filter: hive_federation_composition::SchemaContractFilter::new(
                         Vec::<String>::new(),
-                        [format!("internal{i}")],
+                        [format!("t{i}")],
                     ),
                     remove_unreachable_types: None,
                 })
@@ -151,9 +151,15 @@ fn main() {
     );
     if contracts.is_some() {
         let mut chars = 0;
-        for result in &results {
+        let dump = std::env::var("DUMP").ok();
+        for (i, result) in results.iter().enumerate() {
             if let Some(success) = result.as_success() {
-                chars += success.supergraph_sdl().len() + success.public_sdl().expect("public schema").len();
+                let (supergraph, public) = (success.supergraph_sdl(), success.public_sdl().expect("public schema"));
+                chars += supergraph.len() + public.len();
+                if let Some(dir) = &dump {
+                    std::fs::write(format!("{dir}/{i}.supergraph.graphql"), supergraph).unwrap();
+                    std::fs::write(format!("{dir}/{i}.public.graphql"), public).unwrap();
+                }
             }
         }
         eprintln!(

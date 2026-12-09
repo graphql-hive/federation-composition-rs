@@ -616,6 +616,19 @@ impl CompositionSuccess {
         Document { definitions }
     }
 
+    /// This success with its public SDL already known, so reading it does not build the public
+    /// schema. Debug builds check it against the one built.
+    pub(crate) fn with_public_sdl(self, public_sdl: String) -> Self {
+        #[cfg(debug_assertions)]
+        assert_eq!(
+            self.public_sdl().ok(),
+            Some(public_sdl.as_str()),
+            "the public SDL given is the one built"
+        );
+        let _ = self.public_sdl.set(public_sdl);
+        self
+    }
+
     /// The public schema's SDL (the `publicSdl` getter).
     pub fn public_sdl(&self) -> Result<&str, Error> {
         if let Some(public_sdl) = self.public_sdl.get() {

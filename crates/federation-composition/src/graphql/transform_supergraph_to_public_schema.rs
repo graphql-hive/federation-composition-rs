@@ -55,7 +55,7 @@ fn get_additional_directives_to_strip(document_node: &Document) -> Option<IndexS
 const FEDERATION_INACCESSIBLE_DIRECTIVE_URL_PREFIX: &str = "https://specs.apollo.dev/inaccessible";
 
 /// `getInaccessibleDirectiveName(documentNode)`.
-fn get_inaccessible_directive_name(document_node: &Document) -> String {
+pub(crate) fn get_inaccessible_directive_name(document_node: &Document) -> String {
     if let Some(directives) = schema_definition_directives(document_node) {
         for directive in directives {
             if directive.name.value != "link" {
