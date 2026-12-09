@@ -14,8 +14,11 @@
 //! * A Rust panic traps the instance. The panic hook records the payload first; the wrapper reads
 //!   it with [`take_panic_message`], throws an `Error` with that message and loads a fresh
 //!   instance.
+//! * A memory limit ([`set_memory_limit`]) makes an allocation beyond it fail, which aborts and
+//!   so traps the instance as a panic does; [`memory_limit_exceeded`] tells the two apart.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use fc::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
 use hive_federation_composition as fc;
@@ -61,7 +64,16 @@ unsafe impl talc::source::Source for GeometricGrow {
         // Enough for `layout` with talc's chunk overhead and alignment (talc's own computation
         // is private; this is an upper bound of it).
         let needed = (layout.size() + layout.align() + 3 * talc::base::CHUNK_UNIT).div_ceil(PAGE);
-        let wanted = needed.max(memory_size::<0>() / 4).max(MIN_PAGES);
+        // The pages the memory limit still allows (see `set_memory_limit`).
+        let allowed = MEMORY_LIMIT_PAGES
+            .load(Ordering::Relaxed)
+            .saturating_sub(memory_size::<0>());
+        if needed > allowed {
+            // The failed allocation aborts, which traps the instance.
+            MEMORY_LIMIT_EXCEEDED.store(true, Ordering::Relaxed);
+            return Err(());
+        }
+        let wanted = needed.max(memory_size::<0>() / 4).max(MIN_PAGES).min(allowed);
         // Near the 4 GiB limit the geometric step can fail where the needed one still fits.
         let (prev, delta) = match memory_grow::<0>(wanted) {
             usize::MAX if wanted > needed => (memory_grow::<0>(needed), needed),
@@ -84,6 +96,41 @@ unsafe impl talc::source::Source for GeometricGrow {
         talc.source.end = unsafe { talc.claim(base, delta * PAGE) };
         Ok(())
     }
+}
+
+/// The most pages the memory may grow to; `usize::MAX` for no limit.
+static MEMORY_LIMIT_PAGES: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// Whether an allocation failed because of the memory limit. Read after a trap, so it must not
+/// allocate.
+static MEMORY_LIMIT_EXCEEDED: AtomicBool = AtomicBool::new(false);
+
+/// Limits the memory of this instance to `bytes` (rounded down to whole 64 KiB pages), or
+/// removes the limit (`undefined`). An allocation beyond it fails, and a failed allocation aborts:
+/// it traps this instance only, and [`memory_limit_exceeded`] returns `true` afterwards. Memory
+/// already grown is kept, as WebAssembly memory never shrinks.
+#[wasm_bindgen]
+pub fn set_memory_limit(bytes: Option<f64>) {
+    let pages = match bytes {
+        Some(bytes) if bytes.is_finite() && bytes >= 0.0 => (bytes / 65536.0) as usize,
+        _ => usize::MAX,
+    };
+    MEMORY_LIMIT_PAGES.store(pages, Ordering::Relaxed);
+}
+
+/// Whether an allocation failed because of the memory limit: what trapped the instance. Does not
+/// allocate.
+#[wasm_bindgen]
+pub fn memory_limit_exceeded() -> bool {
+    MEMORY_LIMIT_EXCEEDED.load(Ordering::Relaxed)
+}
+
+/// The size of this instance's memory in bytes: the most it ever used, as it never shrinks.
+#[wasm_bindgen]
+pub fn memory_size_bytes() -> f64 {
+    #[cfg(target_family = "wasm")]
+    return (core::arch::wasm32::memory_size::<0>() * 65536) as f64;
+    #[cfg(not(target_family = "wasm"))]
+    return 0.0;
 }
 
 thread_local! {

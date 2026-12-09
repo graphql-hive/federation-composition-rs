@@ -36,3 +36,13 @@ function call(fn) {
 
 export const { composeServices, composeServicesWithContracts } =
   createApi(call);
+
+/** Limits the WebAssembly memory to `bytes`, or removes the limit (`null`). */
+export function setMemoryLimit(bytes) {
+  bindings.set_memory_limit(bytes ?? undefined);
+}
+
+/** The size of the WebAssembly memory in bytes: the most it held, as it never shrinks. */
+export function memoryUsage() {
+  return bindings.memory_size_bytes();
+}

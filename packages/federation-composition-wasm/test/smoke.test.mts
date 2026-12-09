@@ -3,9 +3,12 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { Worker } from "node:worker_threads";
 import {
   composeServices,
   composeServicesWithContracts,
+  memoryUsage,
+  setMemoryLimit,
 } from "@graphql-hive/federation-composition-wasm";
 
 const users = {
@@ -178,4 +181,69 @@ test("results are disposable with using", () => {
   assert.equal(typeof result[Symbol.dispose], "function");
   result[Symbol.dispose]();
   assert.throws(() => result.supergraphSdl, /disposed/);
+});
+
+/** A subgraph with `types` types of 20 fields each: enough to grow the memory by megabytes. */
+function largeSubgraph(types: number) {
+  const fields = Array.from({ length: 20 }, (_, i) => `field${i}: String`).join(
+    " ",
+  );
+  const sdl = Array.from(
+    { length: types },
+    (_, i) => `type T${i} { ${fields} }`,
+  );
+  sdl.push(
+    `type Query { ${Array.from({ length: types }, (_, i) => `t${i}: T${i}`).join(" ")} }`,
+  );
+  return { name: "large", url: "http://large", sdl: sdl.join("\n") };
+}
+
+test("a composition beyond the memory limit throws ERR_WASM_MEMORY_LIMIT", () => {
+  const large = largeSubgraph(5_000);
+  try {
+    setMemoryLimit(memoryUsage());
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // The second attempt runs on a fresh instance, which keeps the limit.
+      assert.throws(
+        () => composeServices([large]),
+        (error: Error & { code?: string }) =>
+          error.code === "ERR_WASM_MEMORY_LIMIT",
+      );
+    }
+  } finally {
+    setMemoryLimit(null);
+  }
+  const result = composeServices([large]);
+  assert.equal(result.errors ?? undefined, undefined);
+  result.dispose();
+  assert.ok(memoryUsage() > 0);
+});
+
+test("the memory limit of one worker does not affect another", async () => {
+  // Each worker has its own instance, and so its own memory and limit.
+  const script = `
+    const { parentPort, workerData } = require("node:worker_threads");
+    const wasm = require("@graphql-hive/federation-composition-wasm");
+    if (workerData.limited) wasm.setMemoryLimit(wasm.memoryUsage());
+    try {
+      wasm.composeServices([workerData.subgraph]).dispose();
+      parentPort.postMessage("composed");
+    } catch (error) {
+      parentPort.postMessage(error.code);
+    }
+  `;
+  const subgraph = largeSubgraph(5_000);
+  const run = (limited: boolean) =>
+    new Promise((resolve, reject) => {
+      const worker = new Worker(script, {
+        eval: true,
+        workerData: { limited, subgraph },
+      });
+      worker.once("message", resolve);
+      worker.once("error", reject);
+    });
+  assert.deepEqual(await Promise.all([run(true), run(false)]), [
+    "ERR_WASM_MEMORY_LIMIT",
+    "composed",
+  ]);
 });
