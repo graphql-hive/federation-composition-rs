@@ -260,7 +260,8 @@ fn parse_arguments(
 /// 2.2: a type's definition and extensions with hints. When they differ, each block's hint goes
 /// onto its fields (a field's own `maxAge` or `inheritMaxAge` wins, private if either is) and the
 /// type gets the highest `maxAge`, private only when every block is, else `inheritMaxAge` when
-/// any block has it. Otherwise the one hint is the type's.
+/// any block has it. A block without fields would cover none, so it's an error (2.5). Otherwise
+/// the one hint is the type's.
 fn apply_blocks(
     blocks: Vec<(&str, CacheControl, Vec<&str>)>,
     context: &mut SubgraphValidationContext<'_>,
@@ -276,6 +277,20 @@ fn apply_blocks(
                 .state_builder
                 .object_type()
                 .set_cache_control(type_name, first)?;
+            continue;
+        }
+        if blocks.iter().any(|(_, fields)| fields.is_empty()) {
+            let directive = context
+                .state_builder
+                .cache_control
+                .as_ref()
+                .map_or_else(|| "cacheControl".into(), |names| names.directive.clone());
+            context.report_error(GraphQLError::with_code(
+                format!(
+                    "@{directive} on \"{type_name}\" has different arguments on its definition and extensions, and one of them declares no fields: move it onto the fields, or give each one the same arguments"
+                ),
+                "CACHE_CONTROL_BLOCK_WITHOUT_FIELDS",
+            ));
             continue;
         }
         let max_age = blocks.iter().filter_map(|(h, _)| h.max_age).max();

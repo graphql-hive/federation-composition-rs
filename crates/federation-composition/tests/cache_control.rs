@@ -412,6 +412,40 @@ fn definition_and_extensions_with_different_hints() {
 }
 
 #[test]
+fn a_block_without_fields_cannot_differ() {
+    for sdl in [
+        r#"type User @key(fields: "id") @cacheControl(maxAge: 60) { id: ID! ssn: String }
+        extend type User @cacheControl(scope: PRIVATE)"#,
+        r#"type User @key(fields: "id") @cacheControl(maxAge: 60)
+        extend type User @cacheControl(maxAge: 5) { id: ID! }"#,
+    ] {
+        let a = subgraph(&format!("type Query {{ me: User }} {sdl}"));
+        assert_eq!(
+            compose(&[("a", &a)]).unwrap_err(),
+            vec![
+                r#"[a] @cacheControl on "User" has different arguments on its definition and extensions, and one of them declares no fields: move it onto the fields, or give each one the same arguments"#
+            ],
+            "{sdl}"
+        );
+    }
+
+    // With the same arguments it's the type's hint.
+    let a = subgraph(
+        r#"type Query { me: User }
+        type User @key(fields: "id") @cacheControl(scope: PRIVATE) { id: ID! }
+        extend type User @cacheControl(scope: PRIVATE)"#,
+    );
+    let sdl = compose(&[("a", &a)]).unwrap();
+    assert!(
+        sdl.replace('\n', " ").contains(&format!(
+            r#"type User @join__type(graph: A, key: "id") {} {{"#,
+            join("A", "scope: PRIVATE")
+        )),
+        "{sdl}"
+    );
+}
+
+#[test]
 fn definition_and_extensions_with_the_same_hint() {
     let a = subgraph(
         r#"type Query { a: A }
