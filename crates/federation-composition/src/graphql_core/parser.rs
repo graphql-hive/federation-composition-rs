@@ -61,6 +61,22 @@ pub fn parse_with_options(source: &str, options: ParseOptions) -> Result<Documen
     Parser::new(source, options).parse_document().map_err(|e| *e)
 }
 
+/// The definitions of a document, one at a time: [`parse`] without the document, so a caller
+/// that keeps few of them never holds them all.
+pub(crate) fn parse_each_definition(source: &str, mut f: impl FnMut(Definition)) -> Result<(), GraphQLError> {
+    let mut parser = Parser::new(source, ParseOptions::default());
+    (|| {
+        parser.expect_token(TokenKind::Sof)?;
+        loop {
+            f(parser.parse_definition()?);
+            if parser.expect_optional_token(TokenKind::Eof)? {
+                return Ok(());
+            }
+        }
+    })()
+    .map_err(|e: Box<GraphQLError>| *e)
+}
+
 /// graphql-js `parseValue`.
 pub fn parse_value(source: &str) -> Result<Value, GraphQLError> {
     let mut parser = Parser::new(source, ParseOptions::default());

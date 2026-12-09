@@ -3,10 +3,14 @@
 use std::cell::OnceCell;
 use std::fmt;
 
-use crate::graphql_core::{parse, Definition, Document, FieldDefinition, GraphQLError, StringValue};
+use crate::graphql_core::{
+    parse, parse_each_definition, Definition, Document, FieldDefinition, GraphQLError, StringValue,
+};
 
 use crate::graphql::printer::print;
-use crate::graphql::transform_supergraph_to_public_schema::transform_supergraph_to_public_schema;
+use crate::graphql::transform_supergraph_to_public_schema::{
+    transform_supergraph_definitions_to_public_schema, transform_supergraph_to_public_schema_in_place,
+};
 use crate::specifications::cost::CostNames;
 use crate::specifications::federation::FederationVersion;
 use crate::specifications::link::print_link;
@@ -295,9 +299,17 @@ impl BlockDescriptions {
 
     /// Puts the recorded values back into `document`, parsed from the SDL.
     fn restore(&self, document: &mut Document) {
+        let mut restore = self.restorer();
+        for definition in &mut document.definitions {
+            restore(definition);
+        }
+    }
+
+    /// [`Self::restore`] one definition at a time, given in document order.
+    fn restorer(&self) -> impl FnMut(&mut Definition) + '_ {
         let mut slot = 0;
         let mut values = self.values.iter().peekable();
-        for definition in &mut document.definitions {
+        move |definition| {
             for_each_description(definition, &mut |description| {
                 if let Some((_, value)) = values.next_if(|(at, _)| *at == slot) {
                     *description = Some(value.clone());
@@ -527,10 +539,30 @@ impl CompositionSuccess {
         if let Some(public_document_node) = self.public_document_node.get() {
             return Ok(public_document_node);
         }
-        // Not in upstream: a supergraph built in code may nest too deeply (see SECURITY.md).
-        crate::check_nesting_depth(self.supergraph_document_node())?;
-        let public_document_node = transform_supergraph_to_public_schema(self.supergraph_document_node())?;
+        let public_document_node = self.build_public_document_node()?;
         Ok(self.public_document_node.get_or_init(|| public_document_node))
+    }
+
+    /// The public schema. Made from the SDL one definition at a time when the supergraph
+    /// document was never asked for (see [`transform_supergraph_definitions_to_public_schema`]),
+    /// otherwise from a copy of the document, edited in place.
+    fn build_public_document_node(&self) -> Result<Document, Error> {
+        if let Some(document) = self.supergraph_document_node.get() {
+            // Not in upstream: a supergraph built in code may nest too deeply (see SECURITY.md).
+            crate::check_nesting_depth(document)?;
+            return Ok(transform_supergraph_to_public_schema_in_place(document.clone())?);
+        }
+        // A printed supergraph, which parses within the parser's limits (the nesting limit
+        // included), as in `parse_sdl`.
+        let sdl = self.supergraph_sdl.get().expect("the SDL or the document is set");
+        Ok(transform_supergraph_definitions_to_public_schema(|f| {
+            let mut restore = self.block_descriptions.restorer();
+            parse_each_definition(sdl, |mut definition| {
+                restore(&mut definition);
+                f(definition);
+            })
+            .expect("a printed supergraph parses");
+        })?)
     }
 
     /// The public schema's SDL (the `publicSdl` getter).
@@ -538,7 +570,13 @@ impl CompositionSuccess {
         if let Some(public_sdl) = self.public_sdl.get() {
             return Ok(public_sdl);
         }
-        let public_sdl = print(self.public_document_node()?);
+        // PERF: the public document is printed and dropped, unless it was asked for already;
+        // keeping it (and the supergraph document it was made from) held 200 MB on a
+        // 745-subgraph supergraph until the result was dropped.
+        let public_sdl = match self.public_document_node.get() {
+            Some(document) => print(document),
+            None => print(&self.build_public_document_node()?),
+        };
         Ok(self.public_sdl.get_or_init(|| public_sdl))
     }
 }
