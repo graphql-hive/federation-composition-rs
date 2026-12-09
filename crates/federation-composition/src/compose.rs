@@ -2,6 +2,7 @@
 
 use std::cell::OnceCell;
 use std::fmt;
+use std::ops::ControlFlow;
 
 use crate::graphql_core::{
     parse, parse_each_definition, Definition, Document, FieldDefinition, GraphQLError, StringValue,
@@ -560,9 +561,59 @@ impl CompositionSuccess {
             parse_each_definition(sdl, |mut definition| {
                 restore(&mut definition);
                 f(definition);
+                ControlFlow::Continue(())
             })
             .expect("a printed supergraph parses");
         })?)
+    }
+
+    /// A success for this supergraph with `edit` applied to each definition: the SDL is parsed,
+    /// edited and printed one definition at a time, so no document of the supergraph is made. A
+    /// success made from a document is edited as a copy of it.
+    pub(crate) fn with_edited_definitions(&self, mut edit: impl FnMut(&mut Definition)) -> CompositionSuccess {
+        if let Some(document) = self.supergraph_document_node.get() {
+            let mut document = document.clone();
+            document.definitions.iter_mut().for_each(edit);
+            return create_composition_success_read_cache_container(document);
+        }
+        let sdl = self.supergraph_sdl.get().expect("the SDL or the document is set");
+        // `print(document)`: the definitions joined with blank lines, as in `create_supergraph`.
+        let mut edited = String::with_capacity(sdl.len());
+        let mut block_descriptions = BlockDescriptions::default();
+        let mut restore = self.block_descriptions.restorer();
+        parse_each_definition(sdl, |mut definition| {
+            restore(&mut definition);
+            edit(&mut definition);
+            if !edited.is_empty() {
+                edited.push_str("\n\n");
+            }
+            edited.push_str(&print(&definition));
+            block_descriptions.record(&mut definition);
+            ControlFlow::Continue(())
+        })
+        .expect("a printed supergraph parses");
+        edited.shrink_to_fit();
+        CompositionSuccess::from_sdl(edited, block_descriptions)
+    }
+
+    /// The schema definitions and extensions of the supergraph, where its `@link`s are, without
+    /// parsing the rest of the SDL: a printed supergraph has one, its first definition (the core
+    /// SDL of `create_supergraph`).
+    pub(crate) fn schema_definitions(&self) -> Document {
+        let is_schema = |d: &Definition| matches!(d, Definition::SchemaDefinition(_) | Definition::SchemaExtension(_));
+        let mut definitions = Vec::new();
+        match self.supergraph_document_node.get() {
+            Some(document) => definitions.extend(document.definitions.iter().filter(|d| is_schema(d)).cloned()),
+            None => {
+                let sdl = self.supergraph_sdl.get().expect("the SDL or the document is set");
+                parse_each_definition(sdl, |definition| {
+                    definitions.extend(Some(definition).filter(is_schema));
+                    ControlFlow::Break(())
+                })
+                .expect("a printed supergraph parses");
+            }
+        }
+        Document { definitions }
     }
 
     /// The public schema's SDL (the `publicSdl` getter).

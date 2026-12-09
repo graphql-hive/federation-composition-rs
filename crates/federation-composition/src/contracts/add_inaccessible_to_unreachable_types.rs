@@ -3,8 +3,8 @@
 use crate::graphql_core::Atom;
 use crate::utils::collections::IndexSet;
 
-use super::reachable_type_filter::{add_directive_on_types, get_reachable_types, AddDirectiveOnTypesArgs};
-use crate::compose::{create_composition_success_read_cache_container, CompositionSuccess};
+use super::reachable_type_filter::{add_directive_on_type, get_reachable_types};
+use crate::compose::CompositionSuccess;
 use crate::utils::js::JsResult;
 
 /// `addInaccessibleToUnreachableTypes(resolveName, compositionResult)`: adds `@inaccessible`
@@ -42,11 +42,9 @@ pub fn add_inaccessible_to_unreachable_types(
     }
 
     // then we apply the filter to the supergraph SDL (which is the source for the public api sdl)
-    let supergraph_node = add_directive_on_types(AddDirectiveOnTypesArgs {
-        document_node: composition_result.supergraph_document_node(),
-        excluded_type_names: &reachable_type_names,
-        directive_name: &inaccessible_directive_name,
-    });
-
-    Ok(create_composition_success_read_cache_container(supergraph_node))
+    // PERF: `addDirectiveOnTypes` on each definition as it is printed, without a document of the
+    // supergraph (several times its SDL), which a contract's result would keep.
+    Ok(composition_result.with_edited_definitions(|definition| {
+        add_directive_on_type(definition, &reachable_type_names, &inaccessible_directive_name)
+    }))
 }
