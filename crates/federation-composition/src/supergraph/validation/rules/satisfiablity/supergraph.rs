@@ -42,6 +42,7 @@ impl<'s> Supergraph<'s> {
         let mut supergraph = Graph::new(
             &logger,
             GraphId::Supergraph,
+            None,
             "supergraph",
             supergraph_state,
             selection_resolver.clone(),
@@ -53,6 +54,7 @@ impl<'s> Supergraph<'s> {
         let mut merged_graph = Graph::new(
             &logger,
             GraphId::MergedGraph,
+            None,
             "merged",
             supergraph_state,
             selection_resolver.clone(),
@@ -66,6 +68,7 @@ impl<'s> Supergraph<'s> {
             let mut graph = Graph::new(
                 &logger,
                 GraphId::Subgraph(id),
+                Some(subgraph_state.graph.index),
                 &subgraph_state.graph.name,
                 supergraph_state,
                 selection_resolver.clone(),
@@ -84,8 +87,9 @@ impl<'s> Supergraph<'s> {
 
         merged_graph.join_subgraphs()?;
         merged_graph.add_overridden_fields()?;
-        merged_graph.index_indirect_edges();
+        // Frozen first: the building lists are gone before the indirect edges are laid out.
         merged_graph.freeze();
+        merged_graph.index_indirect_edges();
 
         supergraph
             .add_from_roots()?

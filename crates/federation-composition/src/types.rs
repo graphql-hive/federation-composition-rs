@@ -63,10 +63,11 @@ pub(crate) fn parse_services(services: &[ServiceDefinition]) -> JsResult<Vec<Par
 
 /// A subgraph's type definitions as composition reads them: SDL, parsed each time it is read
 /// and dropped right after, so the subgraphs' documents are not all in memory at once, or a
-/// document given already parsed.
+/// document given already parsed. Owned SDL is dropped once it is parsed the last time.
 #[derive(Debug)]
 pub(crate) enum TypeDefs<'a> {
     Sdl(&'a str),
+    OwnedSdl(String),
     Document(Document),
 }
 
@@ -94,6 +95,16 @@ impl<'a> From<&'a ServiceDefinition> for SubgraphSource<'a> {
             name: s.name.clone(),
             url: s.url.clone(),
             type_defs: TypeDefs::Sdl(&s.sdl),
+        }
+    }
+}
+
+impl From<ServiceDefinition> for SubgraphSource<'static> {
+    fn from(s: ServiceDefinition) -> Self {
+        SubgraphSource {
+            name: s.name,
+            url: s.url,
+            type_defs: TypeDefs::OwnedSdl(s.sdl),
         }
     }
 }

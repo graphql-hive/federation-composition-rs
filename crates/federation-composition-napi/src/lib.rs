@@ -91,17 +91,18 @@ impl CompositionSuccess {
 
     /// The supergraph SDL: upstream's `supergraphSdl` getter. Throws once disposed.
     #[napi(catch_unwind)]
-    pub fn supergraph_sdl(&self) -> napi::Result<String> {
-        Ok(self.inner()?.supergraph_sdl().to_string())
+    ///
+    /// PERF: the JS string is made from the result's SDL; a `String` would be a copy of it first.
+    pub fn supergraph_sdl(&self) -> napi::Result<&str> {
+        Ok(self.inner()?.supergraph_sdl())
     }
 
     /// The public schema's SDL: upstream's `publicSdl` getter. Throws where upstream's
     /// `transformSupergraphToPublicSchema` throws, and once disposed.
     #[napi(catch_unwind)]
-    pub fn public_sdl(&self) -> napi::Result<String> {
+    pub fn public_sdl(&self) -> napi::Result<&str> {
         self.inner()?
             .public_sdl()
-            .map(str::to_string)
             .map_err(|e| napi::Error::from_reason(e.message()))
     }
 
@@ -126,9 +127,10 @@ pub fn compose_services(services: Vec<Service>, internal: Option<InternalOptions
     let internal = internal.map(|i| CoreInternalOptions {
         disable_validation_rules: i.disable_validation_rules,
     });
-    let result = hive_federation_composition::__internal::compose::compose_services_sdl(&services, internal.as_ref())
-        .map_err(|e| napi::Error::from_reason(e.message()))?;
-    drop(services);
+    // Each SDL is dropped once its subgraph's state is built.
+    let result =
+        hive_federation_composition::__internal::compose::compose_owned_services_sdl(services, internal.as_ref())
+            .map_err(|e| napi::Error::from_reason(e.message()))?;
 
     Ok(composition_result(result))
 }

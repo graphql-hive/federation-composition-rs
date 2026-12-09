@@ -29,11 +29,23 @@ const load = {
   },
   "guild-wasm": async () => {
     const { composeServices } = createRequire(import.meta.url)("../packages/federation-composition-wasm/index.js");
-    return () => composeServices(services).supergraphSdl;
+    // Free the Rust side at once: the finalizer would only run once the loop yields.
+    return () => {
+      const result = composeServices(services);
+      const sdl = result.supergraphSdl;
+      result.dispose();
+      return sdl;
+    };
   },
   "guild-napi": async () => {
     const { composeServices } = createRequire(import.meta.url)("../packages/federation-composition-napi/index.js");
-    return () => composeServices(services).supergraphSdl;
+    // Free the Rust side at once: the finalizer would only run once the loop yields.
+    return () => {
+      const result = composeServices(services);
+      const sdl = result.supergraphSdl;
+      result.dispose();
+      return sdl;
+    };
   },
 };
 const run = await load[implementation]();

@@ -4,6 +4,7 @@ use crate::graphql_core::Atom;
 use crate::graphql_core::{ConstDirective, Definition, Directive as DirectiveNode};
 use crate::utils::collections::{IndexMap, IndexSet};
 
+use crate::subgraph::state::{GraphIndex, SubgraphGraph};
 use crate::supergraph::state::{SubgraphStates, SupergraphState};
 use crate::utils::js::JsResult;
 
@@ -13,11 +14,19 @@ use crate::utils::js::JsResult;
 /// so this is a list searched linearly with the first entry stored inline, instead of a hash
 /// map that allocates a table and spare entries for every type, field and argument. (Not a
 /// `SmallVec`: that would make the supergraph state invariant in the lifetime of the subgraph
-/// states it borrows from.)
+/// states it borrows from.) Each entry keeps its graph's [`GraphIndex`], which lookups compare
+/// instead of the id string.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapByGraph<T> {
-    first: Option<(Atom, T)>,
-    rest: Vec<(Atom, T)>,
+    first: Option<Entry<T>>,
+    rest: Vec<Entry<T>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry<T> {
+    id: Atom,
+    index: GraphIndex,
+    value: T,
 }
 
 impl<T> Default for MapByGraph<T> {
@@ -30,7 +39,7 @@ impl<T> Default for MapByGraph<T> {
 }
 
 impl<T> MapByGraph<T> {
-    fn entries(&self) -> impl ExactSizeIterator<Item = &(Atom, T)> + DoubleEndedIterator + Clone {
+    fn entries(&self) -> impl ExactSizeIterator<Item = &Entry<T>> + DoubleEndedIterator + Clone {
         // `Option::iter` is exact-size; chaining two exact-size iterators is not, so the length
         // is restored with `ExactLen`.
         ExactLen {
@@ -52,47 +61,59 @@ impl<T> MapByGraph<T> {
         self.first.is_none()
     }
 
-    pub fn get_index_of(&self, graph_id: &str) -> Option<usize> {
-        self.entries().position(|(id, _)| **id == *graph_id)
-    }
-
     pub fn get_index(&self, i: usize) -> Option<(&str, &T)> {
         match i {
             0 => self.first.as_ref(),
             _ => self.rest.get(i - 1),
         }
-        .map(|(id, v)| (&**id, v))
+        .map(entry_ref)
     }
 
-    fn entry_mut(&mut self, i: usize) -> &mut (Atom, T) {
+    fn entry_mut(&mut self, i: usize) -> &mut Entry<T> {
         match i {
             0 => self.first.as_mut().expect("index in range"),
             _ => &mut self.rest[i - 1],
         }
     }
 
-    pub fn get(&self, graph_id: &str) -> Option<&T> {
-        self.entries().find(|(id, _)| **id == *graph_id).map(|(_, v)| v)
+    fn position(&self, graph: GraphIndex) -> Option<usize> {
+        self.entries().position(|e| e.index == graph)
     }
 
-    pub fn get_mut(&mut self, graph_id: &str) -> Option<&mut T> {
-        let i = self.get_index_of(graph_id)?;
-        Some(&mut self.entry_mut(i).1)
+    /// The value of the graph `graph`; `None` for no subgraph (the satisfiability check's
+    /// supergraph and merged graph, which have no entries).
+    pub fn get_in(&self, graph: Option<GraphIndex>) -> Option<&T> {
+        let graph = graph?;
+        self.entries().find(|e| e.index == graph).map(|e| &e.value)
+    }
+
+    pub fn contains_graph(&self, graph: Option<GraphIndex>) -> bool {
+        self.get_in(graph).is_some()
+    }
+
+    /// The value of the graph whose id is `graph_id` (when only the id is at hand).
+    pub fn get(&self, graph_id: &str) -> Option<&T> {
+        self.entries().find(|e| *e.id == *graph_id).map(|e| &e.value)
     }
 
     pub fn contains_key(&self, graph_id: &str) -> bool {
         self.get(graph_id).is_some()
     }
 
-    /// `map.set(graphId, value)`: replaces the value in place, or appends it.
-    pub fn insert(&mut self, graph_id: Atom, value: T) -> Option<T> {
-        if let Some(i) = self.get_index_of(&graph_id) {
-            return Some(std::mem::replace(&mut self.entry_mut(i).1, value));
+    /// `map.set(graph.id, value)`: replaces the value in place, or appends it.
+    pub fn insert(&mut self, graph: &SubgraphGraph, value: T) -> Option<T> {
+        if let Some(i) = self.position(graph.index) {
+            return Some(std::mem::replace(&mut self.entry_mut(i).value, value));
         }
+        let entry = Entry {
+            id: graph.id.clone(),
+            index: graph.index,
+            value,
+        };
         if self.first.is_none() {
-            self.first = Some((graph_id, value));
+            self.first = Some(entry);
         } else {
-            self.rest.push((graph_id, value));
+            self.rest.push(entry);
         }
         None
     }
@@ -102,15 +123,32 @@ impl<T> MapByGraph<T> {
     }
 
     pub fn keys(&self) -> impl ExactSizeIterator<Item = &str> + DoubleEndedIterator + Clone {
-        self.entries().map(|(id, _)| &**id)
+        self.entries().map(|e| &*e.id)
     }
 
     pub fn values(&self) -> impl ExactSizeIterator<Item = &T> + DoubleEndedIterator + Clone {
-        self.entries().map(|(_, v)| v)
+        self.entries().map(|e| &e.value)
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &T)> + DoubleEndedIterator + Clone {
-        self.entries().map(|(id, v)| (&**id, v))
+        self.entries().map(entry_ref)
+    }
+
+    /// A map of the graphs with ids `ids` (tests build states without subgraphs).
+    #[cfg(test)]
+    pub fn from_ids<K: AsRef<str>>(entries: impl IntoIterator<Item = (K, T)>) -> Self {
+        let mut map = MapByGraph::default();
+        for (id, value) in entries {
+            let graph = SubgraphGraph {
+                id: id.as_ref().into(),
+                index: GraphIndex::for_test_id(id.as_ref()),
+                name: Atom::default(),
+                version: crate::specifications::federation::FederationVersion::V2_3,
+                url: None,
+            };
+            map.insert(&graph, value);
+        }
+        map
     }
 }
 
@@ -155,31 +193,20 @@ impl<T> std::ops::Index<usize> for MapByGraph<T> {
 
 impl<T> std::ops::IndexMut<usize> for MapByGraph<T> {
     fn index_mut(&mut self, i: usize) -> &mut T {
-        &mut self.entry_mut(i).1
-    }
-}
-
-impl<K: Into<Atom>, T> FromIterator<(K, T)> for MapByGraph<T> {
-    /// Like `new Map(entries)`: a repeated graph id keeps its first position and last value.
-    fn from_iter<I: IntoIterator<Item = (K, T)>>(entries: I) -> Self {
-        let mut map = MapByGraph::default();
-        for (graph_id, value) in entries {
-            map.insert(graph_id.into(), value);
-        }
-        map
+        &mut self.entry_mut(i).value
     }
 }
 
 /// `(graphId, value)` of an entry.
-fn entry_ref<T>(entry: &(Atom, T)) -> (&str, &T) {
-    (&entry.0, &entry.1)
+fn entry_ref<T>(entry: &Entry<T>) -> (&str, &T) {
+    (&entry.id, &entry.value)
 }
 
 impl<'a, T> IntoIterator for &'a MapByGraph<T> {
     type Item = (&'a str, &'a T);
     type IntoIter = std::iter::Map<
-        std::iter::Chain<std::option::Iter<'a, (Atom, T)>, std::slice::Iter<'a, (Atom, T)>>,
-        fn(&'a (Atom, T)) -> (&'a str, &'a T),
+        std::iter::Chain<std::option::Iter<'a, Entry<T>>, std::slice::Iter<'a, Entry<T>>>,
+        fn(&'a Entry<T>) -> (&'a str, &'a T),
     >;
 
     fn into_iter(self) -> Self::IntoIter {

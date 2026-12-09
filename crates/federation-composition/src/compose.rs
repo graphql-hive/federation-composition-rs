@@ -36,6 +36,15 @@ pub fn compose_services_sdl(
     compose_sources(crate::types::sources(services), internal)
 }
 
+/// [`compose_services_sdl`] taking the services, so each subgraph's SDL is dropped once its
+/// state is built.
+pub fn compose_owned_services_sdl(
+    services: Vec<crate::types::ServiceDefinition>,
+    internal: Option<&InternalOptions>,
+) -> JsResult<CompositionResult> {
+    compose_sources(services.into_iter().map(SubgraphSource::from).collect(), internal)
+}
+
 /// [`compose_services`] of SDL or parsed subgraphs.
 pub(crate) fn compose_sources(
     services: Vec<SubgraphSource<'_>>,

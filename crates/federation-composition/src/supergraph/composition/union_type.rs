@@ -59,7 +59,7 @@ impl<'a> TypeBuilder<'a, UnionType, UnionTypeState> for UnionTypeBuilder {
 
         // NOTE(port): the TS shares the subgraph's `members` set; nothing mutates it later.
         union_type_state.by_graph.insert(
-            graph.id.clone(),
+            graph,
             UnionTypeInGraph {
                 members: ty.members.clone().into(),
                 version: graph.version,
@@ -160,6 +160,7 @@ mod tests {
     fn graph(id: &str, name: &str) -> Graph {
         Graph {
             id: id.into(),
+            index: crate::subgraph::state::GraphIndex::for_test_id(id),
             name: name.into(),
             version: FederationVersion::V2_3,
             url: None,

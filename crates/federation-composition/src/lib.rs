@@ -264,7 +264,8 @@ pub mod __internal {
     /// `src/compose.ts`.
     pub mod compose {
         pub use crate::compose::{
-            assert_composition_failure, assert_composition_success, compose_services, compose_services_sdl,
+            assert_composition_failure, assert_composition_success, compose_owned_services_sdl, compose_services,
+            compose_services_sdl,
         };
         pub use crate::types::ParsedService;
     }

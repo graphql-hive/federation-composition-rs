@@ -60,7 +60,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
         }
 
         input_object_type_state.by_graph.insert(
-            graph.id.clone(),
+            graph,
             InputObjectTypeStateInGraph {
                 inaccessible: ty.inaccessible,
                 version: graph.version,
@@ -112,7 +112,7 @@ impl<'a> TypeBuilder<'a, InputObjectType, InputObjectTypeState> for InputObjectT
             }
 
             field_state.by_graph.insert(
-                graph.id.clone(),
+                graph,
                 InputObjectFieldStateInGraph {
                     r#type: field.r#type.to_string().into(),
                     inaccessible: field.inaccessible,
@@ -300,6 +300,7 @@ mod tests {
     fn graph(id: &str) -> Graph {
         Graph {
             id: id.into(),
+            index: crate::subgraph::state::GraphIndex::for_test_id(id),
             name: id.to_lowercase().into(),
             version: FederationVersion::V2_3,
             url: None,

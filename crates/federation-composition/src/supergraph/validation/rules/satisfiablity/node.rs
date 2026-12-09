@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use smallvec::SmallVec;
 
+use crate::subgraph::state::GraphIndex;
 use crate::utils::collections::IndexMap;
 
 use super::contexts::ContextMask;
@@ -78,19 +79,31 @@ impl GraphNameSet {
         self.bits[i / 64] |= 1 << (i % 64);
     }
 
-    /// `concatIfNotExistsString(set, id)`.
-    pub fn with(&self, id: GraphNameId) -> Self {
-        let mut set = self.clone();
-        set.insert(id);
-        set
+    pub fn remove(&mut self, id: GraphNameId) {
+        let i = id.0 as usize;
+        if let Some(word) = self.bits.get_mut(i / 64) {
+            *word &= !(1 << (i % 64));
+        }
     }
 
+    /// The graphs, in id order.
     pub fn iter(&self) -> impl Iterator<Item = GraphNameId> + '_ {
         self.bits.iter().enumerate().flat_map(|(i, &word)| {
-            (0..64)
-                .filter(move |bit| word & (1 << bit) != 0)
-                .map(move |bit| GraphNameId((i * 64 + bit) as u32))
+            let mut bits = word;
+            std::iter::from_fn(move || {
+                if bits == 0 {
+                    return None;
+                }
+                let bit = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                Some(GraphNameId((i * 64 + bit) as u32))
+            })
         })
+    }
+
+    /// The number of graphs.
+    pub fn len(&self) -> usize {
+        self.bits.iter().map(|word| word.count_ones() as usize).sum()
     }
 }
 
@@ -232,6 +245,8 @@ impl NodeTypeState<'_> {
 #[derive(Debug)]
 pub struct GraphOrigin<'s> {
     pub id: &'s str,
+    /// The subgraph's index; `None` for the supergraph and merged graphs.
+    pub index: Option<GraphIndex>,
     pub name: &'s str,
     /// `name` interned, for the comparisons made while walking.
     pub name_id: GraphNameId,
@@ -306,6 +321,16 @@ impl<'s> Node<'s> {
 
     pub fn graph_id(&self) -> &'s str {
         self.graph.id
+    }
+
+    /// The index of the subgraph the node was created in; `None` for the supergraph and merged graphs.
+    pub fn graph_index(&self) -> Option<GraphIndex> {
+        self.graph.index
+    }
+
+    /// Whether both nodes were created in the same graph (one origin per graph).
+    pub fn same_graph(&self, other: &Node<'_>) -> bool {
+        Rc::ptr_eq(&self.graph, &other.graph)
     }
 
     pub fn graph_name(&self) -> &'s str {

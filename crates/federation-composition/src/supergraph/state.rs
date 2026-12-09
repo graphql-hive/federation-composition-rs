@@ -858,6 +858,7 @@ mod tests {
         SubgraphState {
             graph: SubgraphGraph {
                 id: id.into(),
+                index: crate::subgraph::state::GraphIndex::for_test_id(id),
                 name: name.into(),
                 version: FederationVersion::V2_3,
                 url: None,

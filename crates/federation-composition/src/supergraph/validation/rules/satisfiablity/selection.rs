@@ -146,14 +146,9 @@ impl<'s> Selection<'s> {
         self.contains_in(type_name, field_name, &self.selection_set)
     }
 
-    /// `equals(other)`: the same type and the same fields. The TS compares the type names,
-    /// then the sources, then the sorted selection sets; equal sources of one type resolve to
-    /// equal selection sets, so equal ids are the same answer.
-    pub fn equals(&self, other: &Selection<'_>) -> bool {
-        self.id == other.id
-    }
-
-    /// Equal for equal selections (see [`Selection::equals`]).
+    /// Equal for equal selections: the TS `equals(other)` compares the type names, then the
+    /// sources, then the sorted selection sets; equal sources of one type resolve to equal
+    /// selection sets, so comparing ids is the same answer.
     pub fn id(&self) -> u32 {
         self.id
     }
@@ -441,11 +436,11 @@ mod tests {
             ],
         );
         let b = test_selection("User", "id  profile { name }", a.selection_set.clone());
-        assert!(a.equals(&b));
+        assert_eq!(a.id(), b.id());
         let c = test_selection("User", "id profile", vec![leaf("User", "id"), leaf("User", "profile")]);
-        assert!(!a.equals(&c));
+        assert_ne!(a.id(), c.id());
         let d = test_selection("Other", "id profile { name }", a.selection_set.clone());
-        assert!(!a.equals(&d));
+        assert_ne!(a.id(), d.id());
         assert!(a.contains("Profile", "name"));
         assert!(a.contains("User", "id"));
         assert!(!a.contains("User", "name"));

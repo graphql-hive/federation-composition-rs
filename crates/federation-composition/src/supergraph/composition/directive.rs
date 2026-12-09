@@ -82,7 +82,7 @@ impl<'a> TypeBuilder<'a, Directive, DirectiveState> for DirectiveBuilder {
             arg_state.kind = arg.kind;
 
             arg_state.by_graph.insert(
-                graph.id.clone(),
+                graph,
                 ArgStateInGraph {
                     r#type: arg.r#type.to_string().into(),
                     kind: arg.kind,
@@ -94,7 +94,7 @@ impl<'a> TypeBuilder<'a, Directive, DirectiveState> for DirectiveBuilder {
 
         // NOTE(port): the TS shares the subgraph's `locations` set; nothing mutates it later.
         directive_state.by_graph.insert(
-            graph.id.clone(),
+            graph,
             DirectiveStateInGraph {
                 locations: directive.locations.clone().into(),
                 repeatable: directive.repeatable,
@@ -232,6 +232,7 @@ mod tests {
     fn graph(id: &str) -> Graph {
         Graph {
             id: id.into(),
+            index: crate::subgraph::state::GraphIndex::for_test_id(id),
             name: id.to_lowercase().into(),
             version: FederationVersion::V2_3,
             url: None,
