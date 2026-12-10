@@ -211,6 +211,16 @@ impl Composition {
         }
     }
 
+    /// The distinct `@tag(name:)` values of a successful composition's supergraph, sorted, or
+    /// `undefined`: collected while composing, so the SDL needs no parsing for them. Not in
+    /// upstream.
+    pub fn tags(&self) -> Option<Vec<String>> {
+        match &self.inner {
+            fc::CompositionResult::Success(success) => Some(success.tags().to_vec()),
+            fc::CompositionResult::Failure(_) => None,
+        }
+    }
+
     /// The public schema's SDL of a successful composition: upstream's `publicSdl` getter.
     /// Throws where upstream's `transformSupergraphToPublicSchema` throws.
     /// A `JsString`, decoded straight from the result's SDL as `supergraph_sdl` is.

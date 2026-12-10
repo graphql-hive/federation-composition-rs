@@ -57,10 +57,10 @@ export function panicError(bindings, trap) {
  */
 export function createApi(call) {
   /**
-   * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`. As upstream's
-   * `CompositionSuccess`, each SDL is read from Rust when first read here (`publicSdl` is
-   * computed then, and can throw) and kept. `dispose()` frees the Rust side; SDLs read before
-   * stay readable.
+   * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`, plus `tags`.
+   * As upstream's `CompositionSuccess`, each SDL (and `tags`) is read from Rust when first read
+   * here (`publicSdl` is computed then, and can throw) and kept. `dispose()` frees the Rust
+   * side; what was read before stays readable.
    */
   function toResult(composition) {
     const errors = call(() => composition.errors());
@@ -76,6 +76,7 @@ export function createApi(call) {
     };
     let supergraphSdl;
     let publicSdl;
+    let tags;
     return withDispose(
       {
         get supergraphSdl() {
@@ -86,6 +87,10 @@ export function createApi(call) {
         get publicSdl() {
           if (publicSdl == null) publicSdl = read(() => composition.public_sdl());
           return publicSdl;
+        },
+        get tags() {
+          if (tags == null) tags = read(() => composition.tags());
+          return tags;
         },
       },
       () => {

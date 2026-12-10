@@ -32,6 +32,12 @@ export interface Disposable {
 export interface CompositionSuccess extends Disposable {
   readonly supergraphSdl: string;
   readonly publicSdl: string;
+  /**
+   * The distinct `@tag(name:)` values of the supergraph, sorted: the tags a contract's filter can
+   * include or exclude. Collected while composing, so the SDL needs no parsing for them. Not in
+   * upstream. Empty for a contract's supergraph, whose tag filter replaces the `@tag`s.
+   */
+  readonly tags: string[];
   errors?: undefined;
 }
 
@@ -39,6 +45,7 @@ export interface CompositionSuccess extends Disposable {
 export interface CompositionFailure extends Disposable {
   supergraphSdl?: undefined;
   publicSdl?: undefined;
+  tags?: undefined;
   errors: CompositionError[];
 }
 
