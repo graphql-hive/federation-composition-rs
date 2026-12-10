@@ -98,3 +98,17 @@ export declare function composeServicesWithContracts(
   services: Service[],
   contracts: SchemaContract[],
 ): CompositionWithContractsResult;
+
+/**
+ * Limits the WebAssembly memory to `bytes` (whole 64 KiB pages), or removes the limit (`null`).
+ * In Node.js it also applies to the instances loaded after a trap.
+ *
+ * A call that needs more memory throws an `Error` with `code: "ERR_WASM_MEMORY_LIMIT"`: the
+ * failed allocation traps the instance, so as after a panic, Node.js loads a fresh instance for
+ * the next call and the browser throws until the page is reloaded. Memory already grown is kept,
+ * as WebAssembly memory never shrinks.
+ */
+export declare function setMemoryLimit(bytes: number | null): void;
+
+/** The size of the WebAssembly memory in bytes: the most it held, as it never shrinks. */
+export declare function memoryUsage(): number;

@@ -36,10 +36,23 @@ function withDispose(target, dispose) {
 }
 
 /**
- * What a call that trapped throws: an `Error` with the message of the Rust panic that trapped
- * the instance (and `rustPanicLocation`), or the trap itself if no panic was recorded.
+ * What a call that trapped throws: an `Error` with code `ERR_WASM_MEMORY_LIMIT` if an allocation
+ * beyond the memory limit trapped the instance, else an `Error` with the message of the Rust panic
+ * that trapped it (and `rustPanicLocation`), or the trap itself if no panic was recorded.
  */
 export function panicError(bindings, trap) {
+  let memoryLimitExceeded = false;
+  try {
+    memoryLimitExceeded = bindings.memory_limit_exceeded();
+  } catch {}
+  if (memoryLimitExceeded) {
+    const error = new Error(
+      `Composition exceeded the WebAssembly memory limit (memory size ${bindings.memory_size_bytes()} bytes)`,
+      { cause: trap },
+    );
+    error.code = "ERR_WASM_MEMORY_LIMIT";
+    return error;
+  }
   let panic;
   try {
     panic = bindings.take_panic_message();
@@ -84,7 +97,8 @@ export function createApi(call) {
           return supergraphSdl;
         },
         get publicSdl() {
-          if (publicSdl == null) publicSdl = read(() => composition.public_sdl());
+          if (publicSdl == null)
+            publicSdl = read(() => composition.public_sdl());
           return publicSdl;
         },
       },

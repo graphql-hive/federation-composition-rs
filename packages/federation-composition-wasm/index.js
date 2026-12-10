@@ -16,15 +16,36 @@ const gluePath = (() => {
 })();
 
 let instance;
+/** The memory limit in bytes, applied to every instance; `undefined` for none. */
+let memoryLimit;
 
 /** The bindings; a fresh instance after a panic trapped the previous one. */
 function bindings() {
   if (instance === undefined) {
-    // The nodejs glue instantiates the module when it is evaluated.
-    delete require.cache[gluePath];
+    // The nodejs glue instantiates the module when it is evaluated. Unreference the trapped
+    // instance's module first: the cache entry, and this module's `children`, which also holds
+    // every module this one required. Otherwise its memory is never freed.
+    const trapped = require.cache[gluePath];
+    if (trapped !== undefined) {
+      delete require.cache[gluePath];
+      const index = module.children.indexOf(trapped);
+      if (index !== -1) module.children.splice(index, 1);
+    }
     instance = require(gluePath);
+    instance.set_memory_limit(memoryLimit);
   }
   return instance;
+}
+
+/** Limits the WebAssembly memory to `bytes`, or removes the limit (`null`). */
+function setMemoryLimit(bytes) {
+  memoryLimit = bytes ?? undefined;
+  bindings().set_memory_limit(memoryLimit);
+}
+
+/** The size of the WebAssembly memory in bytes: the most it held, as it never shrinks. */
+function memoryUsage() {
+  return bindings().memory_size_bytes();
 }
 
 /**
@@ -47,4 +68,9 @@ function call(fn) {
 const { composeServices, composeServicesWithContracts } = createApi(call);
 
 // Shorthand properties, so that Node.js detects the named exports for ES module imports.
-module.exports = { composeServices, composeServicesWithContracts };
+module.exports = {
+  composeServices,
+  composeServicesWithContracts,
+  setMemoryLimit,
+  memoryUsage,
+};
