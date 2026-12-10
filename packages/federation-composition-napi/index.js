@@ -47,14 +47,16 @@ const addon = load();
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 /**
- * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`. As upstream's
- * `CompositionSuccess`, each SDL is read from Rust when first read here (`publicSdl` is computed
- * then, and can throw) and kept. `dispose()` frees the Rust side; SDLs read before stay readable.
+ * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`, plus `tags`. As
+ * upstream's `CompositionSuccess`, each SDL (and `tags`) is read from Rust when first read here
+ * (`publicSdl` is computed then, and can throw) and kept. `dispose()` frees the Rust side; what
+ * was read before stays readable.
  */
 function toResult({ success, errors }) {
   if (errors) return withDispose({ errors }, () => {});
   let supergraphSdl;
   let publicSdl;
+  let tags;
   return withDispose(
     {
       get supergraphSdl() {
@@ -64,6 +66,10 @@ function toResult({ success, errors }) {
       get publicSdl() {
         if (publicSdl == null) publicSdl = decoder.decode(success.publicSdl());
         return publicSdl;
+      },
+      get tags() {
+        if (tags == null) tags = success.tags();
+        return tags;
       },
     },
     () => success.dispose(),
