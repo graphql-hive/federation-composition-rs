@@ -48,7 +48,8 @@ The results are the same as `composeServices` and then a `composeSchemaContract`
 but each contract is derived from the composed supergraph instead of composing every subgraph
 again.
 
-Unlike `@theguild/federation-composition`, it only exports these two functions, and they take each
+Unlike `@theguild/federation-composition`, it only exports these two functions (and
+[`setMemoryLimit` and `memoryUsage`](#memory-limit)), and they take each
 subgraph's SDL as a string, not a `DocumentNode`: nothing but strings crosses into WebAssembly. A
 contract's `filter` has arrays where upstream has `Set`s. Errors are `{ message, code }` objects,
 `code` being upstream's `extensions.code`. SDL that does not parse throws.
@@ -58,7 +59,7 @@ federation machinery and the `@inaccessible` elements). As in upstream, both are
 read from WebAssembly (the public schema computed) when first read, and kept.
 
 A Rust panic is thrown as an `Error` with the panic's message (and `rustPanicLocation`); the next
-call runs on a fresh WebAssembly instance.
+call runs on a fresh WebAssembly instance, and the memory of the trapped one is freed.
 
 It needs Node.js 26 or later. ES modules can `import` it, CommonJS code can `require()` it.
 
@@ -84,6 +85,41 @@ After `dispose()`, an SDL read before stays readable; reading one not read befor
 `composeServicesWithContracts` disposes the supergraph's result and every contract's. Destructure
 the result only after `using` (or keep it to dispose it): destructuring alone leaves nothing to
 dispose.
+
+## Memory limit
+
+`setMemoryLimit(bytes)` limits the WebAssembly memory of the instance, so a composition that needs
+too much memory fails on its own instead of growing the process until it runs out of memory.
+`setMemoryLimit(null)` removes the limit. The limit is rounded to whole 64 KiB pages.
+
+```js
+import {
+  composeServices,
+  setMemoryLimit,
+  memoryUsage,
+} from "@graphql-hive/federation-composition-wasm";
+
+setMemoryLimit(512 * 1024 * 1024);
+try {
+  using result = composeServices(services);
+  publish(result.supergraphSdl);
+} catch (error) {
+  if (error.code !== "ERR_WASM_MEMORY_LIMIT") throw error;
+  // the composition needed more than 512 MiB
+}
+console.log(memoryUsage()); // bytes
+```
+
+A composition beyond the limit throws an `Error` with `code: "ERR_WASM_MEMORY_LIMIT"`. The failed
+allocation traps the instance, as a Rust panic does: in Node.js the next call loads a fresh
+instance, which keeps the limit; in a browser every call throws until the page is reloaded.
+
+Each worker thread loads its own instance, so its limit and its memory are separate from other
+threads'. A worker that exceeds its limit does not affect the others.
+
+Memory that was already grown is kept, as WebAssembly memory never shrinks. `memoryUsage()` returns
+the size of the WebAssembly memory in bytes, which is therefore the most the instance has used so
+far.
 
 ## Browsers
 
