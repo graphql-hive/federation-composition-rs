@@ -1,6 +1,6 @@
 {
   "name": "@graphql-hive/federation-composition-wasm",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Apollo Federation composition in WebAssembly, for Node.js and browsers, with the API of @graphql-hive/federation-composition-napi, built from the Rust port of @theguild/federation-composition",
   "license": "MIT",
   "repository": {
