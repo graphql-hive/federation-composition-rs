@@ -1,11 +1,13 @@
 //! Port of `src/compose.ts`.
 
 use std::cell::OnceCell;
+use std::collections::BTreeSet;
 use std::fmt;
 use std::ops::ControlFlow;
 
 use crate::graphql_core::{
-    parse, parse_each_definition, Definition, Document, FieldDefinition, GraphQLError, StringValue,
+    parse, parse_each_definition, ConstDirective, Definition, Document, FieldDefinition, GraphQLError,
+    InputValueDefinition, StringValue, Value,
 };
 
 use crate::graphql::printer::print;
@@ -258,11 +260,17 @@ pub(crate) fn create_supergraph(
     // `print(supergraphDocument)`: the definitions joined with blank lines.
     let mut supergraph_sdl = String::new();
     let mut block_descriptions = BlockDescriptions::default();
+    // Not in upstream: the `@tag` names, collected while each definition is at hand; without the
+    // tag spec the supergraph has no `@tag`.
+    let mut tags = TagNames::default();
     let mut push = |mut definition: Definition| {
         if !supergraph_sdl.is_empty() {
             supergraph_sdl.push_str("\n\n");
         }
         supergraph_sdl.push_str(&print(&definition));
+        if used_tag_spec {
+            tags.record(&definition);
+        }
         block_descriptions.record(&mut definition);
     };
     for definition in core.definitions {
@@ -274,7 +282,75 @@ pub(crate) fn create_supergraph(
     })?;
     supergraph_sdl.shrink_to_fit();
 
-    Ok(CompositionSuccess::from_sdl(supergraph_sdl, block_descriptions))
+    Ok(CompositionSuccess::from_sdl(supergraph_sdl, block_descriptions, tags))
+}
+
+/// The distinct `name`s of the `@tag(name:)` directives of a supergraph, as a set kept while the
+/// definitions are printed: the only memory it takes is one string per distinct tag.
+///
+/// The supergraph's tag directive is always `@tag` (`create_supergraph` links the tag spec
+/// without an import), whatever the subgraphs name theirs.
+#[derive(Debug, Default)]
+struct TagNames(BTreeSet<String>);
+
+impl TagNames {
+    /// Adds the tags of `definition`: on the definition itself and on its fields, arguments,
+    /// enum values and input fields.
+    fn record(&mut self, definition: &Definition) {
+        let mut directives = |directives: &[ConstDirective]| {
+            for directive in directives {
+                if directive.name.value != "tag" {
+                    continue;
+                }
+                let name = directive.arguments.iter().find(|a| a.name.value == "name");
+                if let Some(Value::String(name)) = name.map(|a| &a.value) {
+                    if !self.0.contains(name.value.as_str()) {
+                        self.0.insert(name.value.clone());
+                    }
+                }
+            }
+        };
+        let arguments = |arguments: &[InputValueDefinition], directives: &mut dyn FnMut(&[ConstDirective])| {
+            for argument in arguments {
+                directives(&argument.directives);
+            }
+        };
+        match definition {
+            Definition::SchemaDefinition(d) => directives(&d.directives),
+            Definition::ScalarTypeDefinition(d) => directives(&d.directives),
+            Definition::ObjectTypeDefinition(d) => {
+                directives(&d.directives);
+                for field in &d.fields {
+                    directives(&field.directives);
+                    arguments(&field.arguments, &mut directives);
+                }
+            }
+            Definition::InterfaceTypeDefinition(d) => {
+                directives(&d.directives);
+                for field in &d.fields {
+                    directives(&field.directives);
+                    arguments(&field.arguments, &mut directives);
+                }
+            }
+            Definition::UnionTypeDefinition(d) => directives(&d.directives),
+            Definition::EnumTypeDefinition(d) => {
+                directives(&d.directives);
+                for value in &d.values {
+                    directives(&value.directives);
+                }
+            }
+            Definition::InputObjectTypeDefinition(d) => {
+                directives(&d.directives);
+                arguments(&d.fields, &mut directives);
+            }
+            Definition::DirectiveDefinition(d) => arguments(&d.arguments, &mut directives),
+            _ => {}
+        }
+    }
+
+    fn into_vec(self) -> Vec<String> {
+        self.0.into_iter().collect()
+    }
 }
 
 /// The block-string descriptions of a printed supergraph, with their position among the
@@ -484,6 +560,9 @@ pub struct CompositionSuccess {
     block_descriptions: BlockDescriptions,
     public_document_node: OnceCell<Document>,
     public_sdl: OnceCell<String>,
+    /// The `@tag` names, see [`Self::tags`]. Set by a composition, which collects them as it
+    /// prints the supergraph.
+    tags: OnceCell<Vec<String>>,
 }
 
 impl CompositionSuccess {
@@ -510,14 +589,43 @@ impl CompositionSuccess {
     }
 
     /// A success for the supergraph SDL a composition printed.
-    fn from_sdl(supergraph_sdl: String, block_descriptions: BlockDescriptions) -> Self {
+    fn from_sdl(supergraph_sdl: String, block_descriptions: BlockDescriptions, tags: TagNames) -> Self {
         CompositionSuccess {
             supergraph_document_node: OnceCell::new(),
             supergraph_sdl: OnceCell::from(supergraph_sdl),
             block_descriptions,
             public_document_node: OnceCell::new(),
             public_sdl: OnceCell::new(),
+            tags: OnceCell::from(tags.into_vec()),
         }
+    }
+
+    /// Not in upstream: the distinct names of the supergraph's `@tag(name:)` directives, sorted
+    /// (by code point). These are the tags a [`SchemaContractFilter`](crate::SchemaContractFilter)
+    /// can include or exclude, and what the supergraph SDL would otherwise have to be parsed for.
+    ///
+    /// A composition collects them while it prints the supergraph, so this neither parses nor
+    /// walks the supergraph. For a success made from a document
+    /// ([`create_composition_success_read_cache_container`]) they are collected from the document
+    /// on first access; `@tag` is the only name looked for there.
+    ///
+    /// A contract's supergraph has none: its tag filter replaces the `@tag`s.
+    pub fn tags(&self) -> &[String] {
+        self.tags.get_or_init(|| {
+            let mut tags = TagNames::default();
+            match self.supergraph_document_node.get() {
+                Some(document) => document.definitions.iter().for_each(|d| tags.record(d)),
+                None => {
+                    let sdl = self.supergraph_sdl.get().expect("the SDL or the document is set");
+                    parse_each_definition(sdl, |definition| {
+                        tags.record(&definition);
+                        ControlFlow::Continue(())
+                    })
+                    .expect("a printed supergraph parses");
+                }
+            }
+            tags.into_vec()
+        })
     }
 
     /// The supergraph SDL (the `supergraphSdl` getter): the supergraph document printed with
@@ -580,6 +688,7 @@ impl CompositionSuccess {
         // `print(document)`: the definitions joined with blank lines, as in `create_supergraph`.
         let mut edited = String::with_capacity(sdl.len());
         let mut block_descriptions = BlockDescriptions::default();
+        let mut tags = TagNames::default();
         let mut restore = self.block_descriptions.restorer();
         parse_each_definition(sdl, |mut definition| {
             restore(&mut definition);
@@ -588,12 +697,13 @@ impl CompositionSuccess {
                 edited.push_str("\n\n");
             }
             edited.push_str(&print(&definition));
+            tags.record(&definition);
             block_descriptions.record(&mut definition);
             ControlFlow::Continue(())
         })
         .expect("a printed supergraph parses");
         edited.shrink_to_fit();
-        CompositionSuccess::from_sdl(edited, block_descriptions)
+        CompositionSuccess::from_sdl(edited, block_descriptions, tags)
     }
 
     /// The schema definitions and extensions of the supergraph, where its `@link`s are, without
@@ -685,6 +795,7 @@ pub fn create_composition_success_read_cache_container(supergraph_document_node:
         block_descriptions: BlockDescriptions::default(),
         public_document_node: OnceCell::new(),
         public_sdl: OnceCell::new(),
+        tags: OnceCell::new(),
     }
 }
 
@@ -735,6 +846,76 @@ mod tests {
                 .to_js_string(),
             "Error: x"
         );
+    }
+
+    /// The tags of `success`, checked against those collected from its parsed SDL.
+    fn tags_checked(success: &CompositionSuccess) -> Vec<&str> {
+        let reparsed = create_composition_success_read_cache_container(parse(success.supergraph_sdl()).unwrap());
+        assert_eq!(success.tags(), reparsed.tags());
+        success.tags().iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn tags() {
+        use crate::{compose_services_with_contracts, SchemaContract, SchemaContractFilter, ServiceDefinition};
+
+        let products = ServiceDefinition::new(
+            "products",
+            r#"
+            extend schema
+              @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@tag"])
+            type Query { products(first: Int @tag(name: "arg")): [Product] @tag(name: "public") }
+            type Product @key(fields: "id") @tag(name: "public") {
+              id: ID!
+              kind: Kind @tag(name: "internal")
+            }
+            enum Kind { A @tag(name: "enum-value") B }
+            input Filter @tag(name: "zeta") { name: String @tag(name: "input-field") }
+            interface Node @tag(name: "iface") { id: ID! }
+            union Thing @tag(name: "union") = Product
+            scalar Date @tag(name: "scalar")
+            "#,
+        );
+        // A subgraph's own name for `@tag` is `@tag` in the supergraph.
+        let reviews = ServiceDefinition::new(
+            "reviews",
+            r#"
+            extend schema
+              @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", { name: "@tag", as: "@label" }])
+            type Product @key(fields: "id") @label(name: "Reviews") { id: ID! rating: Int @label(name: "public") }
+            "#,
+        );
+        let expected = [
+            "Reviews",
+            "arg",
+            "enum-value",
+            "iface",
+            "input-field",
+            "internal",
+            "public",
+            "scalar",
+            "union",
+            "zeta",
+        ];
+
+        let services = [products.clone(), reviews];
+        let composed = crate::compose_services(&services).unwrap();
+        assert_eq!(composed.errors(), None);
+        assert_eq!(tags_checked(composed.as_success().unwrap()), expected);
+
+        // A contract's supergraph has no `@tag`: the tag filter replaces them with `@inaccessible`.
+        let contract = SchemaContract {
+            filter: SchemaContractFilter::new(Vec::<String>::new(), ["internal"]),
+            remove_unreachable_types: Some(true),
+        };
+        let with_contracts = compose_services_with_contracts(&services, &[contract]).unwrap();
+        assert_eq!(tags_checked(with_contracts.supergraph.as_success().unwrap()), expected);
+        assert_eq!(with_contracts.contracts[0].errors(), None);
+        assert!(tags_checked(with_contracts.contracts[0].as_success().unwrap()).is_empty());
+
+        let untagged = ServiceDefinition::new("a", "type Query { a: Int }");
+        let composed = crate::compose_services(&[untagged]).unwrap();
+        assert!(tags_checked(composed.as_success().unwrap()).is_empty());
     }
 
     #[test]
