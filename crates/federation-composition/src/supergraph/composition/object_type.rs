@@ -204,7 +204,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
         // NOTE(port): the TS stores the subgraph's `keys`/`interfaces` by reference; subgraph
         // states are read-only by now, so copies are equivalent.
         object_type_state.by_graph.insert(
-            graph.id.clone(),
+            graph,
             ObjectTypeStateInGraph {
                 has_definition: is_definition,
                 extension: ty.extension,
@@ -340,10 +340,9 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 field_state.ast.directives.push(directive.clone());
             }
 
-            field_state.by_graph.insert(
-                graph.id.clone(),
-                FieldStateInGraph::new(field, used_as_key, graph.version),
-            );
+            field_state
+                .by_graph
+                .insert(graph, FieldStateInGraph::new(field, used_as_key, graph.version));
 
             for arg in field.args.values() {
                 let arg_state = get_or_create_arg(field_state, &arg.name, &arg.r#type, arg.kind);
@@ -389,7 +388,7 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 arg_state.kind = arg.kind;
 
                 arg_state.by_graph.insert(
-                    graph.id.clone(),
+                    graph,
                     ArgStateInGraph {
                         r#type: arg.r#type.to_string().into(),
                         kind: arg.kind,

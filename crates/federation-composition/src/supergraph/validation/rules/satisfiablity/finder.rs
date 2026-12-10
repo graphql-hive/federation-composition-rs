@@ -1,9 +1,6 @@
 //! Port of `src/supergraph/validation/rules/satisfiablity/finder.ts`.
 
-use std::borrow::Cow;
 use std::rc::Rc;
-
-use smallvec::SmallVec;
 
 use super::edge::{is_abstract_edge, EdgeId, EdgeResolvabilityResult};
 use super::errors::{LazyError, LazyErrors};
@@ -11,48 +8,143 @@ use super::graph::Graph;
 use super::helpers::OverrideLabels;
 use super::move_validator::MoveValidator;
 use super::moves::Move;
-use super::node::{FieldName, GraphNameSet, NodeTypeState};
+use super::node::{FieldName, GraphNameId, GraphNameSet, NodeTypeState};
 use super::operation_path::OperationPath;
 use super::selection::Selection;
 use crate::utils::js::JsResult;
 use crate::utils::logger::Logger;
 
-/// `concatIfNotExistsFields(list, item)`.
-/// `visitedFields`: the key and `@requires` selections already used on the way.
-/// The selections are the moves' own, borrowed from the graph.
-pub type VisitedFields<'v, 's> = SmallVec<[&'v Selection<'s>; 4]>;
+/// What a search used on its way to a path: `visitedEdges`, `visitedGraphs` and
+/// `visitedFields` (the key and `@requires` selections, by [`Selection::id`], which is how the
+/// TS compares them). The TS copies the three lists at every step (`concat`,
+/// `concatIfNotExists*`); here one context is grown as a search descends and rolled back to a
+/// [`VisitedMark`] when it returns.
+#[derive(Debug, Default)]
+pub struct Visited {
+    edges: Vec<EdgeId>,
+    graphs: GraphNameSet,
+    /// The graphs inserted into `graphs`, in order, so a rollback can take them out again.
+    added_graphs: Vec<GraphNameId>,
+    fields: Vec<u32>,
+}
 
-/// `visitedEdges`.
-pub type VisitedEdges = SmallVec<[EdgeId; 8]>;
+/// The size of a [`Visited`] to roll it back to.
+#[derive(Clone, Copy, Debug)]
+pub struct VisitedMark {
+    edges: usize,
+    graphs: usize,
+    fields: usize,
+}
 
-pub fn concat_if_not_exists_fields<'v, 's>(
-    list: &[&'v Selection<'s>],
-    item: &'v Selection<'s>,
-) -> VisitedFields<'v, 's> {
-    let mut out = VisitedFields::from(list);
-    if !list.iter().any(|f| f.equals(item)) {
-        out.push(item);
+impl Visited {
+    pub fn mark(&self) -> VisitedMark {
+        VisitedMark {
+            edges: self.edges.len(),
+            graphs: self.added_graphs.len(),
+            fields: self.fields.len(),
+        }
     }
-    out
+
+    /// Takes out what was added since `mark`.
+    pub fn rollback(&mut self, mark: VisitedMark) {
+        self.edges.truncate(mark.edges);
+        for graph in self.added_graphs.drain(mark.graphs..) {
+            self.graphs.remove(graph);
+        }
+        self.fields.truncate(mark.fields);
+    }
+
+    /// `visitedEdges.concat(edge)`.
+    pub fn push_edge(&mut self, edge: EdgeId) {
+        self.edges.push(edge);
+    }
+
+    /// `concatIfNotExistsString(visitedGraphs, graph)`.
+    pub fn add_graph(&mut self, graph: GraphNameId) {
+        if !self.graphs.contains(graph) {
+            self.graphs.insert(graph);
+            self.added_graphs.push(graph);
+        }
+    }
+
+    /// `concatIfNotExistsFields(visitedFields, selection)`.
+    pub fn add_field(&mut self, selection: &Selection<'_>) {
+        if !self.fields.contains(&selection.id()) {
+            self.fields.push(selection.id());
+        }
+    }
+
+    pub fn edges(&self) -> &[EdgeId] {
+        &self.edges
+    }
+
+    pub fn graphs(&self) -> &GraphNameSet {
+        &self.graphs
+    }
+
+    /// The ids of the visited selections.
+    pub fn fields(&self) -> &[u32] {
+        &self.fields
+    }
 }
 
-/// `visitedEdges.concat(edge)`.
-pub fn concat_edge(visited_edges: &[EdgeId], edge: EdgeId) -> VisitedEdges {
-    let mut out = VisitedEdges::from(visited_edges);
-    out.push(edge);
-    out
+/// The buffers of a `findIndirectPaths` search, kept by the graph between searches (see
+/// [`Graph::take_indirect_search`]) so a search allocates nothing once they have grown.
+#[derive(Debug, Default)]
+pub struct IndirectSearch {
+    /// The queue's steps. A step's visited graphs and fields are its parent's plus at most one
+    /// graph and one selection, so a step stores only those instead of copies of the lists.
+    steps: Vec<QueueStep>,
+    /// `queue`: a step and its path (`None` for the searched path itself).
+    queue: Vec<(u32, Option<OperationPath>)>,
+    open_edges: Vec<u32>,
 }
 
-/// `PathFinderResult`.
-#[derive(Clone, Debug)]
-pub enum PathFinderResult<'s> {
-    Success { paths: Vec<OperationPath> },
-    Failure { errors: LazyErrors<'s> },
+#[derive(Clone, Copy, Debug)]
+struct QueueStep {
+    /// `NO_STEP` for the first step.
+    parent: u32,
+    graph: Option<GraphNameId>,
+    field: Option<u32>,
 }
 
-/// An entry of the `queue` of `findIndirectPaths`: `[visitedGraphs, visitedFields, path]`.
-/// The first entry borrows the caller's path.
-pub type IndirectPathsQueueItem<'v, 's, 'q> = (GraphNameSet, VisitedFields<'v, 's>, Cow<'q, OperationPath>);
+const NO_STEP: u32 = u32::MAX;
+
+impl IndirectSearch {
+    pub fn clear(&mut self) {
+        self.steps.clear();
+        self.queue.clear();
+        self.open_edges.clear();
+    }
+
+    /// Queues `path` with the visited lists of `parent` plus `graph` and `field`.
+    fn push(&mut self, parent: u32, graph: Option<GraphNameId>, field: Option<u32>, path: OperationPath) {
+        let step = if graph.is_none() && field.is_none() {
+            parent
+        } else {
+            self.steps.push(QueueStep { parent, graph, field });
+            (self.steps.len() - 1) as u32
+        };
+        self.queue.push((step, Some(path)));
+    }
+
+    /// Sets `visited` (rolled back to the search's start) to the visited lists of `step`.
+    fn enter(&self, step: u32, visited: &mut Visited) {
+        let mut at = step;
+        while at != NO_STEP {
+            let step = self.steps[at as usize];
+            if let Some(graph) = step.graph {
+                visited.add_graph(graph);
+            }
+            if let Some(field) = step.field {
+                if !visited.fields.contains(&field) {
+                    visited.fields.push(field);
+                }
+            }
+            at = step.parent;
+        }
+    }
+}
 
 /// `edge.move.keyFields` of an entity or abstract move (`None` for a field move).
 fn key_fields_of<'v, 's>(r#move: Move<'v, 's>) -> Option<&'v Selection<'s>> {
@@ -79,6 +171,7 @@ impl<'s> PathFinder<'s> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn find_direct_paths(
         &self,
         path: &OperationPath,
@@ -86,10 +179,13 @@ impl<'s> PathFinder<'s> {
         field_name: Option<FieldName<'s>>,
         visited_edges: &[EdgeId],
         label_values: &OverrideLabels<'s>,
-    ) -> JsResult<PathFinderResult<'s>> {
+        paths: &mut Vec<OperationPath>,
+        errors: &mut LazyErrors<'s>,
+    ) -> JsResult<bool> {
         let graph = &*self.graph;
-        let mut next_paths: Vec<OperationPath> = Vec::new();
-        let mut errors = LazyErrors::new();
+        let paths_start = paths.len();
+        let errors_start = errors.len();
+        let mut failed = false;
         let tail = path.tail_or_root(graph);
         let is_field_target = field_name.is_some();
         // PERF: `id` is only used in log messages, so it is built inside the (lazy) message.
@@ -113,7 +209,7 @@ impl<'s> PathFinder<'s> {
                 .group(|| format!("Checking #{i} {}", graph.edge_to_string(edge)));
             let e = graph.edge(edge);
 
-            if next_paths.iter().any(|p| p.tail(graph) == Some(e.tail)) {
+            if paths[paths_start..].iter().any(|p| p.tail(graph) == Some(e.tail)) {
                 self.logger
                     .group_end(|| format!("Already resolvable tail: {}", graph.edge_to_string(edge)));
                 continue;
@@ -134,23 +230,20 @@ impl<'s> PathFinder<'s> {
             if !is_field_target && is_abstract_edge(e) && graph.node(e.tail).type_name == type_name {
                 self.logger
                     .group_end(|| format!("Resolvable: {}", graph.edge_to_string(edge)));
-                next_paths.push(path.moved(graph, edge));
+                paths.push(path.moved(graph, edge));
                 continue;
             }
 
             if let (Some(field_name), Move::Field(field_move)) = (field_name, graph.move_of(edge)) {
                 if field_move.field_name == field_name {
-                    let resolvable = self.move_validator.is_edge_resolvable(
-                        edge,
-                        path,
-                        &[],
-                        &GraphNameSet::default(),
-                        &[],
-                        label_values,
-                    )?;
+                    let resolvable = graph.with_visited(|visited| {
+                        self.move_validator
+                            .is_edge_resolvable(edge, path, visited, label_values)
+                    })?;
                     match resolvable {
                         EdgeResolvabilityResult::Failure { error } => {
                             errors.add(error);
+                            failed = true;
                             self.logger
                                 .group_end(|| format!("Not resolvable: {}", graph.edge_to_string(edge)));
                             continue;
@@ -158,7 +251,7 @@ impl<'s> PathFinder<'s> {
                         EdgeResolvabilityResult::Success => {
                             self.logger
                                 .group_end(|| format!("Resolvable: {}", graph.edge_to_string(edge)));
-                            next_paths.push(path.moved(graph, edge));
+                            paths.push(path.moved(graph, edge));
                             continue;
                         }
                     }
@@ -169,14 +262,15 @@ impl<'s> PathFinder<'s> {
         }
 
         self.logger
-            .group_end(|| format!("Found {} direct paths", next_paths.len()));
+            .group_end(|| format!("Found {} direct paths", paths.len() - paths_start));
 
-        if !next_paths.is_empty() {
-            return Ok(PathFinderResult::Success { paths: next_paths });
+        if paths.len() > paths_start {
+            errors.truncate(errors_start);
+            return Ok(true);
         }
 
-        if !errors.is_empty() {
-            return Ok(PathFinderResult::Failure { errors });
+        if failed {
+            return Ok(false);
         }
 
         let tail_node = graph.node(tail);
@@ -184,20 +278,19 @@ impl<'s> PathFinder<'s> {
         let Some(field_name) = field_name else {
             if let Some(NodeTypeState::Interface(type_state)) = tail_node.type_state {
                 if type_state.has_interface_object {
-                    let type_state_in_graph = type_state.by_graph.get(tail_node.graph_id());
+                    let type_state_in_graph = type_state.by_graph.get_in(tail_node.graph_index());
 
                     if type_state_in_graph.is_some_and(|g| g.is_interface_object) {
                         // no subgraph can be reached to resolve the implementation type of @interfaceObject type
-                        let mut errors = LazyErrors::new();
                         errors.add(LazyError::NoImplementation(tail));
-                        return Ok(PathFinderResult::Failure { errors });
+                        return Ok(false);
                     }
                 }
             }
 
             // This is a special case where we are looking for an abstract type, but there are no edges leading to it.
             // It's completely fine, as abstract types are not resolvable by themselves and Federation will handle it (return empty result).
-            return Ok(PathFinderResult::Success { paths: Vec::new() });
+            return Ok(true);
         };
 
         // The missing field, then the subgraphs that have it but no @key (one lazy error each in TS).
@@ -207,22 +300,21 @@ impl<'s> PathFinder<'s> {
             field_name,
         });
 
-        Ok(PathFinderResult::Failure { errors })
+        Ok(false)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn find_field_indirectly<'v>(
-        &'v self,
+    fn find_field_indirectly(
+        &self,
         path: &OperationPath,
         type_name: &'s str,
         field_name: FieldName<'s>,
-        visited_edges: &[EdgeId],
-        visited_graphs: &GraphNameSet,
-        visited_fields: &[&'v Selection<'s>],
+        visited: &mut Visited,
         label_values: &OverrideLabels<'s>,
         errors: &mut LazyErrors<'s>,
         final_paths: &mut Vec<OperationPath>,
-        queue: &mut Vec<IndirectPathsQueueItem<'v, 's, '_>>,
+        search: &mut IndirectSearch,
+        step: u32,
         resolved_graphs: &mut GraphNameSet,
         edge: EdgeId,
     ) -> JsResult<()> {
@@ -247,7 +339,7 @@ impl<'s> PathFinder<'s> {
             let field_in_edge = type_state
                 .fields
                 .get(field_name.as_str())
-                .and_then(|f| f.by_graph.get(tail.graph_id()));
+                .and_then(|f| f.by_graph.get_in(tail.graph_index()));
 
             if field_in_edge.is_none() {
                 self.logger.group_end("Ignore edge: tail type does not have this field");
@@ -267,7 +359,7 @@ impl<'s> PathFinder<'s> {
         // Allows us to ignore an edge with the same key fields.
         // That's because in some other path, we will or already have checked the other edge.
         if let Some(key_fields) = &key_fields {
-            if visited_fields.iter().any(|f| f.equals(key_fields)) {
+            if visited.fields().contains(&key_fields.id()) {
                 self.logger.group_end("Ignore: already visited fields");
                 return Ok(());
             }
@@ -287,24 +379,18 @@ impl<'s> PathFinder<'s> {
                 self.logger.log("Abstract move");
                 self.logger
                     .group_end(|| format!("Adding to queue: {}", new_path.to_string(graph)));
-                queue.push((
-                    visited_graphs.clone(),
-                    VisitedFields::from_slice(visited_fields),
-                    Cow::Owned(new_path),
-                ));
+                search.push(step, None, None, new_path);
                 return Ok(());
             }
         }
 
-        let new_visited_edges = concat_edge(visited_edges, edge);
-        let resolvable = self.move_validator.is_edge_resolvable(
-            edge,
-            path,
-            &new_visited_edges,
-            visited_graphs,
-            visited_fields,
-            label_values,
-        )?;
+        let mark = visited.mark();
+        visited.push_edge(edge);
+        let resolvable = self
+            .move_validator
+            .is_edge_resolvable(edge, path, visited, label_values);
+        visited.rollback(mark);
+        let resolvable = resolvable?;
 
         if let EdgeResolvabilityResult::Failure { error } = resolvable {
             errors.add(error);
@@ -320,22 +406,29 @@ impl<'s> PathFinder<'s> {
                 graph.edge_to_string(edge)
             )
         });
-        let direct = self.find_direct_paths(&new_path, type_name, Some(field_name), &[edge], label_values)?;
+        let found_before = final_paths.len();
+        let direct = self.find_direct_paths(
+            &new_path,
+            type_name,
+            Some(field_name),
+            &[edge],
+            label_values,
+            final_paths,
+            errors,
+        )?;
 
         let new_path_tail_graph_name = graph.node(graph.edge(edge).tail).graph_name_id();
 
-        match direct {
-            PathFinderResult::Success { paths } => {
-                self.logger
-                    .group_end(|| format!("Resolvable: {} with {} paths", graph.edge_to_string(edge), paths.len()));
-
-                final_paths.extend(paths);
-                resolved_graphs.insert(new_path_tail_graph_name);
-                return Ok(());
-            }
-            PathFinderResult::Failure { errors: direct_errors } => {
-                errors.add_all(direct_errors);
-            }
+        if direct {
+            self.logger.group_end(|| {
+                format!(
+                    "Resolvable: {} with {} paths",
+                    graph.edge_to_string(edge),
+                    final_paths.len() - found_before
+                )
+            });
+            resolved_graphs.insert(new_path_tail_graph_name);
+            return Ok(());
         }
 
         resolved_graphs.insert(new_path_tail_graph_name);
@@ -343,28 +436,20 @@ impl<'s> PathFinder<'s> {
         self.logger.log("Did not find direct paths");
         self.logger
             .group_end(|| format!("Adding to queue: {}", new_path.to_string(graph)));
-        queue.push((
-            visited_graphs.with(tail.graph_name_id()),
-            match &key_fields {
-                Some(key_fields) => concat_if_not_exists_fields(visited_fields, key_fields),
-                None => VisitedFields::from_slice(visited_fields),
-            },
-            Cow::Owned(new_path),
-        ));
+        search.push(step, Some(tail.graph_name_id()), key_fields.map(|k| k.id()), new_path);
 
         Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn find_type_indirectly<'v>(
-        &'v self,
+    fn find_type_indirectly(
+        &self,
         path: &OperationPath,
         type_name: &'s str,
-        visited_graphs: &GraphNameSet,
-        visited_fields: &[&'v Selection<'s>],
-        _label_values: &OverrideLabels<'s>,
+        visited: &Visited,
         final_paths: &mut Vec<OperationPath>,
-        queue: &mut Vec<IndirectPathsQueueItem<'v, 's, '_>>,
+        search: &mut IndirectSearch,
+        step: u32,
         resolved_graphs: &mut GraphNameSet,
         edge: EdgeId,
     ) {
@@ -386,7 +471,7 @@ impl<'s> PathFinder<'s> {
         let key_fields = key_fields_of(graph.move_of(edge));
 
         if let Some(key_fields) = &key_fields {
-            if visited_fields.iter().any(|f| f.equals(key_fields)) {
+            if visited.fields().contains(&key_fields.id()) {
                 self.logger.group_end("Ignore: already visited fields");
                 return;
             }
@@ -400,31 +485,56 @@ impl<'s> PathFinder<'s> {
             final_paths.push(new_path);
         } else {
             // Otherwise, we need to continue searching for the target
-            queue.push((
-                visited_graphs.clone(),
-                match &key_fields {
-                    Some(key_fields) => concat_if_not_exists_fields(visited_fields, key_fields),
-                    None => VisitedFields::from_slice(visited_fields),
-                },
-                Cow::Owned(new_path),
-            ));
+            search.push(step, None, key_fields.map(|k| k.id()), new_path);
         }
         self.logger.group_end("Resolvable");
     }
 
+    /// `findIndirectPaths(path, typeName, fieldName, visitedEdges, visitedGraphs, visitedFields)`.
+    /// `visited` is as it was when the search returns.
     #[allow(clippy::too_many_arguments)]
-    pub fn find_indirect_paths<'v>(
-        &'v self,
+    pub fn find_indirect_paths(
+        &self,
         path: &OperationPath,
         type_name: &'s str,
         field_name: Option<FieldName<'s>>,
-        visited_edges: &[EdgeId],
-        visited_graphs: &GraphNameSet,
-        visited_fields: &[&'v Selection<'s>],
+        visited: &mut Visited,
         label_values: &OverrideLabels<'s>,
-    ) -> JsResult<PathFinderResult<'s>> {
+        paths: &mut Vec<OperationPath>,
+        errors: &mut LazyErrors<'s>,
+    ) -> JsResult<bool> {
+        let mut search = self.graph.take_indirect_search();
+        let start = visited.mark();
+        let result = self.search_indirect_paths(
+            path,
+            type_name,
+            field_name,
+            visited,
+            label_values,
+            &mut search,
+            paths,
+            errors,
+        );
+        visited.rollback(start);
+        self.graph.give_indirect_search(search);
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn search_indirect_paths(
+        &self,
+        path: &OperationPath,
+        type_name: &'s str,
+        field_name: Option<FieldName<'s>>,
+        visited: &mut Visited,
+        label_values: &OverrideLabels<'s>,
+        search: &mut IndirectSearch,
+        final_paths: &mut Vec<OperationPath>,
+        errors: &mut LazyErrors<'s>,
+    ) -> JsResult<bool> {
         let graph = &*self.graph;
-        let mut errors = LazyErrors::new();
+        let paths_start = final_paths.len();
+        let errors_start = errors.len();
         let tail = path.tail_or_root(graph);
         let source_graph_name = graph.node(tail).graph_name_id();
         // PERF: `id` is only used in log messages, so it is built inside the (lazy) message.
@@ -436,16 +546,15 @@ impl<'s> PathFinder<'s> {
         self.logger
             .group(|| format!("Indirect paths to {} from: {}", id(), graph.node(tail)));
 
-        let mut queue: Vec<IndirectPathsQueueItem<'v, 's, '_>> = vec![(
-            visited_graphs.clone(),
-            VisitedFields::from_slice(visited_fields),
-            Cow::Borrowed(path),
-        )];
-        let mut final_paths: Vec<OperationPath> = Vec::new();
+        let start = visited.mark();
+        search.queue.push((NO_STEP, None));
         let mut resolved_graphs = GraphNameSet::default();
-        let mut open_edges = Vec::new();
+        let mut open_edges = std::mem::take(&mut search.open_edges);
 
-        while let Some((visited_graphs, visited_fields, path)) = queue.pop() {
+        while let Some((step, queued_path)) = search.queue.pop() {
+            let path = queued_path.as_ref().unwrap_or(path);
+            visited.rollback(start);
+            search.enter(step, visited);
             let tail = path.tail_or_root(graph);
             self.logger.log(|| format!("At path: {}", path.to_string(graph)));
             self.logger
@@ -453,24 +562,31 @@ impl<'s> PathFinder<'s> {
             // Edges into a graph visited or resolved when the search reaches this path are all
             // skipped below ("already visited graph", "already resolved"), and the edges taken
             // from here only resolve their own graph, so only the others are read.
+            // Likewise the edges whose key fields were used on the way ("already visited fields").
             let edges = graph.indirect_edges_of_head(tail);
-            graph.indirect_edges_outside(tail, &visited_graphs, &resolved_graphs, &mut open_edges);
+            graph.indirect_edges_outside(
+                tail,
+                visited.graphs(),
+                &resolved_graphs,
+                visited.fields(),
+                &mut open_edges,
+            );
             for &i in &open_edges {
                 let indirect = &edges[i as usize];
                 let edge = indirect.edge;
                 self.logger
                     .group(|| format!("Checking #{i} {}", graph.edge_to_string(edge)));
                 self.logger
-                    .log(|| format!("Visited graphs: {}", graph.graph_names.join(&visited_graphs, ",")));
+                    .log(|| format!("Visited graphs: {}", graph.graph_names.join(visited.graphs(), ",")));
 
                 let edge_tail_graph_name = indirect.tail_graph();
 
-                if visited_graphs.contains(edge_tail_graph_name) {
+                if visited.graphs().contains(edge_tail_graph_name) {
                     self.logger.group_end("Ignore: already visited graph");
                     continue;
                 }
 
-                if visited_edges.contains(&edge) {
+                if visited.edges().contains(&edge) {
                     self.logger.group_end("Ignore: already visited edge");
                     continue;
                 }
@@ -482,14 +598,9 @@ impl<'s> PathFinder<'s> {
                     continue;
                 }
 
-                // What `find_field_indirectly` and `find_type_indirectly` skip first, checked
-                // here so that the common case (a graph already resolved) reads no edge.
-                let ignored = if field_name.is_some() {
-                    indirect.is_field()
-                } else {
-                    !indirect.is_abstract()
-                };
-                if ignored {
+                // What `find_type_indirectly` skips first, checked here so that the common case
+                // reads no edge. (The field moves both searches skip are not in the index.)
+                if field_name.is_none() && !indirect.is_abstract() {
                     self.logger.group_end("Ignored");
                     continue;
                 }
@@ -502,56 +613,45 @@ impl<'s> PathFinder<'s> {
                     continue;
                 }
 
-                // Few paths have visited fields: only then is the edge's move read.
-                if let Some(key_fields) = (!visited_fields.is_empty())
-                    .then(|| graph.move_of(edge).key_fields().map(|k| k.id()))
-                    .flatten()
-                {
-                    if visited_fields.iter().any(|f| f.id() == key_fields) {
-                        self.logger.group_end("Ignore: already visited fields");
-                        continue;
-                    }
-                }
-
                 if let Some(field_name) = field_name {
                     self.find_field_indirectly(
-                        &path,
+                        path,
                         type_name,
                         field_name,
-                        visited_edges,
-                        &visited_graphs,
-                        &visited_fields,
+                        visited,
                         label_values,
-                        &mut errors,
-                        &mut final_paths,
-                        &mut queue,
+                        errors,
+                        final_paths,
+                        search,
+                        step,
                         &mut resolved_graphs,
                         edge,
                     )?;
                 } else {
                     self.find_type_indirectly(
-                        &path,
+                        path,
                         type_name,
-                        &visited_graphs,
-                        &visited_fields,
-                        label_values,
-                        &mut final_paths,
-                        &mut queue,
+                        visited,
+                        final_paths,
+                        search,
+                        step,
                         &mut resolved_graphs,
                         edge,
                     );
                 }
             }
         }
+        search.open_edges = open_edges;
 
         self.logger
-            .group_end(|| format!("Found {} indirect paths", final_paths.len()));
+            .group_end(|| format!("Found {} indirect paths", final_paths.len() - paths_start));
 
-        if final_paths.is_empty() {
-            return Ok(PathFinderResult::Failure { errors });
+        if final_paths.len() == paths_start {
+            return Ok(false);
         }
 
-        Ok(PathFinderResult::Success { paths: final_paths })
+        errors.truncate(errors_start);
+        Ok(true)
     }
 }
 
@@ -561,12 +661,18 @@ mod tests {
     use crate::supergraph::validation::rules::satisfiablity::selection::test_selection;
 
     #[test]
-    fn concat_if_not_exists_fields_uses_equals() {
+    fn visited_fields_use_equals() {
         let a = test_selection("User", "id", vec![]);
         let same_source = test_selection("User", "id", vec![]);
         let other_type = test_selection("Post", "id", vec![]);
-        let list = [&a];
-        assert_eq!(concat_if_not_exists_fields(&list, &same_source).len(), 1);
-        assert_eq!(concat_if_not_exists_fields(&list, &other_type).len(), 2);
+        let mut visited = Visited::default();
+        visited.add_field(&a);
+        let mark = visited.mark();
+        visited.add_field(&same_source);
+        assert_eq!(visited.fields().len(), 1);
+        visited.add_field(&other_type);
+        assert_eq!(visited.fields().len(), 2);
+        visited.rollback(mark);
+        assert_eq!(visited.fields(), [a.id()]);
     }
 }

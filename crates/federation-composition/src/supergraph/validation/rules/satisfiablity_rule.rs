@@ -453,6 +453,46 @@ fn create_empty_value_node(full_type: &str, supergraph_state: &SupergraphState) 
 mod tests {
     use super::*;
 
+    /// The copies `join_subgraphs` records instead of making (`FieldCopies` in the graph) show
+    /// in the errors of a field no edge resolves: a field into a union in subgraphs "c" and "d"
+    /// is copied to their union nodes, which TS reports as subgraphs to move to, last first.
+    /// The expected message is upstream's.
+    #[test]
+    fn missing_field_errors_list_the_copies_of_field_edges() {
+        let link = "extend schema @link(url: \"https://specs.apollo.dev/federation/v2.3\", import: [\"@key\", \"@shareable\"])\n";
+        let services = [
+            ("a", "type Query { t: T }\ntype T @shareable { id: ID }"),
+            (
+                "b",
+                "type T @shareable { id: ID f: U }\nunion U = X\ntype X @shareable { id: ID }",
+            ),
+            ("c", "type Query { u: U }\nunion U = X\ntype X @shareable { id: ID }"),
+            (
+                "d",
+                "type Query { v: U @shareable }\nunion U = X\ntype X @shareable { id: ID }",
+            ),
+        ]
+        .map(|(name, sdl)| crate::ServiceDefinition::new(name, format!("{link}{sdl}")));
+        let result = crate::compose_services(&services).expect("composition runs");
+        let errors: Vec<String> = result
+            .errors()
+            .expect("composition fails")
+            .iter()
+            .map(|e| e.message.clone())
+            .collect();
+        assert_eq!(
+            errors,
+            [concat!(
+                "The following supergraph API query:\n{\n  t {\n    f {\n      ...\n    }\n  }\n}\n",
+                "cannot be satisfied by the subgraphs because:\n- from subgraph \"a\":\n",
+                "  - cannot find field \"T.f\".\n",
+                "  - cannot move to subgraph \"b\", which has field \"T.f\", because type \"T\" has no @key defined in subgraph \"b\".\n",
+                "  - cannot move to subgraph \"d\", which has field \"T.f\", because type \"T\" has no @key defined in subgraph \"d\".\n",
+                "  - cannot move to subgraph \"c\", which has field \"T.f\", because type \"T\" has no @key defined in subgraph \"c\"."
+            )]
+        );
+    }
+
     #[test]
     fn print_line_indents() {
         assert_eq!(print_line("a", 0), "  a");
@@ -534,10 +574,9 @@ mod tests {
                 is_leaf: false,
                 authenticated: false,
                 used_as_key: false,
-                by_graph: graphs
-                    .iter()
-                    .map(|g| (g.to_string(), field_in_graph(name, ty)))
-                    .collect(),
+                by_graph: crate::supergraph::composition::common::MapByGraph::from_ids(
+                    graphs.iter().map(|g| (g, field_in_graph(name, ty))),
+                ),
                 args: IndexMap::default(),
                 description: None,
                 ast: Default::default(),
@@ -574,7 +613,9 @@ mod tests {
                 contexts: IndexSet::default().into(),
                 cost: None,
                 has_definition: true,
-                by_graph: graphs.iter().map(|g| (g.to_string(), type_in_graph())).collect(),
+                by_graph: crate::supergraph::composition::common::MapByGraph::from_ids(
+                    graphs.iter().map(|g| (g, type_in_graph())),
+                ),
                 interfaces: IndexSet::default().into(),
                 fields: fields.into_iter().map(|f| (f.name.clone(), f)).collect(),
                 is_entity: false,
@@ -587,6 +628,7 @@ mod tests {
             Rc::new(SubgraphState {
                 graph: SubgraphGraph {
                     id: id.into(),
+                    index: crate::subgraph::state::GraphIndex::for_test_id(id),
                     name: id.to_string().into(),
                     version: FederationVersion::V2_3,
                     url: None,

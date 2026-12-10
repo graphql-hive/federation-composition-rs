@@ -127,7 +127,7 @@ const LEN_MASK: u32 = (1 << LABELS_SHIFT) - 1;
 /// succeeded. The only failure recorded is a key failure, whose error is built from the edge.
 #[derive(Clone, Copy, Debug)]
 struct Record {
-    /// The edge's next record, [`NONE`] for its last.
+    /// The edge's next record; its last record's is its first (the list is a ring).
     next: u32,
     /// The one graph of a one-graph check, or (its index) where its graphs start in
     /// [`Resolvability::graphs`] (in id order).
@@ -146,12 +146,13 @@ impl Record {
     }
 }
 
-/// `edge.resolvable` of every edge of a graph: each edge's records are a list through
-/// [`Record::next`], in the order they were made.
+/// `edge.resolvable` of every edge of a graph: each edge's records are a ring through
+/// [`Record::next`], in the order they were made, entered at the last one so a record is
+/// appended without walking the ring.
 #[derive(Debug, Default)]
 pub struct Resolvability<'s> {
-    /// Per edge, its first record.
-    first: Vec<u32>,
+    /// Per edge, its last record.
+    last: Vec<u32>,
     records: Vec<Record>,
     /// The graph lists of the checks made for more than one graph; a list equal to the one
     /// before it is stored once.
@@ -171,16 +172,20 @@ fn reserve_quarter<T>(list: &mut Vec<T>, additional: usize) {
 }
 
 impl<'s> Resolvability<'s> {
-    /// Room for the first record of `edges` edges, made once the graph is built.
+    /// Room for the records of `edges` edges, made once the graph is built.
     pub fn reserve_edges(&mut self, edges: usize) {
-        self.first = vec![NONE; edges];
+        self.last = vec![NONE; edges];
     }
 
     fn records_of(&self, edge: EdgeId) -> impl Iterator<Item = &Record> {
-        let mut at = self.first.get(edge.index()).copied().unwrap_or(NONE);
+        let last = self.last.get(edge.index()).copied().unwrap_or(NONE);
+        let mut at = match self.records.get(last as usize) {
+            Some(record) => record.next,
+            None => NONE,
+        };
         std::iter::from_fn(move || {
             let record = self.records.get(at as usize)?;
-            at = record.next;
+            at = if at == last { NONE } else { record.next };
             Some(record)
         })
     }
@@ -231,7 +236,7 @@ impl<'s> Resolvability<'s> {
             }
         };
         assert!(labels as u32 <= LABELS_MASK, "too many label sets");
-        let len = graph_names.iter().count();
+        let len = graph_names.len();
         assert!(len as u32 <= LEN_MASK, "too many graphs");
         let graphs = if len == 1 {
             graph_names.iter().next().expect("one graph")
@@ -246,24 +251,20 @@ impl<'s> Resolvability<'s> {
         };
         reserve_quarter(&mut self.records, 1);
         let at = self.records.len() as u32;
+        if self.last.len() <= edge.index() {
+            self.last.resize(edge.index() + 1, NONE);
+        }
+        let last = std::mem::replace(&mut self.last[edge.index()], at);
+        let next = if last == NONE {
+            at
+        } else {
+            std::mem::replace(&mut self.records[last as usize].next, at)
+        };
         self.records.push(Record {
-            next: NONE,
+            next,
             graphs,
             meta: len as u32 | (labels as u32) << LABELS_SHIFT | if success { SUCCESS } else { 0 },
         });
-
-        if self.first.len() <= edge.index() {
-            self.first.resize(edge.index() + 1, NONE);
-        }
-        let mut last = self.first[edge.index()];
-        if last == NONE {
-            self.first[edge.index()] = at;
-        } else {
-            while self.records[last as usize].next != NONE {
-                last = self.records[last as usize].next;
-            }
-            self.records[last as usize].next = at;
-        }
         result(edge, success)
     }
 }

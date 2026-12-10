@@ -181,12 +181,12 @@ fn from_json<'a, T: Deserialize<'a>>(what: &str, json: &'a [u8]) -> JsResult<T> 
     serde_json::from_slice(json).map_err(|e| js_error(&format!("invalid {what}: {e}")))
 }
 
-/// A subgraph: `{ name, url?, sdl }`.
+/// A subgraph's `{ name, url? }`. Its SDL is passed apart, as a string: JS writes it straight
+/// into the memory, without a JSON copy on either side.
 #[derive(Deserialize)]
 struct Service {
     name: String,
     url: Option<String>,
-    sdl: String,
 }
 
 /// Upstream's `__internal` argument of `composeServices`: `{ disableValidationRules? }`.
@@ -247,33 +247,43 @@ impl Composition {
     }
 
     /// The supergraph SDL of a successful composition: upstream's `supergraphSdl` getter.
-    pub fn supergraph_sdl(&self) -> Option<String> {
+    ///
+    /// PERF: a `JsString` decoded straight from the result's SDL: returning a `String` would copy
+    /// it in the WebAssembly memory first, and that copy (30 MB on a 745-subgraph schema) grew
+    /// the memory past the composition's own peak.
+    pub fn supergraph_sdl(&self) -> Option<js_sys::JsString> {
         match &self.inner {
-            fc::CompositionResult::Success(success) => Some(success.supergraph_sdl().to_string()),
+            fc::CompositionResult::Success(success) => Some(success.supergraph_sdl().into()),
             fc::CompositionResult::Failure(_) => None,
         }
     }
 
     /// The public schema's SDL of a successful composition: upstream's `publicSdl` getter.
     /// Throws where upstream's `transformSupergraphToPublicSchema` throws.
-    pub fn public_sdl(&self) -> JsResult<Option<String>> {
+    /// A `JsString`, decoded straight from the result's SDL as `supergraph_sdl` is.
+    pub fn public_sdl(&self) -> JsResult<Option<js_sys::JsString>> {
         match &self.inner {
             fc::CompositionResult::Success(success) => success
                 .public_sdl()
-                .map(|sdl| Some(sdl.to_string()))
+                .map(|sdl| Some(sdl.into()))
                 .map_err(|e| js_error(e.message())),
             fc::CompositionResult::Failure(_) => Ok(None),
         }
     }
 }
 
-fn service_definitions(json: &[u8]) -> JsResult<Vec<fc::ServiceDefinition>> {
-    Ok(from_json::<Vec<Service>>("services", json)?
+fn service_definitions(json: &[u8], sdls: Vec<String>) -> JsResult<Vec<fc::ServiceDefinition>> {
+    let services = from_json::<Vec<Service>>("services", json)?;
+    if services.len() != sdls.len() {
+        return Err(js_error("invalid services: one SDL per service"));
+    }
+    Ok(services
         .into_iter()
-        .map(|s| fc::ServiceDefinition {
+        .zip(sdls)
+        .map(|(s, sdl)| fc::ServiceDefinition {
             name: s.name,
             url: s.url,
-            sdl: s.sdl,
+            sdl,
         })
         .collect())
 }
@@ -282,8 +292,13 @@ fn service_definitions(json: &[u8]) -> JsResult<Vec<fc::ServiceDefinition>> {
 ///
 /// Throws where upstream throws, and for SDL that does not parse.
 #[wasm_bindgen]
-pub fn compose_services(services_json: &[u8], internal_json: Option<Vec<u8>>) -> JsResult<Composition> {
-    let services = service_definitions(services_json)?;
+pub fn compose_services(
+    services_json: &[u8],
+    sdls: Vec<String>,
+    internal_json: Option<Vec<u8>>,
+) -> JsResult<Composition> {
+    // Each SDL is dropped once its subgraph's state is built.
+    let services = service_definitions(services_json, sdls)?;
     // Only upstream's test suite passes `__internal`.
     let internal = internal_json
         .map(|json| from_json::<InternalOptions>("__internal", &json))
@@ -293,9 +308,8 @@ pub fn compose_services(services_json: &[u8], internal_json: Option<Vec<u8>>) ->
         });
     // Each subgraph's SDL is parsed when composition reads it and the document dropped right after;
     // a syntax error throws. The parser enforces the input limits (nesting depth).
-    let result = fc::__internal::compose::compose_services_sdl(&services, internal.as_ref())
+    let result = fc::__internal::compose::compose_owned_services_sdl(services, internal.as_ref())
         .map_err(|e| js_error(e.message()))?;
-    drop(services);
     Ok(Composition { inner: result })
 }
 
@@ -305,8 +319,12 @@ pub fn compose_services(services_json: &[u8], internal_json: Option<Vec<u8>>) ->
 ///
 /// Throws where upstream throws, and for SDL that does not parse.
 #[wasm_bindgen]
-pub fn compose_services_with_contracts(services_json: &[u8], contracts_json: &[u8]) -> JsResult<Vec<Composition>> {
-    let services = service_definitions(services_json)?;
+pub fn compose_services_with_contracts(
+    services_json: &[u8],
+    sdls: Vec<String>,
+    contracts_json: &[u8],
+) -> JsResult<Vec<Composition>> {
+    let services = service_definitions(services_json, sdls)?;
     let contracts: Vec<fc::SchemaContract> = from_json::<Vec<SchemaContract>>("contracts", contracts_json)?
         .into_iter()
         .map(|c| fc::SchemaContract {

@@ -518,12 +518,37 @@ pub struct ListSize {
     pub require_one_slicing_argument: bool,
 }
 
+/// A subgraph's position among the composed subgraphs, unique per graph id: per-graph entries
+/// are found by comparing it instead of the id string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GraphIndex(pub u32);
+
+impl GraphIndex {
+    /// The index of the graph `id` in tests, which build states from ids alone: the same index
+    /// for the same id on a thread.
+    #[cfg(test)]
+    pub fn for_test_id(id: &str) -> GraphIndex {
+        thread_local! {
+            static IDS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        IDS.with(|ids| {
+            let mut ids = ids.borrow_mut();
+            let i = ids.iter().position(|known| known == id).unwrap_or_else(|| {
+                ids.push(id.to_string());
+                ids.len() - 1
+            });
+            GraphIndex(i as u32)
+        })
+    }
+}
+
 /// `SubgraphState["graph"]`: `{ id, name, version, url? }`. Also `Graph` in
 /// `supergraph/composition/common.ts`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubgraphGraph {
     /// Shared by every per-graph entry of the supergraph state.
     pub id: Atom,
+    pub index: GraphIndex,
     pub name: Atom,
     pub version: FederationVersion,
     pub url: Option<String>,
@@ -533,6 +558,7 @@ pub struct SubgraphGraph {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphInput {
     pub id: String,
+    pub index: GraphIndex,
     pub name: Atom,
     pub url: Option<String>,
 }
@@ -881,6 +907,7 @@ pub fn create_subgraph_state_builder(
     let state = SubgraphState {
         graph: SubgraphGraph {
             id: graph.id.as_str().into(),
+            index: graph.index,
             name: graph.name.clone(),
             version,
             url: graph.url.clone(),
@@ -3480,6 +3507,7 @@ mod tests {
     fn graph() -> GraphInput {
         GraphInput {
             id: "a".to_string(),
+            index: GraphIndex(0),
             name: "A".into(),
             url: None,
         }

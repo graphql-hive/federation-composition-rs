@@ -4,8 +4,8 @@ use crate::graphql_core::Atom;
 use std::sync::LazyLock;
 
 use crate::graphql_core::{
-    visit_edit, Definition, Directive, Document, EditAction, EditVisitor, Kind, NamedType, Node, NodeRef, Value,
-    VisitInfo,
+    visit_edit, Definition, Directive, Document, EditAction, EditVisitor, EnumValueDefinition, FieldDefinition,
+    InputValueDefinition, Kind, NamedType, Node, NodeRef, Value, VisitInfo,
 };
 use crate::utils::collections::IndexSet;
 
@@ -55,7 +55,7 @@ fn get_additional_directives_to_strip(document_node: &Document) -> Option<IndexS
 const FEDERATION_INACCESSIBLE_DIRECTIVE_URL_PREFIX: &str = "https://specs.apollo.dev/inaccessible";
 
 /// `getInaccessibleDirectiveName(documentNode)`.
-fn get_inaccessible_directive_name(document_node: &Document) -> String {
+pub(crate) fn get_inaccessible_directive_name(document_node: &Document) -> String {
     if let Some(directives) = schema_definition_directives(document_node) {
         for directive in directives {
             if directive.name.value != "link" {
@@ -129,6 +129,138 @@ impl PublicSchemaVisitor {
             return true;
         }
         false
+    }
+}
+
+/// The in-place pass: `keep_*` is `false` where [`EditVisitor::enter`] deletes the node, and
+/// edits the kept node's lists as the visit of its children does.
+impl PublicSchemaVisitor {
+    fn keep_directives(&self, directives: &mut Vec<Directive>) {
+        directives.retain(|d| !self.remove_federation_or_specified_directives(Kind::Directive, &d.name.value));
+    }
+
+    fn keep_input_values(&mut self, values: &mut Vec<InputValueDefinition>) {
+        values.retain_mut(|v| {
+            if self.remove_inaccessible_node(Kind::InputValueDefinition, &v.name.value, &v.directives) {
+                return false;
+            }
+            self.keep_directives(&mut v.directives);
+            true
+        });
+    }
+
+    fn keep_fields(&mut self, fields: &mut Vec<FieldDefinition>) {
+        fields.retain_mut(|f| {
+            if self.remove_inaccessible_node(Kind::FieldDefinition, &f.name.value, &f.directives) {
+                return false;
+            }
+            self.keep_input_values(&mut f.arguments);
+            self.keep_directives(&mut f.directives);
+            true
+        });
+    }
+
+    fn keep_enum_values(&mut self, values: &mut Vec<EnumValueDefinition>) {
+        values.retain_mut(|v| {
+            if self.remove_inaccessible_node(Kind::EnumValueDefinition, &v.name.value, &v.directives) {
+                return false;
+            }
+            self.keep_directives(&mut v.directives);
+            true
+        });
+    }
+
+    fn keep_definition(&mut self, definition: &mut Definition) -> bool {
+        match definition {
+            Definition::SchemaDefinition(_) | Definition::SchemaExtension(_) => return false,
+            Definition::DirectiveDefinition(n) => {
+                if self.remove_federation_or_specified_directives(Kind::DirectiveDefinition, &n.name.value) {
+                    return false;
+                }
+                self.keep_input_values(&mut n.arguments);
+                self.keep_directives(&mut n.directives);
+            }
+            Definition::ScalarTypeDefinition(n) => {
+                let name = n.name.value.as_str();
+                if self.belongs_to_linked_spec(name)
+                    || self.supergraph_scalars.contains(name)
+                    || EXTRA_FEDERATION_TYPE_NAMES.contains(name)
+                    || self.definitions_to_remove.contains(name)
+                    || self.has_inaccessible_directive(&n.directives)
+                {
+                    return false;
+                }
+                self.keep_directives(&mut n.directives);
+            }
+            Definition::EnumTypeDefinition(n) => {
+                let name = n.name.value.as_str();
+                if self.belongs_to_linked_spec(name)
+                    || self.supergraph_enums.contains(name)
+                    || EXTRA_FEDERATION_TYPE_NAMES.contains(name)
+                    || self.definitions_to_remove.contains(name)
+                    || self.has_inaccessible_directive(&n.directives)
+                {
+                    return false;
+                }
+                self.keep_directives(&mut n.directives);
+                self.keep_enum_values(&mut n.values);
+            }
+            Definition::ObjectTypeDefinition(n) => {
+                if self.remove_inaccessible_node(Kind::ObjectTypeDefinition, &n.name.value, &n.directives) {
+                    return false;
+                }
+                self.keep_directives(&mut n.directives);
+                self.keep_fields(&mut n.fields);
+            }
+            Definition::InterfaceTypeDefinition(n) => {
+                if self.remove_inaccessible_node(Kind::InterfaceTypeDefinition, &n.name.value, &n.directives) {
+                    return false;
+                }
+                self.keep_directives(&mut n.directives);
+                self.keep_fields(&mut n.fields);
+            }
+            Definition::UnionTypeDefinition(n) => {
+                if self.remove_inaccessible_node(Kind::UnionTypeDefinition, &n.name.value, &n.directives) {
+                    return false;
+                }
+                self.keep_directives(&mut n.directives);
+            }
+            Definition::InputObjectTypeDefinition(n) => {
+                let name = n.name.value.as_str();
+                if self.belongs_to_linked_spec(name)
+                    || self.supergraph_input_objects.contains(name)
+                    || self.definitions_to_remove.contains(name)
+                    || self.has_inaccessible_directive(&n.directives)
+                {
+                    return false;
+                }
+                self.keep_directives(&mut n.directives);
+                self.keep_input_values(&mut n.fields);
+            }
+            Definition::DirectiveExtension(n) => self.keep_directives(&mut n.directives),
+            Definition::ScalarTypeExtension(n) => self.keep_directives(&mut n.directives),
+            Definition::ObjectTypeExtension(n) => {
+                self.keep_directives(&mut n.directives);
+                self.keep_fields(&mut n.fields);
+            }
+            Definition::InterfaceTypeExtension(n) => {
+                self.keep_directives(&mut n.directives);
+                self.keep_fields(&mut n.fields);
+            }
+            Definition::UnionTypeExtension(n) => self.keep_directives(&mut n.directives),
+            Definition::EnumTypeExtension(n) => {
+                self.keep_directives(&mut n.directives);
+                self.keep_enum_values(&mut n.values);
+            }
+            Definition::InputObjectTypeExtension(n) => {
+                self.keep_directives(&mut n.directives);
+                self.keep_input_values(&mut n.fields);
+            }
+            Definition::OperationDefinition(_) | Definition::FragmentDefinition(_) => {
+                unreachable!("documents with operations or fragments take the copying path")
+            }
+        }
+        true
     }
 }
 
@@ -253,6 +385,97 @@ impl EditVisitor for InaccessibleInterfacesVisitor<'_> {
 /// `crate::graphql_core::EditVisitor` struct holding those sets.
 /// Fallible because `extractLinkImplementations` can throw.
 pub fn transform_supergraph_to_public_schema(document_node: &Document) -> JsResult<Document> {
+    let mut visitor = public_schema_visitor(document_node)?;
+    let new_document_node = visit_edit(document_node, &mut visitor).into_document();
+
+    if visitor.inaccessible_interface_types.is_empty() {
+        return Ok(new_document_node);
+    }
+
+    // If there are inaccessible interface types we need to visit the document a second time and filter these out.
+    let mut second = InaccessibleInterfacesVisitor {
+        inaccessible_interface_types: &visitor.inaccessible_interface_types,
+    };
+    Ok(visit_edit(&new_document_node, &mut second).into_document())
+}
+
+/// [`transform_supergraph_to_public_schema`] of a document that is not needed afterwards.
+///
+/// PERF: the nodes are removed in place, so there is one document at a time instead of the
+/// document and its edited copy (and a second copy when interfaces are removed). On a
+/// 745-subgraph supergraph the copies were 200 MB. Every node the visitor deletes is in a
+/// list and is decided from the node alone, before its children, so a `retain` per list
+/// gives the same document. A document with operations or fragments takes the copying path.
+pub fn transform_supergraph_to_public_schema_in_place(mut document_node: Document) -> JsResult<Document> {
+    if document_node.definitions.iter().any(|d| {
+        matches!(
+            d,
+            Definition::OperationDefinition(_) | Definition::FragmentDefinition(_)
+        )
+    }) {
+        return transform_supergraph_to_public_schema(&document_node);
+    }
+    let mut visitor = public_schema_visitor(&document_node)?;
+    document_node.definitions.retain_mut(|d| visitor.keep_definition(d));
+    remove_inaccessible_interfaces(&mut document_node, &visitor.inaccessible_interface_types);
+    Ok(document_node)
+}
+
+/// [`transform_supergraph_to_public_schema`] of a document given one definition at a time:
+/// `definitions(f)` calls `f` with each definition, in order, and is called twice.
+///
+/// PERF: only the public schema is kept, never the whole supergraph document (on a
+/// 745-subgraph supergraph, a 30 MB SDL whose document is about 100 MB, for a 7 MB public
+/// schema). The first call keeps the schema definitions and extensions, all the visitor reads
+/// (`@link`s and their `as:`), and the second keeps what [`PublicSchemaVisitor::keep_definition`]
+/// keeps. A document with operations or fragments is collected whole and takes the copying
+/// path, as in [`transform_supergraph_to_public_schema_in_place`].
+pub fn transform_supergraph_definitions_to_public_schema(
+    mut definitions: impl FnMut(&mut dyn FnMut(Definition)),
+) -> JsResult<Document> {
+    let mut schema = Document::default();
+    let mut executable = false;
+    definitions(&mut |d| match d {
+        Definition::SchemaDefinition(_) | Definition::SchemaExtension(_) => schema.definitions.push(d),
+        Definition::OperationDefinition(_) | Definition::FragmentDefinition(_) => executable = true,
+        _ => {}
+    });
+    if executable {
+        let mut document = Document::default();
+        definitions(&mut |d| document.definitions.push(d));
+        return transform_supergraph_to_public_schema_in_place(document);
+    }
+
+    let mut visitor = public_schema_visitor(&schema)?;
+    drop(schema);
+    let mut document = Document::default();
+    definitions(&mut |mut d| {
+        if visitor.keep_definition(&mut d) {
+            document.definitions.push(d);
+        }
+    });
+    document.definitions.shrink_to_fit();
+    remove_inaccessible_interfaces(&mut document, &visitor.inaccessible_interface_types);
+    Ok(document)
+}
+
+/// The second pass (`removeInaccessibleInterfaces`), in place.
+fn remove_inaccessible_interfaces(document_node: &mut Document, hidden: &IndexSet<Atom>) {
+    if hidden.is_empty() {
+        return;
+    }
+    for definition in &mut document_node.definitions {
+        let interfaces = match definition {
+            Definition::ObjectTypeDefinition(n) => &mut n.interfaces,
+            Definition::InterfaceTypeDefinition(n) => &mut n.interfaces,
+            _ => continue,
+        };
+        interfaces.retain(|i| !hidden.contains(i.name.value.as_str()));
+    }
+}
+
+/// The visitor of the first pass, with the sets read from the document.
+fn public_schema_visitor(document_node: &Document) -> JsResult<PublicSchemaVisitor> {
     let additional_federation_directives = get_additional_directives_to_strip(document_node);
     let inaccessible_directive_name = get_inaccessible_directive_name(document_node);
 
@@ -312,7 +535,7 @@ pub fn transform_supergraph_to_public_schema(document_node: &Document) -> JsResu
         .filter_map(|name| name.strip_prefix('@').map(Atom::from))
         .collect();
 
-    let mut visitor = PublicSchemaVisitor {
+    Ok(PublicSchemaVisitor {
         additional_federation_directives,
         inaccessible_directive_name,
         spec_prefixes,
@@ -323,19 +546,7 @@ pub fn transform_supergraph_to_public_schema(document_node: &Document) -> JsResu
         definitions_to_remove,
         directives_to_remove,
         inaccessible_interface_types: IndexSet::default(),
-    };
-
-    let new_document_node = visit_edit(document_node, &mut visitor).into_document();
-
-    if visitor.inaccessible_interface_types.is_empty() {
-        return Ok(new_document_node);
-    }
-
-    // If there are inaccessible interface types we need to visit the document a second time and filter these out.
-    let mut second = InaccessibleInterfacesVisitor {
-        inaccessible_interface_types: &visitor.inaccessible_interface_types,
-    };
-    Ok(visit_edit(&new_document_node, &mut second).into_document())
+    })
 }
 
 #[cfg(test)]

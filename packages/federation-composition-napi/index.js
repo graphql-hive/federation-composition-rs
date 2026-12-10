@@ -42,6 +42,10 @@ function load() {
 
 const addon = load();
 
+// The addon returns each SDL as UTF-8 bytes: TextDecoder makes a large string an external one,
+// off V8's heap, where `napi_create_string_utf8` would put it on the heap.
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+
 /**
  * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`. As upstream's
  * `CompositionSuccess`, each SDL is read from Rust when first read here (`publicSdl` is computed
@@ -54,11 +58,11 @@ function toResult({ success, errors }) {
   return withDispose(
     {
       get supergraphSdl() {
-        if (supergraphSdl == null) supergraphSdl = success.supergraphSdl();
+        if (supergraphSdl == null) supergraphSdl = decoder.decode(success.supergraphSdl());
         return supergraphSdl;
       },
       get publicSdl() {
-        if (publicSdl == null) publicSdl = success.publicSdl();
+        if (publicSdl == null) publicSdl = decoder.decode(success.publicSdl());
         return publicSdl;
       },
     },

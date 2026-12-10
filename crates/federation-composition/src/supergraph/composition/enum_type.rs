@@ -84,7 +84,7 @@ impl<'a> TypeBuilder<'a, EnumType, EnumTypeState> for EnumTypeBuilder {
         }
 
         enum_type_state.by_graph.insert(
-            graph.id.clone(),
+            graph,
             EnumTypeStateInGraph {
                 inaccessible: ty.inaccessible,
                 version: graph.version,
@@ -119,7 +119,7 @@ impl<'a> TypeBuilder<'a, EnumType, EnumTypeState> for EnumTypeBuilder {
             }
 
             value_state.by_graph.insert(
-                graph.id.clone(),
+                graph,
                 EnumValueStateInGraph {
                     inaccessible: value.inaccessible,
                     version: graph.version,
@@ -341,18 +341,15 @@ mod tests {
             deprecated: None,
             description: None,
             ast: Ast::default(),
-            by_graph: graphs
-                .iter()
-                .map(|g| {
-                    (
-                        g.to_string(),
-                        EnumValueStateInGraph {
-                            inaccessible: false,
-                            version: FederationVersion::V2_3,
-                        },
-                    )
-                })
-                .collect(),
+            by_graph: MapByGraph::from_ids(graphs.iter().map(|g| {
+                (
+                    g,
+                    EnumValueStateInGraph {
+                        inaccessible: false,
+                        version: FederationVersion::V2_3,
+                    },
+                )
+            })),
         }
     }
 
@@ -361,15 +358,15 @@ mod tests {
         let enum_state = get_or_create_enum_type(&mut state, "E");
         enum_state.referenced_by_input_type = referenced_by_input_type;
         enum_state.referenced_by_output_type = referenced_by_output_type;
-        for g in ["a", "b"] {
-            enum_state.by_graph.insert(
-                g.into(),
+        enum_state.by_graph = MapByGraph::from_ids(["a", "b"].map(|g| {
+            (
+                g,
                 EnumTypeStateInGraph {
                     inaccessible: false,
                     version: FederationVersion::V2_3,
                 },
-            );
-        }
+            )
+        }));
         enum_state.values.insert("BOTH".into(), value("BOTH", &["a", "b"]));
         enum_state.values.insert("ONLY_B".into(), value("ONLY_B", &["b"]));
         state.shift_remove("E").unwrap()

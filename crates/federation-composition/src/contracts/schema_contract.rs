@@ -54,7 +54,9 @@ pub fn compose_schema_contract(
 /// `addInaccessibleToUnreachableTypes(resolveImportName, compositionResult)`, with the names the
 /// supergraph resolves.
 fn remove_unreachable(success: &CompositionSuccess) -> JsResult<CompositionSuccess> {
-    let link_implementations = extract_link_implementations(success.supergraph_document_node())?;
+    // PERF: the schema definitions, not `supergraphDocumentNode`: the `@link`s are only there, and
+    // parsing the whole supergraph would cache its document in `success`.
+    let link_implementations = extract_link_implementations(&success.schema_definitions())?;
     let resolve_import_name = |identity: &str, name: &str| link_implementations.resolve_import_name(identity, name);
     add_inaccessible_to_unreachable_types(&resolve_import_name, success)
 }

@@ -126,7 +126,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
         // NOTE(port): the TS stores the subgraph's `keys`/`interfaces`/`implementedBy` by
         // reference; subgraph states are read-only by now, so copies are equivalent.
         interface_type_state.by_graph.insert(
-            graph.id.clone(),
+            graph,
             InterfaceTypeInGraph {
                 extension: ty.extension,
                 keys: ty.keys.clone(),
@@ -200,7 +200,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
             }
 
             field_state.by_graph.insert(
-                graph.id.clone(),
+                graph,
                 FieldStateInGraph {
                     r#type: field.r#type.to_string().into(),
                     r#override: field.details().r#override.clone(),
@@ -257,7 +257,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                 arg_state.kind = arg.kind;
 
                 arg_state.by_graph.insert(
-                    graph.id.clone(),
+                    graph,
                     ArgStateInGraph {
                         r#type: arg.r#type.to_string().into(),
                         kind: arg.kind,

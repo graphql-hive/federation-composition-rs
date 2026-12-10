@@ -30,6 +30,7 @@ pub use atom::{Atom, InternScope};
 pub use directive_location::DirectiveLocation;
 pub use error::GraphQLError;
 pub use nesting::check_nesting_depth;
+pub(crate) use parser::parse_each_definition;
 pub use parser::{
     parse, parse_const_value, parse_type, parse_value, parse_with_options, ParseOptions, MAX_NESTING_DEPTH,
 };

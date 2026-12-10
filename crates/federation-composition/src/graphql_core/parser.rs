@@ -2,6 +2,7 @@
 //! with graphql-js's grammar and error messages.
 
 use std::borrow::Cow;
+use std::ops::ControlFlow;
 
 use crate::graphql_core::ast::*;
 use crate::graphql_core::atom::Atom;
@@ -59,6 +60,24 @@ pub fn parse(source: &str) -> Result<Document, GraphQLError> {
 /// graphql-js `parse` with options.
 pub fn parse_with_options(source: &str, options: ParseOptions) -> Result<Document, GraphQLError> {
     Parser::new(source, options).parse_document().map_err(|e| *e)
+}
+
+/// The definitions of a document, one at a time: [`parse`] without the document, so a caller
+/// that keeps few of them never holds them all. `f` returning `Break` stops the parse.
+pub(crate) fn parse_each_definition(
+    source: &str,
+    mut f: impl FnMut(Definition) -> ControlFlow<()>,
+) -> Result<(), GraphQLError> {
+    let mut parser = Parser::new(source, ParseOptions::default());
+    (|| {
+        parser.expect_token(TokenKind::Sof)?;
+        loop {
+            if f(parser.parse_definition()?).is_break() || parser.expect_optional_token(TokenKind::Eof)? {
+                return Ok(());
+            }
+        }
+    })()
+    .map_err(|e: Box<GraphQLError>| *e)
 }
 
 /// graphql-js `parseValue`.
