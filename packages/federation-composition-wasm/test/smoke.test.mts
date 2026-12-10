@@ -219,6 +219,37 @@ test("a composition beyond the memory limit throws ERR_WASM_MEMORY_LIMIT", () =>
   assert.ok(memoryUsage() > 0);
 });
 
+test("a trapped instance is not kept alive by the module graph", () => {
+  // Loading a fresh instance after a trap must not keep the trapped one, with its memory, alive.
+  const require = createRequire(import.meta.url);
+  const entry =
+    require.cache[require.resolve("@graphql-hive/federation-composition-wasm")];
+  assert.ok(entry);
+  const glueModules = () =>
+    entry.children.filter((child) =>
+      child.id.endsWith("hive_federation_composition_wasm.js"),
+    ).length;
+  // Larger than what the other tests compose, as the instance keeps the memory they grew.
+  const large = largeSubgraph(20_000);
+  try {
+    for (let i = 0; i < 3; i++) {
+      // No room to grow: the large composition traps.
+      setMemoryLimit(memoryUsage());
+      assert.throws(
+        () => composeServices([large]),
+        (error: Error & { code?: string }) =>
+          error.code === "ERR_WASM_MEMORY_LIMIT",
+      );
+      setMemoryLimit(null);
+      // Loads the fresh instance, small enough for the next trap.
+      composeServices([largeSubgraph(1)]).dispose();
+    }
+  } finally {
+    setMemoryLimit(null);
+  }
+  assert.equal(glueModules(), 1);
+});
+
 test("the memory limit of one worker does not affect another", async () => {
   // Each worker has its own instance, and so its own memory and limit.
   const script = `

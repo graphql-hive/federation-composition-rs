@@ -22,8 +22,15 @@ let memoryLimit;
 /** The bindings; a fresh instance after a panic trapped the previous one. */
 function bindings() {
   if (instance === undefined) {
-    // The nodejs glue instantiates the module when it is evaluated.
-    delete require.cache[gluePath];
+    // The nodejs glue instantiates the module when it is evaluated. Unreference the trapped
+    // instance's module first: the cache entry, and this module's `children`, which also holds
+    // every module this one required. Otherwise its memory is never freed.
+    const trapped = require.cache[gluePath];
+    if (trapped !== undefined) {
+      delete require.cache[gluePath];
+      const index = module.children.indexOf(trapped);
+      if (index !== -1) module.children.splice(index, 1);
+    }
     instance = require(gluePath);
     instance.set_memory_limit(memoryLimit);
   }
