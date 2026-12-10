@@ -1,6 +1,6 @@
 {
   "name": "@graphql-hive/federation-composition-napi-linux-x64-gnu",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The linux-x64-gnu binary of @graphql-hive/federation-composition-napi",
   "license": "MIT",
   "repository": {
