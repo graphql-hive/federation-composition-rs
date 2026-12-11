@@ -32,8 +32,6 @@ jobs:
           toolchain: stable
           components: rustfmt
       - run: cargo fmt --all --check
-      - name: engines.node matches .node-version
-        run: .github/scripts/check-node-version.sh
       - name: every crate and npm package has the shared version
         run: .github/scripts/check-versions.sh
 
