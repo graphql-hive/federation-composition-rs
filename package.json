@@ -24,6 +24,6 @@
     "test:node": "pnpm --filter @graphql-hive/federation-composition run test"
   },
   "devDependencies": {
-    "prettier": "3.8.1"
+    "prettier": "3.10.2"
   }
 }
