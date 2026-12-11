@@ -23,6 +23,32 @@ order) as the TypeScript library at the upstream release recorded in [`UPSTREAM`
 (v0.28.0). This is checked on every pull request and every week against every composition upstream's
 own test suite performs (see [Correctness](#correctness) and [Staying in sync with upstream](#staying-in-sync-with-upstream)).
 
+## Federation support
+
+Subgraphs can link `https://specs.apollo.dev/federation/v2.0` to `v2.13`, or use no `@link` at all
+(Federation v1). A feature that is not supported fails the composition with an
+`UNSUPPORTED_FEATURE` error, instead of being left out of the supergraph. Versions above v2.13 are
+currently rejected with `UNKNOWN_FEDERATION_LINK_VERSION`.
+
+| Version | Feature                                                                                         | Supported |
+| ------- | ----------------------------------------------------------------------------------------------- | :-------: |
+| v1      | `@key`, `@requires`, `@provides`, `@external`, `@extends`, `@override`, `@tag`, `@inaccessible` |    ✅     |
+| v2.0    | `@link`, `@shareable`                                                                           |    ✅     |
+| v2.1    | `@composeDirective`                                                                             |    ✅     |
+| v2.3    | `@interfaceObject`, `@key` on interfaces                                                        |    ✅     |
+| v2.5    | `@authenticated`, `@requiresScopes`                                                             |    ✅     |
+| v2.6    | `@policy`                                                                                       |    ✅     |
+| v2.7    | Progressive `@override` (`label`)                                                               |    ✅     |
+| v2.8    | `@context`, `@fromContext`                                                                      |    ✅     |
+| v2.9    | `@cost`, `@listSize`                                                                            |    ✅     |
+| v2.10   | Apollo Connectors (`@link` to `https://specs.apollo.dev/connect`), any version                  |    ❌     |
+| v2.11   | No new federation directives                                                                    |    ✅     |
+| v2.12   | `@cacheTag`                                                                                     |    ❌     |
+| v2.13   | No new federation directives                                                                    |    ✅     |
+| v2.14+  | Not accepted                                                                                    |    ❌     |
+
+The supergraph links join v0.3 up to v2.6, v0.4 for v2.7 and v0.5 from v2.8.
+
 ## Packages
 
 | Package                                                                             | Language   | What it is                                                                                                                                                                                                                                                             |

@@ -39,11 +39,20 @@ pub enum FederationVersion {
     V2_8,
     /// `"v2.9"`.
     V2_9,
+    /// `"v2.10"`. same directives and types as v2.9.
+    /// Apollo Connectors feature is rejected (`UNSUPPORTED_FEATURE`) when a subgraph imports them.
+    V2_10,
+    /// `"v2.11"`. same directives and types as v2.9.
+    V2_11,
+    /// `"v2.12"`. `@cacheTag` is rejected (`UNSUPPORTED_FEATURE`) when a subgraph imports it.
+    V2_12,
+    /// `"v2.13"`. same directives and types as v2.12.
+    V2_13,
 }
 
 impl FederationVersion {
     /// The keys of `federationSpecFactory`, in object order.
-    pub const ALL: [FederationVersion; 11] = [
+    pub const ALL: [FederationVersion; 15] = [
         FederationVersion::V1_0,
         FederationVersion::V2_0,
         FederationVersion::V2_1,
@@ -55,7 +64,17 @@ impl FederationVersion {
         FederationVersion::V2_7,
         FederationVersion::V2_8,
         FederationVersion::V2_9,
+        FederationVersion::V2_10,
+        FederationVersion::V2_11,
+        FederationVersion::V2_12,
+        FederationVersion::V2_13,
     ];
+
+    /// `(major, minor)`, e.g. `(2, 10)` for `"v2.10"`.
+    pub fn major_minor(self) -> (u32, u32) {
+        let (major, minor) = self.as_str()[1..].split_once('.').expect("vX.Y");
+        (major.parse().expect("major"), minor.parse().expect("minor"))
+    }
 
     /// The version string, e.g. `"v2.3"`.
     pub fn as_str(self) -> &'static str {
@@ -71,6 +90,10 @@ impl FederationVersion {
             FederationVersion::V2_7 => "v2.7",
             FederationVersion::V2_8 => "v2.8",
             FederationVersion::V2_9 => "v2.9",
+            FederationVersion::V2_10 => "v2.10",
+            FederationVersion::V2_11 => "v2.11",
+            FederationVersion::V2_12 => "v2.12",
+            FederationVersion::V2_13 => "v2.13",
         }
     }
 }
@@ -189,7 +212,8 @@ fn federation_spec_sdl(version: FederationVersion) -> &'static str {
         FederationVersion::V2_6 => FEDERATION_V2_6_SDL,
         FederationVersion::V2_7 => FEDERATION_V2_7_SDL,
         FederationVersion::V2_8 => FEDERATION_V2_8_SDL,
-        FederationVersion::V2_9 => FEDERATION_V2_9_SDL,
+        FederationVersion::V2_9 | FederationVersion::V2_10 | FederationVersion::V2_11 => FEDERATION_V2_9_SDL,
+        FederationVersion::V2_12 | FederationVersion::V2_13 => FEDERATION_V2_12_SDL,
     }
 }
 
@@ -476,15 +500,56 @@ const FEDERATION_V2_9_SDL: &str = r#"
         scalar federation__ContextFieldValue
       "#;
 
-/// `getLatestFederationVersion()`: `Object.keys(federationSpecFactory).sort().pop()`.
+/// Apollo's federation v2.12 spec: v2.9 plus `@cacheTag`.
+const FEDERATION_V2_12_SDL: &str = r#"
+        directive @policy(
+          policies: [[federation__Policy!]!]!
+        ) on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM
+        directive @authenticated on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM
+        directive @requiresScopes(
+          scopes: [[federation__Scope!]!]!
+        ) on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM
+        directive @composeDirective(name: String!) repeatable on SCHEMA
+        directive @extends on OBJECT | INTERFACE
+        directive @external on OBJECT | FIELD_DEFINITION
+        directive @key(
+          fields: FieldSet!
+          resolvable: Boolean = true
+        ) repeatable on OBJECT | INTERFACE
+        directive @inaccessible on FIELD_DEFINITION | OBJECT | INTERFACE | UNION | ENUM | ENUM_VALUE | SCALAR | INPUT_OBJECT | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
+        directive @interfaceObject on OBJECT
+        directive @override(from: String!, label: String) on FIELD_DEFINITION
+        directive @provides(fields: FieldSet!) on FIELD_DEFINITION
+        directive @requires(fields: FieldSet!) on FIELD_DEFINITION
+        directive @shareable repeatable on FIELD_DEFINITION | OBJECT
+        directive @tag(
+          name: String!
+        ) repeatable on FIELD_DEFINITION | INTERFACE | OBJECT | UNION | ARGUMENT_DEFINITION | SCALAR | ENUM | ENUM_VALUE | INPUT_OBJECT | INPUT_FIELD_DEFINITION
+        directive @cost(
+          weight: Int!
+        ) on ARGUMENT_DEFINITION | ENUM | FIELD_DEFINITION | INPUT_FIELD_DEFINITION | OBJECT | SCALAR
+        directive @listSize(
+          assumedSize: Int
+          slicingArguments: [String!]
+          sizedFields: [String!]
+          requireOneSlicingArgument: Boolean = true
+        ) on FIELD_DEFINITION
+        directive @context(
+          name: String!
+        ) repeatable on INTERFACE | OBJECT | UNION
+        directive @fromContext(
+          field: federation__ContextFieldValue
+        ) on ARGUMENT_DEFINITION
+        directive @cacheTag(format: String!) repeatable on OBJECT | FIELD_DEFINITION
+        scalar FieldSet
+        scalar federation__Policy
+        scalar federation__Scope
+        scalar federation__ContextFieldValue
+      "#;
+
+/// `getLatestFederationVersion()`: the highest known federation version.
 pub fn get_latest_federation_version() -> FederationVersion {
-    // String sort of the keys; the last one is "v2.9".
-    let mut keys: Vec<&str> = FederationVersion::ALL.iter().map(|v| v.as_str()).collect();
-    keys.sort();
-    keys.last()
-        .expect("non-empty")
-        .parse::<FederationVersion>()
-        .expect("known version")
+    *FederationVersion::ALL.iter().max().expect("non-empty")
 }
 
 /// The spec SDL of `version` parsed, with `prefix` applied to every definition: the

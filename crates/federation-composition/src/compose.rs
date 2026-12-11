@@ -142,7 +142,12 @@ pub(crate) fn create_supergraph(
             | FederationVersion::V2_5
             | FederationVersion::V2_6 => "v0.3",
             FederationVersion::V2_7 => "v0.4",
-            FederationVersion::V2_8 | FederationVersion::V2_9 => "v0.5",
+            FederationVersion::V2_8
+            | FederationVersion::V2_9
+            | FederationVersion::V2_10
+            | FederationVersion::V2_11
+            | FederationVersion::V2_12
+            | FederationVersion::V2_13 => "v0.5",
         }
     };
 
