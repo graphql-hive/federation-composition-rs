@@ -47,33 +47,37 @@ const addon = load();
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 /**
- * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`, plus `tags`. As
- * upstream's `CompositionSuccess`, each SDL (and `tags`) is read from Rust when first read here
+ * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`, plus `tags` for
+ * a supergraph (not for a contract, whose tag filter replaced every `@tag`). As upstream's
+ * `CompositionSuccess`, each SDL (and `tags`) is read from Rust when first read here
  * (`publicSdl` is computed then, and can throw) and kept. `dispose()` frees the Rust side; what
  * was read before stays readable.
  */
-function toResult({ success, errors }) {
+function toResult({ success, errors }, withTags) {
   if (errors) return withDispose({ errors }, () => {});
   let supergraphSdl;
   let publicSdl;
   let tags;
-  return withDispose(
-    {
-      get supergraphSdl() {
-        if (supergraphSdl == null) supergraphSdl = decoder.decode(success.supergraphSdl());
-        return supergraphSdl;
-      },
-      get publicSdl() {
-        if (publicSdl == null) publicSdl = decoder.decode(success.publicSdl());
-        return publicSdl;
-      },
-      get tags() {
+  const result = {
+    get supergraphSdl() {
+      if (supergraphSdl == null) supergraphSdl = decoder.decode(success.supergraphSdl());
+      return supergraphSdl;
+    },
+    get publicSdl() {
+      if (publicSdl == null) publicSdl = decoder.decode(success.publicSdl());
+      return publicSdl;
+    },
+  };
+  if (withTags) {
+    Object.defineProperty(result, "tags", {
+      enumerable: true,
+      get() {
         if (tags == null) tags = success.tags();
         return tags;
       },
-    },
-    () => success.dispose(),
-  );
+    });
+  }
+  return withDispose(result, () => success.dispose());
 }
 
 /**
@@ -89,7 +93,7 @@ function withDispose(target, dispose) {
 }
 
 function composeServices(services, internal) {
-  return toResult(addon.composeServices(services, internal));
+  return toResult(addon.composeServices(services, internal), true);
 }
 
 function composeServicesWithContracts(services, contracts) {
@@ -97,7 +101,10 @@ function composeServicesWithContracts(services, contracts) {
     services,
     contracts,
   );
-  const result = { supergraph: toResult(supergraph), contracts: results.map(toResult) };
+  const result = {
+    supergraph: toResult(supergraph, true),
+    contracts: results.map((contract) => toResult(contract, false)),
+  };
   return withDispose(result, () => {
     result.supergraph.dispose();
     for (const contract of result.contracts) contract.dispose();

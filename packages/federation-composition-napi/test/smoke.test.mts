@@ -146,13 +146,13 @@ test("tags are the supergraph's @tag names, sorted and distinct", () => {
     { name: "other", sdl: "type Query { users: Int }" },
   ]);
   assert.equal(failure.tags, undefined);
-  // A contract's supergraph has no @tag left: the filter replaced them.
+  // A contract has no tags: its filter replaced every @tag.
   const { supergraph, contracts } = composeServicesWithContracts(
     [products],
     [withoutInternal],
   );
   assert.deepEqual(supergraph.tags, ["internal"]);
-  assert.deepEqual(contracts[0].tags, []);
+  assert.equal("tags" in contracts[0], false);
 });
 
 test("returns the errors of a failing composition for every contract", () => {
