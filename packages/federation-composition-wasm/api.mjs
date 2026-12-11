@@ -57,12 +57,13 @@ export function panicError(bindings, trap) {
  */
 export function createApi(call) {
   /**
-   * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`, plus `tags`.
-   * As upstream's `CompositionSuccess`, each SDL (and `tags`) is read from Rust when first read
-   * here (`publicSdl` is computed then, and can throw) and kept. `dispose()` frees the Rust
-   * side; what was read before stays readable.
+   * Upstream's shape of a result: `{ supergraphSdl, publicSdl }` or `{ errors }`, plus `tags`
+   * for a supergraph (not for a contract, whose tag filter replaced every `@tag`). As upstream's
+   * `CompositionSuccess`, each SDL (and `tags`) is read from Rust when first read here
+   * (`publicSdl` is computed then, and can throw) and kept. `dispose()` frees the Rust side;
+   * what was read before stays readable.
    */
-  function toResult(composition) {
+  function toResult(composition, withTags) {
     const errors = call(() => composition.errors());
     if (errors !== undefined) {
       composition.free();
@@ -77,33 +78,36 @@ export function createApi(call) {
     let supergraphSdl;
     let publicSdl;
     let tags;
-    return withDispose(
-      {
-        get supergraphSdl() {
-          if (supergraphSdl == null)
-            supergraphSdl = read(() => composition.supergraph_sdl());
-          return supergraphSdl;
-        },
-        get publicSdl() {
-          if (publicSdl == null) publicSdl = read(() => composition.public_sdl());
-          return publicSdl;
-        },
-        get tags() {
+    const result = {
+      get supergraphSdl() {
+        if (supergraphSdl == null)
+          supergraphSdl = read(() => composition.supergraph_sdl());
+        return supergraphSdl;
+      },
+      get publicSdl() {
+        if (publicSdl == null) publicSdl = read(() => composition.public_sdl());
+        return publicSdl;
+      },
+    };
+    if (withTags) {
+      Object.defineProperty(result, "tags", {
+        enumerable: true,
+        get() {
           if (tags == null) tags = read(() => composition.tags());
           return tags;
         },
-      },
-      () => {
-        if (disposed) return;
-        disposed = true;
-        try {
-          composition.free();
-        } catch (error) {
-          // The instance that made the composition trapped since: its memory is lost anyway.
-          if (!(error instanceof WebAssembly.RuntimeError)) throw error;
-        }
-      },
-    );
+      });
+    }
+    return withDispose(result, () => {
+      if (disposed) return;
+      disposed = true;
+      try {
+        composition.free();
+      } catch (error) {
+        // The instance that made the composition trapped since: its memory is lost anyway.
+        if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+      }
+    });
   }
 
   function composeServices(services, internal) {
@@ -112,6 +116,7 @@ export function createApi(call) {
       call((wasm) =>
         wasm.compose_services(servicesJSON(services), sdls(services), internalJSON),
       ),
+      true,
     );
   }
 
@@ -124,8 +129,8 @@ export function createApi(call) {
       ),
     );
     const result = {
-      supergraph: toResult(supergraph),
-      contracts: results.map(toResult),
+      supergraph: toResult(supergraph, true),
+      contracts: results.map((contract) => toResult(contract, false)),
     };
     return withDispose(result, () => {
       result.supergraph.dispose();
