@@ -1,6 +1,7 @@
 //! Port of `src/subgraph/validation/rules/elements/`.
 
 pub mod authenticated;
+pub mod cache_tag;
 pub mod compose_directive;
 pub mod context;
 pub mod cost;

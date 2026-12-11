@@ -16,6 +16,7 @@ use crate::graphql_core::{Definition, Document, GraphQLError, OperationType};
 use crate::utils::collections::{IndexMap, IndexSet};
 
 use super::rules::elements::authenticated::AuthenticatedRule;
+use super::rules::elements::cache_tag::CacheTagRules;
 use super::rules::elements::compose_directive::ComposeDirectiveRules;
 use super::rules::elements::context::ContextDirectiveRules;
 use super::rules::elements::cost::CostRule;
@@ -61,7 +62,7 @@ use super::validation_context::{
     SubgraphRef, SubgraphRule, SubgraphValidationContext,
 };
 use crate::graphql::type_node_info::visit_with_type_node_info;
-use crate::specifications::federation::{known_spec_schema, DetectedFederation};
+use crate::specifications::federation::{known_spec_schema, DetectedFederation, FederationVersion};
 use crate::specifications::link::{parse_link_directive, Link};
 use crate::subgraph::state::SubgraphStateBuilder;
 use crate::utils::js::{JsError, JsResult};
@@ -167,6 +168,7 @@ pub fn validate_subgraph(
     visitors.push(federation_rule::<FieldSetRules>(skip, cx));
     visitors.push(federation_rule::<InaccessibleRules>(skip, cx));
     visitors.push(federation_rule::<InterfaceObjectRules>(skip, cx));
+    visitors.push(federation_rule::<CacheTagRules>(skip, cx));
     visitors.push(federation_rule::<AuthenticatedRule>(skip, cx));
     visitors.push(federation_rule::<PolicyRule>(skip, cx));
     visitors.push(federation_rule::<RequiresScopesRule>(skip, cx));
@@ -680,6 +682,12 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
         }
     }
 
+    if errors.is_empty() {
+        if let Some(error) = unsupported_connectors_error(&links) {
+            errors.push(error);
+        }
+    }
+
     if !errors.is_empty() {
         return ExtractedLinks {
             links: None,
@@ -691,6 +699,32 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
         links: Some(links),
         errors: None,
     }
+}
+
+/// Apollo Connectors (`@link` to `https://specs.apollo.dev/connect`, federation
+/// v2.10+) cannot be composed by this library (Apollo composes them into `@join__directive`), so a
+/// federation v2.10+ subgraph that links them fails the composition. Below v2.10 the link is
+/// validated like any other.
+fn unsupported_connectors_error(links: &[Link]) -> Option<GraphQLError> {
+    let federation_version = links
+        .iter()
+        .find(|l| l.identity == "https://specs.apollo.dev/federation")
+        .and_then(|l| l.version.as_deref())
+        .and_then(|v| v.parse::<FederationVersion>().ok())?;
+    if federation_version < FederationVersion::V2_10 {
+        return None;
+    }
+    let connect = links
+        .iter()
+        .find(|l| l.identity == "https://specs.apollo.dev/connect")?;
+    Some(GraphQLError::with_code(
+        format!(
+            "Apollo Connectors ({}/{}) are not yet supported.",
+            connect.identity,
+            connect.version.as_deref().unwrap_or_default()
+        ),
+        "UNSUPPORTED_FEATURE",
+    ))
 }
 
 fn is_schema_definition_or_extension_node(node: &crate::graphql_core::Definition) -> bool {

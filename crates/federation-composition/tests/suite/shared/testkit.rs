@@ -9,17 +9,17 @@
 use hive_federation_composition::__internal::compose::compose_services as library_compose_services;
 use hive_federation_composition::__internal::compose::ParsedService as ServiceDefinition;
 use hive_federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions;
-use hive_federation_composition::__internal::utils::js::{parse_float, JsError, JsResult};
+use hive_federation_composition::__internal::utils::js::{JsError, JsResult};
 use hive_federation_composition::graphql_core::{assert_valid_schema, build_schema, Document, GraphQLError};
 use hive_federation_composition::{CompositionFailure, CompositionResult, CompositionSuccess, SchemaContractFilter};
 
 /// `versions`.
-pub const VERSIONS: [&str; 10] = [
-    "v2.0", "v2.1", "v2.2", "v2.3", "v2.4", "v2.5", "v2.6", "v2.7", "v2.8", "v2.9",
+pub const VERSIONS: [&str; 14] = [
+    "v2.0", "v2.1", "v2.2", "v2.3", "v2.4", "v2.5", "v2.6", "v2.7", "v2.8", "v2.9", "v2.10", "v2.11", "v2.12", "v2.13",
 ];
 
 /// `federationVersionToJoinSpecVersion`, in `Object.entries` order.
-pub const FEDERATION_VERSION_TO_JOIN_SPEC_VERSION: [(&str, &str); 10] = [
+pub const FEDERATION_VERSION_TO_JOIN_SPEC_VERSION: [(&str, &str); 14] = [
     ("v2.0", "v0.3"),
     ("v2.1", "v0.3"),
     ("v2.2", "v0.3"),
@@ -30,6 +30,10 @@ pub const FEDERATION_VERSION_TO_JOIN_SPEC_VERSION: [(&str, &str); 10] = [
     ("v2.7", "v0.4"),
     ("v2.8", "v0.5"),
     ("v2.9", "v0.5"),
+    ("v2.10", "v0.5"),
+    ("v2.11", "v0.5"),
+    ("v2.12", "v0.5"),
+    ("v2.13", "v0.5"),
 ];
 
 /// `federationVersionToJoinSpecVersion[version]`.
@@ -42,12 +46,17 @@ pub fn federation_version_to_join_spec_version(version: &str) -> &'static str {
 }
 
 /// `satisfiesVersionRange(range, version)`, `range` being `"< v2.3"`, `">= v2.3"` or `"> v2.3"`.
+/// Compares `(major, minor)`, so that "v2.10" is above "v2.9".
 pub fn satisfies_version_range(range: &str, version: &str) -> bool {
     let (sign, ver) = range
         .split_once(' ')
         .unwrap_or_else(|| panic!("invalid version range {range:?}"));
-    let version_in_range = parse_float(&ver.replacen('v', "", 1));
-    let detected_version = parse_float(&version.replacen('v', "", 1));
+    let major_minor = |v: &str| -> (u32, u32) {
+        let (major, minor) = v.trim_start_matches('v').split_once('.').expect("vX.Y");
+        (major.parse().expect("major"), minor.parse().expect("minor"))
+    };
+    let version_in_range = major_minor(ver);
+    let detected_version = major_minor(version);
     match sign {
         "<" => detected_version < version_in_range,
         ">" => detected_version > version_in_range,
@@ -482,4 +491,37 @@ pub fn assert_no_error_matches(errors: impl ErrorsSource, matcher: &ErrorMatcher
 /// `{ include: new Set(include), exclude: new Set(exclude) }`, a `SchemaContractFilter`.
 pub fn contract_filter(include: &[&str], exclude: &[&str]) -> SchemaContractFilter {
     SchemaContractFilter::new(include.iter().copied(), exclude.iter().copied())
+}
+
+/// A `users` subgraph on federation `version` with a `User` entity: `extra_links` is added to the
+/// schema extension, `imports` to the federation `@link` and `user_directives` to `User`.
+pub fn users_subgraph(version: &str, extra_links: &str, imports: &str, user_directives: &str) -> ServiceDefinition {
+    service(
+        "users",
+        super::utils::graphql(&format!(
+            r#"
+            extend schema
+              @link(url: "https://specs.apollo.dev/federation/{version}", import: [{imports}])
+              {extra_links}
+
+            type User @key(fields: "id") {user_directives} {{
+              id: ID!
+              name: String
+            }}
+
+            type Query {{
+              user(id: ID!): User
+            }}
+          "#
+        )),
+    )
+}
+
+/// Fails if `result` is a failure with an error of the given `code`.
+#[track_caller]
+pub fn assert_errors_not_containing_code(result: &CompositionResult, code: &str) {
+    if let CompositionResult::Failure(failure) = result {
+        let codes: Vec<_> = failure.errors().iter().filter_map(|e| e.code()).collect();
+        assert!(!codes.contains(&code), "unexpected {code}: {:#?}", failure.errors());
+    }
 }

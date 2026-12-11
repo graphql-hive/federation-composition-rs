@@ -13,10 +13,13 @@ mod shared;
 
 mod ast;
 mod auth;
+mod cache_tag;
 mod composition;
+mod connectors;
 mod context;
 mod contracts;
 mod cost;
+mod federation_versions;
 mod graphql;
 mod interface_object_composition;
 mod r#override;

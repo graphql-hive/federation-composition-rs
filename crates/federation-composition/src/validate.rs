@@ -19,7 +19,7 @@ use crate::subgraph::validation::validate_subgraph::{
 };
 use crate::supergraph::state::{create_supergraph_state_builder, SubgraphStates, SupergraphSpecs};
 use crate::supergraph::validation::validate_supergraph::validate_supergraph;
-use crate::utils::js::{locale_compare, parse_float, JsError, JsResult};
+use crate::utils::js::{locale_compare, JsError, JsResult};
 
 /// The `subgraph` input of `validateSubgraph`/`validate`: `{ name, url?, typeDefs }`.
 pub use crate::types::ParsedService as SubgraphInputDefinition;
@@ -551,11 +551,7 @@ pub(crate) fn validate_to_state(
 
 /// `isVersionHigher(sourceVersion, targetVersion)`: `Number("2.1") > Number("2.0")`.
 fn is_version_higher(source_version: FederationVersion, target_version: FederationVersion) -> bool {
-    // `Number(version.replace("v", ""))`; for these strings `Number` and `parseFloat` agree.
-    let source_version_parts = parse_float(&source_version.as_str().replacen('v', "", 1));
-    let target_version_parts = parse_float(&target_version.as_str().replacen('v', "", 1));
-
-    source_version_parts > target_version_parts
+    source_version.major_minor() > target_version.major_minor()
 }
 
 #[cfg(test)]
@@ -654,5 +650,7 @@ mod tests {
         assert!(is_version_higher(FederationVersion::V2_0, FederationVersion::V1_0));
         assert!(is_version_higher(FederationVersion::V2_9, FederationVersion::V2_8));
         assert!(!is_version_higher(FederationVersion::V1_0, FederationVersion::V2_9));
+        assert!(is_version_higher(FederationVersion::V2_10, FederationVersion::V2_9));
+        assert!(is_version_higher(FederationVersion::V2_12, FederationVersion::V2_11));
     }
 }
