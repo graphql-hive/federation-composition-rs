@@ -115,6 +115,13 @@ impl CompositionSuccess {
         view(env, sdl)
     }
 
+    /// The distinct `@tag(name:)` values of the supergraph, sorted: collected while composing,
+    /// so the SDL needs no parsing for them. Throws once disposed.
+    #[napi(catch_unwind)]
+    pub fn tags(&self) -> napi::Result<Vec<String>> {
+        Ok(self.inner()?.tags().to_vec())
+    }
+
     /// Frees the composition now instead of when the JS object is collected. Idempotent.
     #[napi]
     pub fn dispose(&mut self) {

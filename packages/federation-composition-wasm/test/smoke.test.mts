@@ -130,6 +130,34 @@ test("each contract has its own public schema", () => {
   assert.match(contracts[0].publicSdl ?? "", /products: \[Product\]/);
 });
 
+test("tags are the supergraph's @tag names, sorted and distinct", () => {
+  const tagged = {
+    name: "tagged",
+    sdl: `
+      extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@tag"])
+      type Query { a: Int @tag(name: "public") b: B @tag(name: "beta") }
+      type B @tag(name: "public") { c(arg: Int @tag(name: "arg")): Int }
+    `,
+  };
+  const result = composeServices([products, tagged]);
+  assert.deepEqual(result.tags, ["arg", "beta", "internal", "public"]);
+  // Read again: the same array, kept after the first read.
+  assert.equal(result.tags, result.tags);
+  assert.deepEqual(composeServices([users]).tags, []);
+  const failure = composeServices([
+    users,
+    { name: "other", sdl: "type Query { users: Int }" },
+  ]);
+  assert.equal(failure.tags, undefined);
+  // A contract has no tags: its filter replaced every @tag.
+  const { supergraph, contracts } = composeServicesWithContracts(
+    [products],
+    [withoutInternal],
+  );
+  assert.deepEqual(supergraph.tags, ["internal"]);
+  assert.equal("tags" in contracts[0], false);
+});
+
 test("returns the errors of a failing composition for every contract", () => {
   const result = composeServicesWithContracts(
     [products, { name: "other", sdl: "type Query { products: Int }" }],
@@ -156,7 +184,7 @@ test("dispose frees a result, keeping the SDLs read before", () => {
   assert.equal(result.supergraphSdl, supergraphSdl);
   assert.throws(() => result.publicSdl, /disposed/);
   // Not enumerable: spreading a result is unchanged.
-  assert.deepEqual(Object.keys(result), ["supergraphSdl", "publicSdl"]);
+  assert.deepEqual(Object.keys(result), ["supergraphSdl", "publicSdl", "tags"]);
 });
 
 test("dispose of a failure does nothing", () => {

@@ -23,26 +23,45 @@ export interface Disposable {
 }
 
 /**
- * A successful composition: upstream's `CompositionSuccess`, as SDL. Both SDLs are read when
- * first read, as upstream, and kept. `publicSdl`, the public schema (the supergraph without the
- * federation machinery and the `@inaccessible` elements), throws then where upstream throws.
+ * A successful contract composition: upstream's `CompositionSuccess`, as SDL. Both SDLs are read
+ * when first read, as upstream, and kept. `publicSdl`, the public schema (the supergraph without
+ * the federation machinery and the `@inaccessible` elements), throws then where upstream throws.
  *
  * After `dispose()`, the SDLs read before stay readable; reading one not read before throws.
  */
-export interface CompositionSuccess extends Disposable {
+export interface ContractCompositionSuccess extends Disposable {
   readonly supergraphSdl: string;
   readonly publicSdl: string;
   errors?: undefined;
+}
+
+/**
+ * A successful composition of the supergraph: a {@link ContractCompositionSuccess} plus its
+ * `tags`. As the SDLs, `tags` is read when first read and kept.
+ */
+export interface CompositionSuccess extends ContractCompositionSuccess {
+  /**
+   * The distinct `@tag(name:)` values of the supergraph, sorted: the tags a contract's filter can
+   * include or exclude. Collected while composing, so the SDL needs no parsing for them. Not in
+   * upstream.
+   */
+  readonly tags: string[];
 }
 
 /** A failed composition: upstream's `CompositionFailure`. `dispose()` does nothing. */
 export interface CompositionFailure extends Disposable {
   supergraphSdl?: undefined;
   publicSdl?: undefined;
+  tags?: undefined;
   errors: CompositionError[];
 }
 
 export type CompositionResult = CompositionSuccess | CompositionFailure;
+
+/** A contract's composition: without `tags`, as its tag filter replaced every `@tag`. */
+export type ContractCompositionResult =
+  | ContractCompositionSuccess
+  | CompositionFailure;
 
 /** Upstream's `__internal` argument of `composeServices` (upstream's test suite only). */
 export interface InternalOptions {
@@ -82,7 +101,7 @@ export interface SchemaContract {
  */
 export interface CompositionWithContractsResult extends Disposable {
   supergraph: CompositionResult;
-  contracts: CompositionResult[];
+  contracts: ContractCompositionResult[];
 }
 
 /**
