@@ -346,7 +346,7 @@ fn groups_equal_applications_without_losing_repetitions() {
 }
 
 #[test]
-fn grouping_preserves_the_order_of_repeated_connectors() {
+fn rover_2_14_1_groups_non_adjacent_connectors_at_the_first_occurrence() {
     let graph = connector(
         "v2.13",
         "v0.4",
@@ -360,10 +360,16 @@ fn grouping_preserves_the_order_of_repeated_connectors() {
     "#,
     );
     let result = compose_services(&[graph], None);
-    let sdl = assert_composition_success(&result).supergraph_sdl();
-    let (_, after_first) = sdl.split_once("$(2)").unwrap();
-    let (_, after_second) = after_first.split_once("$(1)").unwrap();
-    assert!(after_second.contains("$(2)"));
+    let sdl = strip_ignored_characters(assert_composition_success(&result).supergraph_sdl()).unwrap();
+    let expected = strip_ignored_characters(
+        r#"
+        a: Int @join__directive(graphs: [POSTS, POSTS], name: "connect", args: {selection: "$(2)"})
+               @join__directive(graphs: [POSTS], name: "connect", args: {selection: "$(1)"})
+    "#,
+    )
+    .unwrap();
+    assert!(sdl.contains(&expected));
+    assert_eq!(sdl.matches(r#"name:"connect""#).count(), 2);
 }
 
 #[test]

@@ -123,9 +123,25 @@ fn normalized(mut doc: Document, kind: &str) -> Vec<String> {
             sort_directives(&mut field.directives);
         }
     };
+    let mut schema_groups = IndexMap::<(String, String), Vec<String>>::default();
     for def in &mut doc.definitions {
         match def {
-            Definition::SchemaDefinition(d) => d.directives.sort_by_cached_key(|d| print(d)),
+            Definition::SchemaDefinition(d) => {
+                // a shared application participates in each graph's source order
+                for directive in d.directives.iter().filter(|d| d.name.value == "join__directive") {
+                    let arg = |name: &str| &directive.arguments.iter().find(|a| a.name.value == name).unwrap().value;
+                    let Value::List(graphs) = arg("graphs") else {
+                        panic!("expected a graph list")
+                    };
+                    for graph in &graphs.values {
+                        schema_groups
+                            .entry((print(graph), print(arg("name"))))
+                            .or_default()
+                            .push(print(directive));
+                    }
+                }
+                d.directives.sort_by_cached_key(|d| print(d));
+            }
             Definition::ObjectTypeDefinition(d) => {
                 sort_directives(&mut d.directives);
                 d.interfaces.sort_by(|a, b| a.name.value.cmp(&b.name.value));
@@ -158,6 +174,11 @@ fn normalized(mut doc: Document, kind: &str) -> Vec<String> {
         }
     }
     let mut definitions: Vec<_> = doc.definitions.iter().map(print).collect();
+    for ((graph, name), applications) in schema_groups {
+        if applications.len() > 1 {
+            definitions.push(format!("{graph} {name}: {}", applications.join("\n")));
+        }
+    }
     definitions.sort();
     definitions
 }
@@ -204,6 +225,29 @@ fn normalization_preserves_connector_values_order_and_public_definitions() {
     let defs = graphql("scalar join__DirectiveArguments");
     assert!(normalized(defs.clone(), "supergraph").is_empty());
     assert_eq!(normalized(defs, "public").len(), 1);
+}
+
+#[test]
+fn schema_source_order_is_specific_to_each_graph_and_name() {
+    let schema = |directives: [&str; 3]| {
+        normalized(
+            graphql(&format!(
+                r#"
+        schema {} {{ query: Query }}
+        enum join__Graph {{ A @join__graph(name: "a") B @join__graph(name: "b") }}
+    "#,
+                directives.join(" ")
+            )),
+            "supergraph",
+        )
+    };
+    let first = r#"@join__directive(graphs: [A, B], name: "source", args: {name: "first"})"#;
+    let second = r#"@join__directive(graphs: [A], name: "source", args: {name: "second"})"#;
+    let other = r#"@join__directive(graphs: [B], name: "source", args: {name: "other"})"#;
+    let link = r#"@join__directive(graphs: [A], name: "link", args: {url: "x"})"#;
+    assert_eq!(schema([first, second, other]), schema([first, other, second]));
+    assert_eq!(schema([first, link, second]), schema([link, first, second]));
+    assert_ne!(schema([first, second, other]), schema([second, first, other]));
 }
 
 #[test]

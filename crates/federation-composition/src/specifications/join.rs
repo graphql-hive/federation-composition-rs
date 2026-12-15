@@ -11,8 +11,8 @@ pub const DIRECTIVE_SDL: &str = r#"
     scalar join__DirectiveArguments
 "#;
 
-/// Records an application at one coordinate, grouping equivalent arguments without changing
-/// the order in which a subgraph's connectors occur.
+/// Groups equivalent applications at a coordinate in order of first occurrence.
+/// Each occurrence contributes one graph entry, including repetitions within a subgraph.
 pub fn add_directive(target: &mut Vec<Directive>, graph: &Atom, directive: &Directive) {
     // object fields are unordered, but list order and repeated applications matter
     fn normalize(value: &mut Value, sort_fields: bool) {
@@ -46,7 +46,8 @@ pub fn add_directive(target: &mut Vec<Directive>, graph: &Atom, directive: &Dire
     let mut sorted_args = None;
     let name = Value::string(directive.name.value.to_string());
     let graph = Value::enum_value(graph.clone());
-    for existing in target.iter_mut().rev() {
+    // a matching group can be separated from this occurrence by other applications
+    for existing in target.iter_mut().filter(|d| d.name.value == "join__directive") {
         let [graphs, n, a] = existing.arguments.as_mut_slice() else {
             continue;
         };
@@ -57,10 +58,6 @@ pub fn add_directive(target: &mut Vec<Directive>, graph: &Atom, directive: &Dire
         if a.value == args || sorted(&a.value) == *sorted_args.get_or_insert_with(|| sorted(&args)) {
             list.values.push(graph);
             return;
-        }
-        // an earlier group would move this occurrence before the graph's last one
-        if list.values.contains(&graph) {
-            break;
         }
     }
     target.push(Directive::new(
