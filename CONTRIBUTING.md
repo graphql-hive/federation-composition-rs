@@ -163,9 +163,11 @@ addon is published for `linux-x64-gnu`, `linux-arm64-gnu` (built on Ubuntu 24.04
 later) and `darwin-arm64`, each in its own package (`packages/federation-composition-napi-<platform>`), which the main
 package lists as optional dependencies so that npm installs only the matching one.
 
-**Before publishing**, switch `hive-connectors` in the root [Cargo.toml](Cargo.toml) from the
-pinned git revision to its crates.io release, update `Cargo.lock` and remove the
-`graphql-hive/router` entry from `allow-git` in [deny.toml](deny.toml).
+**Before releasing**, make sure the pinned `hive-connectors` revision is a commit merged into
+Hive Router's `main`. The crate is not on crates.io yet. Once the Hive Router team publishes it,
+switch the root [Cargo.toml](Cargo.toml) to that crates.io release, update `Cargo.lock` and
+remove the `graphql-hive/router` entry from `allow-git` in [deny.toml](deny.toml). The npm
+release workflow rejects git dependencies in workspace manifests. Pull request alphas can use them.
 
 How a release goes:
 

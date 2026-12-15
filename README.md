@@ -66,6 +66,18 @@ Connect v0.5 and above fail with `UNSUPPORTED_FEATURE`. A connector subgraph can
 field of a regular subgraph. Overriding a field of a connector subgraph fails with
 `OVERRIDE_ON_CONNECTOR`.
 
+Use the exact connect spec URL, without a query (`?query`) or fragment (`#fragment`). Import
+`@connect` and `@source` at most once each, even when using aliases. Rover can accept these URL
+suffixes and repeated imports, but Hive Router cannot load them. Composition reports
+`INVALID_LINK_IDENTIFIER` for the URL and `INVALID_LINK_DIRECTIVE_USAGE` for duplicate imports.
+
+Aliases must not collide with other imports or with federation directives used during expansion.
+For example, aliasing `@connect` to `@key` fails with `INVALID_LINK_DIRECTIVE_USAGE` even if
+`@key` is not explicitly imported. Rover can report an internal error during expansion instead.
+For aliases that conflict with built-in directives such as `@skip`, Hive reports one
+`DIRECTIVE_DEFINITION_INVALID` error rather than a separate error for each incompatible argument
+and location.
+
 The supergraph uses Apollo's connector encoding. The SDL is semantically equivalent to Rover
 2.14.1's, not byte-identical. The public schema contains no connector metadata. Validation uses
 Apollo's error codes (`GRAPHQL_ERROR` for Rover's `GRAPH_QL_ERROR`), with Hive's own messages
@@ -74,6 +86,8 @@ and no warnings or hints.
 Satisfiability follows what [Hive Router](https://the-guild.dev/graphql/hive/docs/router) can
 plan. These cases can fail with `SATISFIABILITY_ERROR` even when Rover accepts them:
 
+- Expansion produces more than 65,536 subgraphs, counting one per connector plus the regular
+  subgraphs.
 - A connector supplies a field on the way to an entity, but the router cannot fetch it again
   to satisfy `@requires` (see the [inventory fixture](crates/federation-composition/tests/fixtures/connectors/inventory)).
 - A query needs a root connector to resolve an entity by key, but all its keys have

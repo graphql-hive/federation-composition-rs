@@ -1,6 +1,6 @@
 # hive-federation-composition
 
-A Rust port of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition), the Apollo Federation v1/v2 schema composition library by [The Guild](https://the-guild.dev). Given a set of subgraph schemas, it validates them and composes the supergraph schema, with the same output and error messages as the TypeScript library: the supergraph SDL is byte for byte what the TypeScript produces, and errors have the same message, `extensions.code` and order.
+A Rust port of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition), the Apollo Federation v1/v2 schema composition library by [The Guild](https://the-guild.dev). Given a set of subgraph schemas, it validates them and composes the supergraph schema. Apart from [Apollo Connectors](https://github.com/graphql-hive/federation-composition-rs#apollo-connectors), which upstream rejects, the supergraph SDL is byte for byte what the TypeScript library produces, and errors have the same message, `extensions.code` and order.
 
 GraphQL documents are parsed and printed with the `hive_federation_composition::graphql_core` module, a port of graphql-js 17.0.2.
 
