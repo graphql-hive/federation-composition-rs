@@ -84,6 +84,26 @@ fn directive<'a>(node: &'a Directive, context: &mut SubgraphValidationContext<'a
         return Ok(());
     }
 
+    let type_directives = match type_def {
+        NodeRef::ObjectTypeDefinition(type_def) => type_def.directives.as_slice(),
+        NodeRef::ObjectTypeExtension(type_def) => type_def.directives.as_slice(),
+        _ => &[],
+    };
+    if type_directives
+        .iter()
+        .any(|directive| context.is_available_federation_directive("interfaceObject", &directive.name.value))
+    {
+        context.report_error(GraphQLError::with_code(
+            format!(
+                "@override is not yet supported on fields of @interfaceObject types: cannot be used on field \"{type_name}.{field_name}\" on subgraph \"{}\".",
+                context.get_subgraph_name()
+            ),
+            "OVERRIDE_COLLISION_WITH_ANOTHER_DIRECTIVE",
+        ));
+        // We stop here and don't record the override, as Apollo Composition ignores it
+        return Ok(());
+    }
+
     let label_arg = node.arguments.iter().find(|arg| arg.name.value == "label");
     if let Some(label_arg) = label_arg {
         if context.satisfies_version_range(">= v2.7") && !is_valid_label(&label_arg.value) {

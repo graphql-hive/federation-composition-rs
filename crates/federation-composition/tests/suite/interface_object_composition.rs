@@ -1277,5 +1277,49 @@ mod interface_object_composition {
                     .code("INVALID_FIELD_SHARING")],
             );
         }
+
+        fn override_on_interface_object_field_is_not_supported(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject"]
+              )
+
+            type Query {
+              items: [Item]
+            }
+
+            interface Item @key(fields: "id") {
+              id: ID!
+            }
+
+            type Book implements Item @key(fields: "id") {
+              id: ID!
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject", "@override"]
+              )
+
+            type Item @interfaceObject @key(fields: "id") {
+              id: ID!
+              name: String @override(from: "a")
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+            assert_errors_equal(
+                result.errors(),
+                &[ErrorMatcher::new()
+                    .message_containing(r#"@override is not yet supported on fields of @interfaceObject types: cannot be used on field "Item.name" on subgraph "b"."#)
+                    .code("OVERRIDE_COLLISION_WITH_ANOTHER_DIRECTIVE")],
+            );
+        }
     }
 }
