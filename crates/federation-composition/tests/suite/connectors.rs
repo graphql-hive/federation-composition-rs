@@ -55,7 +55,7 @@ fn minimum_federation_version() {
             compose(""),
             &[ErrorMatcher::new()
                 .code("INVALID_LINK_DIRECTIVE_USAGE")
-                .message_containing("federation v1.0")],
+                .message_containing("but the subgraph does not link federation.")],
         );
     }
 }
@@ -74,12 +74,77 @@ fn unsupported_versions() {
 }
 
 #[test]
+fn invalid_connect_urls() {
+    for suffix in ["", "/v0.4/", "/v0.4?test", "/v0.4#fragment"] {
+        let url = format!("https://specs.apollo.dev/connect{suffix}");
+        let graph = service(
+            "posts",
+            graphql(&format!(
+                r#"
+            extend schema @link(url: "https://specs.apollo.dev/federation/v2.13") @link(url: "{url}")
+            type Query {{ a: Int }}
+        "#
+            )),
+        );
+        assert_errors_equal(
+            compose_services(&[graph], None),
+            &[ErrorMatcher::new()
+                .code("INVALID_LINK_IDENTIFIER")
+                .message_containing(format!("'{url}'"))],
+        );
+    }
+}
+
+#[test]
+fn highest_linked_version_in_both_graph_orders() {
+    for (a, b) in [("v0.2", "v0.4"), ("v0.4", "v0.2")] {
+        let mut first = connector(
+            "v2.13",
+            a,
+            "",
+            r#"type Query { a: String @connect(http: {GET: "https://example.com/a"}, selection: "$") }"#,
+        );
+        first.name = "a".into();
+        let second = connector(
+            "v2.13",
+            b,
+            "",
+            r#"type Query { b: String @connect(http: {GET: "https://example.com/b"}, selection: "$") }"#,
+        );
+        let result = compose_services(&[first, second], None);
+        let sdl = assert_composition_success(&result).supergraph_sdl();
+        assert_eq!(
+            sdl.matches(r#"@link(url: "https://specs.apollo.dev/connect/"#).count(),
+            1
+        );
+        assert!(sdl.contains(r#"@link(url: "https://specs.apollo.dev/connect/v0.4", for: EXECUTION)"#));
+    }
+}
+
+#[test]
+fn qualified_connect_is_not_the_feature_directive() {
+    for (imports, name) in [("", "connect__connect"), (r#", as: "rest""#, "rest__connect")] {
+        let graph = connector(
+            "v2.13",
+            "v0.4",
+            imports,
+            &format!(r#"type Query {{ a: Int @{name}(selection: "$(1)") }}"#),
+        );
+        assert_errors_equal(
+            compose_services(&[graph], None),
+            &[ErrorMatcher::new()
+                .code("INVALID_GRAPHQL")
+                .message_containing(format!(r#"Unknown directive "@{name}""#))],
+        );
+    }
+}
+
+#[test]
 fn local_directive_names() {
     for (imports, name) in [
-        ("", "connect__connect"),
-        (r#", as: "rest""#, "rest__connect"),
         (r#", as: "rest""#, "rest"),
-        (r#", import: {name: "@connect", as: "@get"}"#, "get"),
+        (r#", import: ["""@connect"""]"#, "connect"),
+        (r#", import: [{name: """@connect""", as: """@get"""}]"#, "get"),
         (
             r#", import: [{name: "@connect", as: "@http"}, {name: "ConnectHTTP", as: "Request"}]"#,
             "http",
@@ -113,6 +178,16 @@ fn validates_imports_and_directive_definitions() {
             "type Query { a: Int }",
             "INVALID_LINK_DIRECTIVE_USAGE",
         ),
+        (
+            r#", import: "@connect""#,
+            "type Query { a: Int }",
+            "INVALID_LINK_DIRECTIVE_USAGE",
+        ),
+        (
+            r#", import: {name: "@connect", as: "@get"}"#,
+            "type Query { a: Int }",
+            "INVALID_LINK_DIRECTIVE_USAGE",
+        ),
         ("", "type Query { a: Int @connect }", "INVALID_GRAPHQL"),
         (
             "",
@@ -128,6 +203,53 @@ fn validates_imports_and_directive_definitions() {
         let graph = connector("v2.13", "v0.4", imports, body);
         assert_errors_contain(compose_services(&[graph], None), &[ErrorMatcher::new().code(code)]);
     }
+}
+
+#[test]
+fn local_spec_definitions_must_be_compatible_and_private() {
+    for (body, code) in [
+        (
+            r#"directive @connect(fake: String) on FIELD_DEFINITION type Query { a: Int @connect(fake: "a") }"#,
+            "DIRECTIVE_DEFINITION_INVALID",
+        ),
+        (
+            r#"directive @connect(selection: String!, fake: String) on FIELD_DEFINITION type Query { a: Int }"#,
+            "DIRECTIVE_DEFINITION_INVALID",
+        ),
+        (
+            "input connect__SourceHTTP { baseURL: Int } type Query { a: Int }",
+            "TYPE_DEFINITION_INVALID",
+        ),
+        (
+            "type connect__JSONSelection { foo: Int } type Query { a: Int }",
+            "TYPE_DEFINITION_INVALID",
+        ),
+        (
+            "scalar connect__JSONSelection type Query { a: connect__JSONSelection }",
+            "INVALID_GRAPHQL",
+        ),
+        (
+            "input connect__ConnectBatch { maxSize: Int } type Query { a(batch: connect__ConnectBatch): Int }",
+            "INVALID_GRAPHQL",
+        ),
+    ] {
+        let graph = connector("v2.13", "v0.4", "", body);
+        assert_errors_contain(compose_services(&[graph], None), &[ErrorMatcher::new().code(code)]);
+    }
+    let graph = connector(
+        "v2.13",
+        "v0.4",
+        r#", import: [{name: "@connect", as: "@get"}, "JSONSelection"]"#,
+        r#"
+        scalar JSONSelection
+        directive @get(selection: JSONSelection!) on FIELD_DEFINITION
+        type Query { a: Int @get(selection: "$(1)") }
+    "#,
+    );
+    let result = compose_services(&[graph], None);
+    let sdl = assert_composition_success(&result).supergraph_sdl();
+    assert!(!sdl.contains("scalar JSONSelection"));
+    assert!(!sdl.contains("directive @get"));
 }
 
 #[test]

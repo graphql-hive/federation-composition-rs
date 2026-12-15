@@ -422,25 +422,12 @@ pub fn merge_links<'l>(links: impl IntoIterator<Item = &'l Link>) -> Vec<Link> {
 
 /// `parseLink(urlString, importString)`.
 pub fn parse_link(url_string: &str, import_string: &str) -> JsResult<Link> {
-    link_with_imports(parse_link_url(url_string), import_string)
-}
-
-fn link_with_imports(spec: LinkUrl, imports: &str) -> JsResult<Link> {
-    // connect also accepts graphql's single-value coercion for list arguments
-    let imports = if spec.identity == super::connect::IDENTITY && !imports.starts_with('[') {
-        if imports == "null" {
-            vec![]
-        } else {
-            parse_link_import(&format!("[{imports}]"))?
-        }
-    } else {
-        parse_link_import(imports)?
-    };
+    let spec = parse_link_url(url_string);
     Ok(Link {
         name: spec.name,
         version: spec.version,
         identity: spec.identity,
-        imports,
+        imports: parse_link_import(import_string)?,
     })
 }
 
@@ -456,14 +443,19 @@ pub fn parse_link_directive(directive: &ConstDirective) -> JsResult<Option<Link>
     };
     let spec = parse_link_url(url);
 
-    let import_arg = directive.arguments.iter().find(|arg| {
-        is_import_argument(arg) || (spec.identity == super::connect::IDENTITY && arg.name.value == "import")
-    });
-    let import_string = match import_arg {
-        Some(import_arg) => print(&import_arg.value),
-        None => "[]".to_string(),
+    let imports = if spec.identity == super::connect::IDENTITY {
+        super::connect::imports(directive, url, spec.version.as_deref())?
+    } else if let Some(arg) = directive.arguments.iter().find(|arg| is_import_argument(arg)) {
+        parse_link_import(&print(&arg.value))?
+    } else {
+        vec![]
     };
-    link_with_imports(spec, &import_string).map(Some)
+    Ok(Some(Link {
+        name: spec.name,
+        version: spec.version,
+        identity: spec.identity,
+        imports,
+    }))
 }
 
 fn is_url_argument(arg: &ConstArgument) -> bool {

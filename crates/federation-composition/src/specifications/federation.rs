@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use crate::utils::collections::IndexSet;
 
 use super::link::{parse_link, Link, LinkImport};
-use super::{inaccessible, tag};
+use super::{connect, inaccessible, tag};
 use crate::graphql::printer::print;
 use crate::utils::js::{JsError, JsResult};
 
@@ -758,6 +758,13 @@ pub fn detect_federation_version(type_defs: &Document) -> JsResult<DetectedFeder
                 _ => "undefined".to_string(),
             };
 
+            // connect imports were read from the ast. block strings aren't json5.
+            if url_string
+                .strip_prefix(connect::IDENTITY)
+                .is_some_and(|rest| rest.starts_with('/'))
+            {
+                continue;
+            }
             let import_string = match import_arg {
                 Some(import_arg) => print(&import_arg.value),
                 None => "[]".to_string(),

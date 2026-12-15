@@ -23,6 +23,7 @@ use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
 
 use crate::graphql::printer::print;
 use crate::graphql::type_node_info::TypeNodeInfo;
+use crate::specifications::connect;
 use crate::specifications::federation::{is_federation_link, FederationVersion};
 use crate::specifications::link::{Link, LinkImport, LinkImportKind};
 use crate::subgraph::helpers::print_output_type;
@@ -690,7 +691,8 @@ pub struct SubgraphState {
     /// If an operation type is defined, the subgraph provides that type.
     pub schema: SubgraphSchema,
     pub links: Vec<Link>,
-    pub connect: Option<Box<crate::specifications::connect::Connect>>,
+    /// The subgraph's connector applications until they are merged into the supergraph.
+    pub connect: Option<Box<connect::Connect>>,
     pub specs: SubgraphSpecs,
     pub federation: SubgraphFederation,
     /// Every type's name, kind and whether it is an `@interfaceObject`, in `types` order: what
@@ -900,7 +902,7 @@ pub fn create_subgraph_state_builder(
         .iter()
         // Reject federation links and links without directives
         .filter(|link| {
-            link.identity == crate::specifications::connect::IDENTITY
+            link.identity == connect::IDENTITY
                 || (!is_federation_link(link) && link.imports.iter().any(|im| im.kind == LinkImportKind::Directive))
         })
         .cloned()
@@ -1557,12 +1559,7 @@ fn scalar_type_definition(node: &ScalarTypeDefinition, b: &mut SubgraphStateBuil
 /// `Directive(node)`.
 fn directive(node: &DirectiveNode, b: &mut SubgraphStateBuilder, type_node_info: &TypeNodeInfo<'_>) -> JsResult<()> {
     if let Some(connect) = &mut b.state.connect {
-        if node.name.value == connect.names["@connect"]
-            || connect
-                .names
-                .get("@connect__connect")
-                .is_some_and(|name| node.name.value == *name)
-        {
+        if node.name.value == connect.name {
             if let Some(ty) = type_node_info.get_type_def() {
                 let name = b.root_type_names.rename_object_type(node_name(ty));
                 let field = type_node_info.get_field_def().map(|f| node_name(f).into());
@@ -1955,15 +1952,6 @@ pub fn clean_subgraph_state_from_link_spec(mut state: SubgraphState) -> Subgraph
     state.types.shift_remove("link__Import");
     state.types.shift_remove("link__Purpose");
     state.directives.shift_remove("link");
-    if let Some(connect) = &state.connect {
-        for (name, local) in &connect.names {
-            if name.starts_with('@') {
-                state.directives.shift_remove(local.as_str());
-            } else {
-                state.types.shift_remove(local.as_str());
-            }
-        }
-    }
     state
 }
 

@@ -1,16 +1,82 @@
 //! Apollo Connectors, linked separately from the federation spec.
 
 use super::federation::FederationVersion;
-use super::link::{parse_link_url, Link};
-use crate::graphql_core::{parse, Atom, Definition, Directive, Document, GraphQLError, Value};
+use super::link::{Link, LinkImport, LinkImportKind};
+use crate::graphql_core::{
+    is_type_definition_node, is_type_extension_node, parse, Atom, Definition, Directive, Document, GraphQLError,
+    InputValueDefinition, Type, Value,
+};
 use crate::subgraph::state::find_string_argument;
 use crate::utils::collections::IndexMap;
 
+/// The feature identity shared by all versions of Apollo Connectors.
 pub const IDENTITY: &str = "https://specs.apollo.dev/connect";
 
+fn invalid_link(message: impl Into<String>) -> GraphQLError {
+    GraphQLError::with_code(message, "INVALID_LINK_DIRECTIVE_USAGE")
+}
+
+/// Checks the original URL and reads import values without round-tripping GraphQL strings through JSON5.
+pub fn imports(directive: &Directive, url: &str, version: Option<&str>) -> Result<Vec<LinkImport>, GraphQLError> {
+    if !version.is_some_and(|v| url == format!("{IDENTITY}/{v}")) {
+        return Err(GraphQLError::with_code(
+            format!("Invalid connect @link url '{url}': expected '{IDENTITY}/vX.Y'."),
+            "INVALID_LINK_IDENTIFIER",
+        ));
+    }
+    let imports = match directive
+        .arguments
+        .iter()
+        .find(|arg| arg.name.value == "import")
+        .map(|a| &a.value)
+    {
+        None | Some(Value::Null(_)) => return Ok(vec![]),
+        Some(Value::List(list)) => &list.values,
+        _ => return Err(invalid_link("Connect @link imports must be a list.")),
+    };
+    let mut result = Vec::new();
+    for import in imports {
+        let (name, alias) = match import {
+            Value::String(s) => (&s.value, None),
+            Value::Object(object) => {
+                let field = |name: &str| object.fields.iter().find(|f| f.name.value == name).map(|f| &f.value);
+                let Some(Value::String(name)) = field("name") else {
+                    return Err(invalid_link("Expected a string name for the connect import."));
+                };
+                let alias = match field("as") {
+                    Some(Value::String(alias)) => Some(alias.value.clone()),
+                    None | Some(Value::Null(_)) => None,
+                    _ => return Err(invalid_link("Expected a string alias for the connect import.")),
+                };
+                (&name.value, alias)
+            }
+            _ => return Err(invalid_link("Expected a string or object for the connect import.")),
+        };
+        if alias
+            .as_ref()
+            .is_some_and(|a| a.starts_with('@') != name.starts_with('@'))
+        {
+            return Err(invalid_link(format!(
+                "The alias for \"{name}\" must be of the same kind."
+            )));
+        }
+        result.push(LinkImport {
+            name: name.clone(),
+            alias,
+            kind: if name.starts_with('@') {
+                LinkImportKind::Directive
+            } else {
+                LinkImportKind::Type
+            },
+        });
+    }
+    Ok(result)
+}
+
+/// Checks the connect version and its minimum declared federation version, regardless of link order.
 pub fn link_error(links: &[Link]) -> Option<GraphQLError> {
     let link = links.iter().find(|link| link.identity == IDENTITY)?;
-    let version = link.version.as_deref().unwrap_or_default();
+    let version = link.version.as_deref()?;
     let minimum = match version {
         "v0.1" => FederationVersion::V2_10,
         "v0.2" => FederationVersion::V2_11,
@@ -27,29 +93,29 @@ pub fn link_error(links: &[Link]) -> Option<GraphQLError> {
         .iter()
         .find(|l| l.identity == "https://specs.apollo.dev/federation")
         .and_then(|l| l.version.as_deref())
-        .and_then(|v| v.parse::<FederationVersion>().ok())
-        .unwrap_or(FederationVersion::V1_0);
-    (federation < minimum).then(|| {
-        GraphQLError::with_code(
-            format!(
-                "Connect spec {version} requires federation {} or later, but the subgraph links federation {}.",
-                minimum.as_str(),
-                federation.as_str()
-            ),
-            "INVALID_LINK_DIRECTIVE_USAGE",
-        )
-    })
+        .and_then(|v| v.parse::<FederationVersion>().ok());
+    let reason = match federation {
+        Some(v) if v >= minimum => return None,
+        Some(v) => format!("links federation {}", v.as_str()),
+        None => "does not link federation".to_string(),
+    };
+    Some(invalid_link(format!(
+        "Connect spec {version} requires federation {} or later, but the subgraph {reason}.",
+        minimum.as_str()
+    )))
 }
 
+/// The local connector directive name and the applications to encode for one subgraph.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Connect {
+    pub name: String,
     pub schema: Vec<Directive>,
     pub applications: Vec<(Atom, Option<Atom>, Directive)>,
-    pub names: IndexMap<&'static str, String>,
 }
 
 impl Connect {
-    pub fn new(link: &Link, document: &Document) -> Result<Self, GraphQLError> {
+    /// Resolves imports and separates the spec definitions from the subgraph's API types.
+    pub fn from_link(link: &Link, document: &mut Document) -> Result<(Self, Vec<Definition>), GraphQLError> {
         let schema = || {
             document.definitions.iter().flat_map(|def| match def {
                 Definition::SchemaDefinition(d) => d.directives.as_slice(),
@@ -57,13 +123,14 @@ impl Connect {
                 _ => &[],
             })
         };
-        let invalid = |message: String| GraphQLError::with_code(message, "INVALID_LINK_DIRECTIVE_USAGE");
+        let version = link
+            .version
+            .as_deref()
+            .ok_or_else(|| invalid_link("Missing connect version."))?;
+        let url = format!("{IDENTITY}/{version}");
         let directive = schema()
-            .find(|d| {
-                d.name.value == "link"
-                    && find_string_argument(d, "url").is_some_and(|url| parse_link_url(url).identity == IDENTITY)
-            })
-            .ok_or_else(|| invalid("Missing connect link.".into()))?;
+            .find(|d| d.name.value == "link" && find_string_argument(d, "url") == Some(url.as_str()))
+            .ok_or_else(|| invalid_link("Missing connect link."))?;
         let namespace = find_string_argument(directive, "as").unwrap_or("connect");
         let mut names = IndexMap::default();
         for name in [
@@ -82,6 +149,7 @@ impl Connect {
                     let local = i.alias.as_deref().unwrap_or(name);
                     local.strip_prefix('@').unwrap_or(local).to_string()
                 }
+                // the feature's own directive has the short form @connect (or @<as>)
                 None if name == "@connect" => namespace.to_string(),
                 None => format!("{namespace}__{}", name.trim_start_matches('@')),
             };
@@ -89,43 +157,38 @@ impl Connect {
                 || local.as_bytes()[0].is_ascii_digit()
                 || !local.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
             {
-                return Err(invalid(format!("Invalid connect element name \"{local}\".")));
+                return Err(invalid_link(format!("Invalid connect element name \"{local}\".")));
             }
             names.insert(name, local);
         }
         for (index, import) in link.imports.iter().enumerate() {
             if !names.contains_key(import.name.as_str()) {
-                return Err(invalid(format!("Cannot import unknown element \"{}\".", import.name)));
+                return Err(invalid_link(format!(
+                    "Cannot import unknown element \"{}\".",
+                    import.name
+                )));
             }
             if link.imports[..index].iter().any(|i| i.name == import.name) {
-                return Err(invalid(format!("Duplicate import of \"{}\".", import.name)));
+                return Err(invalid_link(format!("Duplicate import of \"{}\".", import.name)));
             }
         }
-        // the feature's own directive also has the short form @connect (or @<as>)
-        if !link.imports.iter().any(|i| i.name == "@connect") {
-            names.insert("@connect__connect", format!("{namespace}__connect"));
-        }
         let mut directive = directive.clone();
-        if link.version.as_deref() == Some("v0.1") {
-            for arg in &mut directive.arguments {
-                if arg.name.value == "url" {
-                    arg.value = Value::string(format!("{IDENTITY}/v0.2"));
-                }
+        let version = if version == "v0.1" { "v0.2" } else { version };
+        for arg in &mut directive.arguments {
+            if arg.name.value == "url" {
+                arg.value = Value::string(format!("{IDENTITY}/{version}"));
             }
         }
         let mut directives = vec![directive];
         directives.extend(schema().filter(|d| d.name.value == names["@source"]).cloned());
-        Ok(Self {
-            names,
+        let spec = Self {
+            name: names["@connect"].clone(),
             schema: directives,
             applications: vec![],
-        })
-    }
+        };
 
-    // rover 2.14.1 uses the same graphql definitions for all four versions. feature
-    // restrictions such as omitting http before v0.4 belong to connector validation.
-    pub fn definitions(&self) -> Result<Vec<Definition>, GraphQLError> {
-        let names = &self.names;
+        // rover 2.14.1 uses the same graphql definitions for all four versions. feature
+        // restrictions such as omitting http before v0.4 belong to connector validation.
         let mut definitions = parse(&format!(r#"
             scalar {url}
             scalar {selection}
@@ -153,13 +216,88 @@ impl Connect {
             source = names["@source"],
             connect = names["@connect"],
         ))?.definitions;
-        if let (Some(qualified), Some(Definition::DirectiveDefinition(connect))) =
-            (names.get("@connect__connect"), definitions.last())
-        {
-            let mut qualified_connect = connect.clone();
-            qualified_connect.name.value = qualified.into();
-            definitions.push(Definition::DirectiveDefinition(qualified_connect));
-        }
-        Ok(definitions)
+
+        replace_definitions(document, &mut definitions, &names["JSONSelection"])?;
+        Ok((spec, definitions))
     }
+}
+
+// move local definitions alongside injected ones before KnownTypeNamesRule runs.
+// api fields can't then resolve to spec types that disappear during composition.
+fn replace_definitions(
+    document: &mut Document,
+    definitions: &mut [Definition],
+    selection: &str,
+) -> Result<(), GraphQLError> {
+    let mut replaced = Vec::new();
+    for pos in (0..document.definitions.len()).rev() {
+        let local = &document.definitions[pos];
+        let directive = matches!(local, Definition::DirectiveDefinition(_));
+        if !directive && !is_type_definition_node(local.as_node_ref()) && !is_type_extension_node(local.as_node_ref()) {
+            continue;
+        }
+        let Some(index) = definitions
+            .iter()
+            .position(|d| d.name() == local.name() && matches!(d, Definition::DirectiveDefinition(_)) == directive)
+        else {
+            continue;
+        };
+        let expected = &definitions[index];
+        let valid = !replaced.contains(&index)
+            && match (expected, local) {
+                (Definition::ScalarTypeDefinition(_), Definition::ScalarTypeDefinition(_)) => true,
+                (Definition::InputObjectTypeDefinition(a), Definition::InputObjectTypeDefinition(b)) => {
+                    compatible_inputs(&a.fields, &b.fields, None)
+                }
+                (Definition::DirectiveDefinition(a), Definition::DirectiveDefinition(b)) => {
+                    b.locations.iter().all(|loc| a.locations.contains(loc))
+                        && compatible_inputs(&a.arguments, &b.arguments, Some(selection))
+                }
+                _ => false,
+            };
+        if !valid {
+            let name = &expected.name().expect("named spec definition").value;
+            return Err(if directive {
+                GraphQLError::with_code(
+                    format!("Invalid definition for directive \"@{name}\": incompatible with the connect spec."),
+                    "DIRECTIVE_DEFINITION_INVALID",
+                )
+            } else {
+                GraphQLError::with_code(
+                    format!("Invalid definition for type \"{name}\": incompatible with the connect spec."),
+                    "TYPE_DEFINITION_INVALID",
+                )
+            });
+        }
+        replaced.push(index);
+        definitions[index] = document.definitions.remove(pos);
+    }
+    Ok(())
+}
+
+fn compatible_inputs(
+    expected: &[InputValueDefinition],
+    local: &[InputValueDefinition],
+    selection: Option<&str>,
+) -> bool {
+    let required = expected.iter().filter(|arg| matches!(arg.ty, Type::NonNull(_)));
+    for arg in required {
+        if !local.iter().any(|l| l.name == arg.name) {
+            return false;
+        }
+    }
+    local.iter().all(|provided| {
+        let Some(original) = expected.iter().find(|arg| arg.name == provided.name) else {
+            return false;
+        };
+        let (expected, actual) = match (&original.ty, &provided.ty) {
+            (Type::NonNull(a), Type::NonNull(b)) => (a.ty.as_ref(), b.ty.as_ref()),
+            (Type::NonNull(_), _) => return false,
+            (a, Type::NonNull(b)) => (a, b.ty.as_ref()),
+            types => types,
+        };
+        let string_selection =
+            selection.is_some_and(|name| *expected == Type::named(name) && *actual == Type::named("String"));
+        (expected == actual || string_selection) && original.default_value == provided.default_value
+    })
 }

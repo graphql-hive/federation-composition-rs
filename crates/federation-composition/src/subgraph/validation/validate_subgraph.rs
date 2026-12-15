@@ -141,18 +141,22 @@ pub fn validate_subgraph(
     internal: Option<&InternalOptions>,
 ) -> JsResult<Vec<GraphQLError>> {
     clean_subgraph_type_defs_from_subgraph_spec(subgraph.type_defs);
-    let type_defs: &Document = subgraph.type_defs;
+    let mut connect_definitions = Vec::new();
     if let Some(link) = state_builder
         .state
         .links
         .iter()
         .find(|l| l.identity == connect::IDENTITY)
     {
-        match connect::Connect::new(link, type_defs) {
-            Ok(spec) => state_builder.state.connect = Some(Box::new(spec)),
+        match connect::Connect::from_link(link, subgraph.type_defs) {
+            Ok((spec, definitions)) => {
+                state_builder.state.connect = Some(Box::new(spec));
+                connect_definitions = definitions;
+            }
             Err(error) => return Ok(vec![enrich_error_with_subgraph_name(error, subgraph.name)]),
         }
     }
+    let type_defs: &Document = subgraph.type_defs;
 
     // PERF: parsed once (`LINK_SPEC_DEFINITIONS`) instead of on every call; the TS parses a
     // constant string, so every call sees the same definitions.
@@ -278,10 +282,7 @@ pub fn validate_subgraph(
                 )]);
             }
         }
-        full_definitions.extend(connect.definitions()?.into_iter().filter(|def| match def {
-            Definition::DirectiveDefinition(d) => !state.directives.contains_key(&d.name.value),
-            _ => !def.name().is_some_and(|name| state.types.contains_key(&name.value)),
-        }));
+        full_definitions.extend(connect_definitions);
     }
 
     // validate built subgraph state
