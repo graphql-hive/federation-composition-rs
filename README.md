@@ -17,8 +17,9 @@ standalone library.
 - [Hive Router documentation](https://the-guild.dev/graphql/hive/docs/router)
 
 It is a port of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition),
-the open source composition library by [The Guild](https://the-guild.dev) ("upstream"). The port
-produces the same supergraph SDL byte for byte and the same errors (message, `extensions.code` and
+the open source composition library by [The Guild](https://the-guild.dev) ("upstream"). Apart from
+[Apollo Connectors](#apollo-connectors), which upstream rejects, the port produces the same
+supergraph SDL byte for byte and the same errors (message, `extensions.code` and
 order) as the TypeScript library at the upstream release recorded in [`UPSTREAM`](UPSTREAM)
 (v0.28.0). This is checked on every pull request and every week against every composition upstream's
 own test suite performs (see [Correctness](#correctness) and [Staying in sync with upstream](#staying-in-sync-with-upstream)).
@@ -41,7 +42,7 @@ currently rejected with `UNKNOWN_FEDERATION_LINK_VERSION`.
 | v2.7    | Progressive `@override` (`label`)                                                               |    ✅     |
 | v2.8    | `@context`, `@fromContext`                                                                      |    ✅     |
 | v2.9    | `@cost`, `@listSize`                                                                            |    ✅     |
-| v2.10   | Apollo Connectors (`@link` to `https://specs.apollo.dev/connect`), any version                  |    ❌     |
+| v2.10   | [Apollo Connectors](#apollo-connectors) (`@connect`, `@source`)                                 | v0.1-v0.4 |
 | v2.11   | No new federation directives                                                                    |    ✅     |
 | v2.12   | `@cacheTag`                                                                                     |    ❌     |
 | v2.13   | No new federation directives                                                                    |    ✅     |
@@ -49,6 +50,36 @@ currently rejected with `UNKNOWN_FEDERATION_LINK_VERSION`.
 | v2.15+  | Not accepted                                                                                    |    ❌     |
 
 The supergraph links join v0.3 up to v2.6, v0.4 for v2.7 and v0.5 from v2.8.
+
+### Apollo Connectors
+
+Subgraphs that link `https://specs.apollo.dev/connect/v0.1` to `v0.4` compose by default.
+Each subgraph must also link at least the federation version below:
+
+| Connect spec       | v0.1  | v0.2  | v0.3  | v0.4  |
+| ------------------ | ----- | ----- | ----- | ----- |
+| Minimum federation | v2.10 | v2.11 | v2.12 | v2.13 |
+
+Rover silently upgrades a lower federation version. This library reports
+`INVALID_LINK_DIRECTIVE_USAGE` if the federation link is missing or below the minimum.
+Connect v0.5 and above fail with `UNSUPPORTED_FEATURE`. A connector subgraph can override a
+field of a regular subgraph. Overriding a field of a connector subgraph fails with
+`OVERRIDE_ON_CONNECTOR`.
+
+The supergraph uses Apollo's connector encoding. The SDL is semantically equivalent to Rover
+2.14.1's, not byte-identical. The public schema contains no connector metadata. Validation uses
+Apollo's error codes (`GRAPHQL_ERROR` for Rover's `GRAPH_QL_ERROR`), with Hive's own messages
+and no warnings or hints.
+
+Satisfiability follows what [Hive Router](https://the-guild.dev/graphql/hive/docs/router) can
+plan. These cases can fail with `SATISFIABILITY_ERROR` even when Rover accepts them:
+
+- A connector supplies a field on the way to an entity, but the router cannot fetch it again
+  to satisfy `@requires` (see the [inventory fixture](crates/federation-composition/tests/fixtures/connectors/inventory)).
+- A query needs a root connector to resolve an entity by key, but all its keys have
+  `resolvable: false`. Apollo's v0.4 expansion treats those keys as resolvable.
+- A nested selection supplies a field on one path but not another, for example
+  `early { id color } late { id }` when the query asks for `late { color }`.
 
 ## Packages
 
@@ -124,7 +155,7 @@ It runs the native Node-API addon (`@graphql-hive/federation-composition-napi`) 
 a binary (Linux x64/arm64 with glibc, macOS arm64) and the WebAssembly build
 (`@graphql-hive/federation-composition-wasm`) everywhere else; its `backend` export says which.
 Either can also be installed on its own. All three packages have the same API: `composeServices` and `composeServicesWithContracts`, on each
-subgraph's SDL as a string. They compose the same supergraph SDL as
+subgraph's SDL as a string. Without connectors they compose the same supergraph SDL as
 `@theguild/federation-composition`, byte for byte, with the same errors.
 
 ```js
@@ -196,9 +227,9 @@ Three independent checks show that the port behaves like the TypeScript:
    and on building and validating the 1,966 schemas in the conformance corpus
    ([`tests/graphql_core/schema_differential.rs`](crates/federation-composition/tests/graphql_core/schema_differential.rs)).
 
-A deliberate divergence from upstream would be listed, with its reason, in
-[`conformance/known-exceptions.json`](conformance/known-exceptions.json) (empty today). Upstream's
-recorded outputs are never edited.
+Deliberate differences in the corpus are listed, with their reasons, in
+[`conformance/known-exceptions.json`](conformance/known-exceptions.json) (empty at v0.28.0).
+Upstream's recorded outputs are never edited.
 
 ## Staying in sync with upstream
 

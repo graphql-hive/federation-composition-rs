@@ -92,6 +92,12 @@ everything below follows it.
    with the reason; the check fails on entries that are no longer needed, so remove them as soon
    as they are.
 
+   **Apollo Connectors are a deliberate divergence.** Upstream rejects connectors; this library
+   [composes them](../README.md#apollo-connectors). Starting with v0.29, upstream's suite includes
+   connector-rejection cases. On sync, list each differing case's `id` from
+   `target/corpus-mismatches.jsonl` in [`conformance/known-exceptions.json`](../conformance/known-exceptions.json)
+   with that reason. Do not port the rejection into the composer.
+
 5. **Bump `UPSTREAM`** to `vX.Y.Z`, and update the dates and counts in PORTING.md's "Verification"
    table. Run `pnpm conformance` once more with no argument: it now checks the new release.
 

@@ -1,7 +1,8 @@
 # Contributing
 
 This repository is a Rust port of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition)
-("upstream"). The port must behave exactly like upstream at the release recorded in
+("upstream"). Apart from [Apollo Connectors](README.md#apollo-connectors), the port must behave
+exactly like upstream at the release recorded in
 [`UPSTREAM`](UPSTREAM): same supergraph SDL byte for byte, same errors, same results from every
 exported function. Read [crates/PORTING.md](crates/PORTING.md) before changing anything under
 `crates/`: it is the porting guide, and its rules (never edit a test to make it pass, mirror
@@ -35,7 +36,9 @@ You need:
 - Optionally **binaryen** (`wasm-opt`), for a smaller and faster WebAssembly build.
 - **Node.js** at the version in [`.node-version`](.node-version), and **pnpm** at the version in
   `package.json`'s `packageManager` (`corepack enable` provides it).
-- **git** and network access: the conformance check fetches upstream.
+- **git** and network access: the conformance check fetches upstream. During development, Cargo
+  fetches `hive-connectors` from `lib/hive-connectors` in [Hive Router](https://github.com/graphql-hive/router),
+  a git dependency pinned to a revision in [Cargo.toml](Cargo.toml).
 
 Then:
 
@@ -65,6 +68,22 @@ pnpm install
 
 On a fresh clone, run them in this order: `pnpm install`, `pnpm conformance`, the two corpus
 generators, then `cargo test --workspace`.
+
+### Connector validation corpus
+
+The [278 connector validation cases](crates/federation-composition/tests/fixtures/connectors/validation)
+are checked in. You only need Rover on `PATH` to regenerate them. To add a case, put a single
+`.graphql` file in that directory and run from the repository root:
+
+```sh
+node crates/federation-composition/tests/fixtures/connectors/validation/capture.mts
+```
+
+The script runs `rover supergraph compose` with federation 2.14.1 and `--elv2-license accept`.
+It writes the error codes to each file's first line and moves the file under the first code or
+`OK`. It records `GRAPH_QL_ERROR` as `GRAPHQL_ERROR`. The [test](crates/federation-composition/tests/suite/connectors/validation.rs)
+skips Rover's `INTERNAL_ERROR` cases and expects `INVALID_LINK_DIRECTIVE_USAGE` where Rover
+silently upgrades the federation version.
 
 ### Minimum supported Rust version
 
@@ -142,6 +161,10 @@ The Node-API
 addon is published for `linux-x64-gnu`, `linux-arm64-gnu` (built on Ubuntu 24.04, so glibc 2.39 or
 later) and `darwin-arm64`, each in its own package (`packages/federation-composition-napi-<platform>`), which the main
 package lists as optional dependencies so that npm installs only the matching one.
+
+**Before publishing**, switch `hive-connectors` in the root [Cargo.toml](Cargo.toml) from the
+pinned git revision to its crates.io release, update `Cargo.lock` and remove the
+`graphql-hive/router` entry from `allow-git` in [deny.toml](deny.toml).
 
 How a release goes:
 
