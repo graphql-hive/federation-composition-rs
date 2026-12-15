@@ -1321,5 +1321,105 @@ mod interface_object_composition {
                     .code("OVERRIDE_COLLISION_WITH_ANOTHER_DIRECTIVE")],
             );
         }
+
+        fn shareable_field_shared_by_multiple_interface_object_subgraphs(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject", "@shareable"]
+              )
+
+            type Query {
+              items: [Item]
+            }
+
+            interface Item @key(fields: "id") {
+              id: ID!
+            }
+
+            type Book implements Item @key(fields: "id") {
+              id: ID!
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject", "@shareable"]
+              )
+
+            type Item @interfaceObject @key(fields: "id") {
+              id: ID!
+              name: String @shareable
+            }
+          "#).unwrap()),
+                service("c", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject", "@shareable"]
+              )
+
+            type Item @interfaceObject @key(fields: "id") {
+              id: ID!
+              name: String @shareable
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_success(&result, None).unwrap();
+        }
+
+        fn interface_object_type_marked_shareable_in_multiple_subgraphs(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject", "@shareable"]
+              )
+
+            type Query {
+              items: [Item]
+            }
+
+            interface Item @key(fields: "id") {
+              id: ID!
+            }
+
+            type Book implements Item @key(fields: "id") {
+              id: ID!
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject", "@shareable"]
+              )
+
+            type Item @interfaceObject @key(fields: "id") @shareable {
+              id: ID!
+              name: String
+            }
+          "#).unwrap()),
+                service("c", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject", "@shareable"]
+              )
+
+            type Item @interfaceObject @key(fields: "id") @shareable {
+              id: ID!
+              name: String
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_success(&result, None).unwrap();
+        }
     }
 }
