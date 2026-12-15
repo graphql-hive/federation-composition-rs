@@ -7,10 +7,11 @@ use crate::supergraph::composition::object_type::ObjectTypeState;
 use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
+use crate::utils::format::and_list;
 use crate::utils::js::{JsError, JsResult};
 
 /// `InterfaceFieldNoImplementationRule(context, supergraph)`.
-/// Visitor callbacks: `ObjectType`.
+/// Visitor callbacks: `ObjectType`, `InterfaceType`.
 pub struct InterfaceFieldNoImplementationRule<'s> {
     supergraph: &'s SupergraphState,
 }
@@ -117,6 +118,58 @@ impl<'s> SupergraphVisitor<'s> for InterfaceFieldNoImplementationRule<'s> {
 
         Ok(())
     }
+
+    fn interface_type(
+        &mut self,
+        cx: &mut SupergraphValidationContext,
+        interface_type_state: &'s InterfaceTypeState,
+    ) -> JsResult<()> {
+        // An interface implementing an interface has to define all fields of the implemented interface.
+        // Fields added by @interfaceObject are not added to the implementing interfaces, so they may be missing.
+        for interface_name in &interface_type_state.interfaces {
+            let Some(implemented_interface_state) = self.supergraph.interface_types.get(interface_name.as_str()) else {
+                // Covered by other rules
+                continue;
+            };
+
+            for (field_name, implemented_field_state) in &implemented_interface_state.fields {
+                if interface_type_state.fields.contains_key(field_name.as_str()) {
+                    continue;
+                }
+
+                let declared_in = cx.graph_ids_to_names(implemented_field_state.by_graph.keys())?;
+                let implemented_in = cx.graph_ids_to_names(
+                    interface_type_state
+                        .by_graph
+                        .iter()
+                        .filter(|(_, interface_state_in_graph)| {
+                            interface_state_in_graph.interfaces.contains(interface_name)
+                        })
+                        .map(|(graph, _)| graph),
+                )?;
+
+                cx.report_error(GraphQLError::with_code(
+                    format!(
+                        "Interface field \"{interface_name}.{field_name}\" is declared in {} but type \"{}\", which implements \"{interface_name}\" only in {} does not have field \"{field_name}\".",
+                        print_subgraph_names(&declared_in),
+                        interface_type_state.name,
+                        print_subgraph_names(&implemented_in),
+                    ),
+                    "INTERFACE_FIELD_NO_IMPLEM",
+                ));
+            }
+        }
+
+        Ok(())
+    }
+}
+
+fn print_subgraph_names(names: &[String]) -> String {
+    format!(
+        "{} {}",
+        if names.len() == 1 { "subgraph" } else { "subgraphs" },
+        and_list(names, false, Some("\""))
+    )
 }
 
 /// What `getTypeFromSupergraph` found: the callers only distinguish an interface from the

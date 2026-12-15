@@ -1485,5 +1485,54 @@ mod interface_object_composition {
 
             hive_federation_composition::__internal::compose::assert_composition_success(&result, None).unwrap();
         }
+
+        fn interface_object_field_must_be_implemented_by_interfaces_implementing_the_interface(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject"]
+              )
+
+            type Query {
+              nodes: [Node]
+            }
+
+            interface Node @key(fields: "id") {
+              id: ID!
+            }
+
+            interface Item implements Node {
+              id: ID!
+            }
+
+            type Book implements Node & Item @key(fields: "id") {
+              id: ID!
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject"]
+              )
+
+            type Node @interfaceObject @key(fields: "id") {
+              id: ID!
+              createdAt: String
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+            assert_errors_equal(
+                result.errors(),
+                // Apollo prints an empty list of subgraphs after "is declared in", so we only match the rest of the message
+                &[ErrorMatcher::new()
+                    .message_containing(r#"but type "Item", which implements "Node" only in subgraph "a" does not have field "createdAt"."#)
+                    .code("INTERFACE_FIELD_NO_IMPLEM")],
+            );
+        }
     }
 }
