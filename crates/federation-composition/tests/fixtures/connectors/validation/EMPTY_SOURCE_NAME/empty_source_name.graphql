@@ -1,0 +1,8 @@
+# rover 2.14.1: ["EMPTY_SOURCE_NAME"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+  @source(name: "", http: { baseURL: "https://e.com" })
+type Query {
+  a: String @connect(http: { GET: "https://e.com" }, selection: "$")
+}

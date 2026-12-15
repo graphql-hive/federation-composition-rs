@@ -1,0 +1,11 @@
+# rover 2.14.1: ["ENTITY_RESOLVER_ARGUMENT_MISMATCH"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  item(id: String!): Item @connect(entity: true, http: { GET: "https://e.com/{$args.id}" }, selection: "id name")
+}
+type Item @key(fields: "id") {
+  id: ID!
+  name: String
+}

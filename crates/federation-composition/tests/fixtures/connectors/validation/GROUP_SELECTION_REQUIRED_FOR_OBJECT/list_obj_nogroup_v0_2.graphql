@@ -1,0 +1,14 @@
+# rover 2.14.1: ["GROUP_SELECTION_REQUIRED_FOR_OBJECT"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.2", import: ["@connect", "@source"])
+type Query {
+  items: [Item] @connect(http: { GET: "https://e.com" }, selection: "id subs")
+}
+type Item {
+  id: ID
+  subs: [Sub]
+}
+type Sub {
+  id: ID
+}

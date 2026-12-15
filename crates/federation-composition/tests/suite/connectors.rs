@@ -6,6 +6,7 @@ use hive_federation_composition::graphql_core::strip_ignored_characters;
 mod paths;
 mod rover;
 mod satisfiability;
+mod validation;
 
 fn connector(federation: &str, version: &str, imports: &str, body: &str) -> ServiceDefinition {
     let federation = if federation.is_empty() {

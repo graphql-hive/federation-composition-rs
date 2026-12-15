@@ -1,0 +1,10 @@
+# rover 2.14.1: ["KEY_INVALID_FIELDS"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", as: "connect")
+type Query {
+  i: I @connect(http: { GET: "https://x" }, selection: "id")
+}
+type I @key(fields: "other") {
+  id: ID
+}

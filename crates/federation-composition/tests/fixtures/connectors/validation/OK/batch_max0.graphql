@@ -1,0 +1,12 @@
+# rover 2.14.1: []
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  items: [Item] @connect(http: { GET: "https://e.com" }, selection: "id")
+}
+type Item
+  @key(fields: "id")
+  @connect(http: { POST: "https://e.com", body: "$batch.id" }, batch: { maxSize: 0 }, selection: "id") {
+  id: ID!
+}

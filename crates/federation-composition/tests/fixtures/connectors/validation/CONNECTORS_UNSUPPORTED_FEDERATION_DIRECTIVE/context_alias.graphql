@@ -1,0 +1,7 @@
+# rover 2.14.1: ["CONNECTORS_UNSUPPORTED_FEDERATION_DIRECTIVE"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: [{ name: "@context", as: "@ctx" }, "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  a: String @connect(http: { GET: "https://e.com" }, selection: "$")
+}

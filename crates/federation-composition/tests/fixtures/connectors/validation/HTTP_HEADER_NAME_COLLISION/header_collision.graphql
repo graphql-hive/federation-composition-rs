@@ -1,0 +1,11 @@
+# rover 2.14.1: ["HTTP_HEADER_NAME_COLLISION"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  a: String
+    @connect(
+      http: { headers: [{ name: "X", value: "x" }, { name: "x", from: "y" }], GET: "https://e.com" }
+      selection: "$"
+    )
+}
