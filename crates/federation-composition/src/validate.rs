@@ -331,6 +331,7 @@ fn validate_subgraphs(
 
     let mut subgraph_state_builders: IndexMap<Atom, SubgraphStateBuilder> = IndexMap::default();
     let mut subgraph_errors: Vec<GraphQLError> = Vec::new();
+    let mut connector_errors = Vec::new();
     let unique_ids = {
         let mut ids = IndexSet::<&str>::default();
         rest.iter().all(|(id, ..)| ids.insert(id.as_str()))
@@ -350,9 +351,10 @@ fn validate_subgraphs(
                 &mut builder,
                 federation,
                 internal,
+                &mut connector_errors,
             )?);
             drop(document);
-            if subgraph_errors.is_empty() {
+            if subgraph_errors.is_empty() && connector_errors.is_empty() {
                 merge(builder, has_connect)?;
             } else {
                 subgraph_state_builders.insert(id.into(), builder);
@@ -383,10 +385,14 @@ fn validate_subgraphs(
                 builder,
                 federation,
                 internal,
+                &mut connector_errors,
             )?);
         }
     }
 
+    if !connector_errors.is_empty() {
+        return Ok(Err(connector_errors));
+    }
     Ok(Ok(ValidatedSubgraphs {
         subgraph_errors,
         detected_federation_spec,

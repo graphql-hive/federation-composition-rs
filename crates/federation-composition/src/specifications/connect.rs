@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use hive_connectors::{ConnectVersion, Connector, ConnectorPosition, Diagnostic, Source};
+use hive_connectors::validation::{self, Directives, Location, Severity};
+use hive_connectors::{ConnectVersion, Connector, ConnectorPosition, Source};
 use serde_json::Value as Json;
 
 use super::federation::FederationVersion;
@@ -14,6 +15,8 @@ use crate::graphql_core::{
 };
 use crate::subgraph::helpers::named_type_from_type_node;
 use crate::subgraph::state::find_string_argument;
+use crate::subgraph::validation::validation_context::SubgraphValidationContext;
+use crate::supergraph::validation::rules::satisfiablity::connectors::connector_schema;
 use crate::utils::collections::IndexMap;
 
 /// The feature identity shared by all versions of Apollo Connectors.
@@ -132,6 +135,7 @@ pub struct Connect {
     pub version: ConnectVersion,
     /// The local name of `@connect`, without the `@` prefix.
     pub name: String,
+    source_imported: bool,
     /// The subgraph's Connect link followed by its source directives in declaration order.
     pub schema: Vec<Directive>,
     /// Each connector's parent type, optional field name and directive application.
@@ -227,6 +231,8 @@ impl Connect {
         let spec = Self {
             version: declared_version,
             name: names["@connect"].clone(),
+            source_imported: find_string_argument(&directives[0], "as").is_some()
+                || link.imports.iter().any(|i| i.name == "@source"),
             schema: directives,
             applications: vec![],
             sources: BTreeMap::new(),
@@ -268,19 +274,40 @@ impl Connect {
     }
 
     /// Compiles the directives collected by the subgraph visitor, reporting each failure separately.
-    pub fn compile(&mut self, errors: &mut Vec<GraphQLError>) {
-        let diagnostic = |e: Diagnostic| GraphQLError::with_code(e.message, e.code);
+    /// Validates the original applications against the local schema before GraphQL defaults are applied.
+    pub fn validate(&mut self, cx: &SubgraphValidationContext<'_>, definitions: &[Definition]) -> Vec<GraphQLError> {
+        let state = &cx.state_builder.state;
+        let roots = &cx.state_builder.root_type_names;
+        let original = |name: &str| match name {
+            "Query" => roots.query.clone(),
+            "Mutation" => roots.mutation.clone(),
+            "Subscription" => roots.subscription.clone(),
+            _ => name.to_owned(),
+        };
+        let mut directives = Directives {
+            source_imported: self.source_imported,
+            federation_imports: state.federation.imports.iter().map(|i| i.name.clone()).collect(),
+            ..Directives::default()
+        };
+        for (name, ty) in cx.get_subgraph_object_or_interface_types() {
+            let keys: Vec<_> = ty
+                .directives
+                .iter()
+                .filter(|d| cx.is_available_federation_directive("key", &d.name.value))
+                .map(|d| d.name.value.to_string())
+                .collect();
+            if keys.iter().any(|k| k != "key") {
+                directives
+                    .key_names
+                    .insert(roots.rename_object_type(name).to_owned(), keys);
+            }
+        }
+        let mut errors = Vec::new();
         for directive in self.schema.iter().skip(1) {
-            match arguments(directive).and_then(|args| Source::compile(self.version, args).map_err(diagnostic)) {
-                Ok(source) => {
-                    self.sources.insert(source.name.clone(), source.into());
-                }
+            match arguments(directive, definitions) {
+                Ok(args) => directives.sources.push(args),
                 Err(mut error) => {
-                    let name = find_string_argument(directive, "name").unwrap_or_default();
-                    error.message = format!(
-                        "`@{}(name: {name:?})` on schema: {}",
-                        directive.name.value, error.message
-                    );
+                    error.message = format!("`@{}` on schema: {}", directive.name.value, error.message);
                     errors.push(error);
                 }
             }
@@ -290,44 +317,112 @@ impl Connect {
                 type_name: ty.to_string(),
                 field_name: field.as_ref().map(ToString::to_string),
             };
-            match arguments(directive)
-                .and_then(|args| Connector::compile(self.version, position, args).map_err(diagnostic))
-            {
-                Ok(connector) => self.connectors.push(connector.into()),
+            match arguments(directive, definitions) {
+                Ok(args) => directives.connectors.push((position, args)),
                 Err(mut error) => {
-                    let coordinate = field.as_ref().map_or_else(|| ty.to_string(), |f| format!("{ty}.{f}"));
+                    let coordinate = field
+                        .as_ref()
+                        .map_or_else(|| original(ty), |f| format!("{}.{f}", original(ty)));
                     error.message = format!("`@{}` on `{coordinate}`: {}", directive.name.value, error.message);
                     errors.push(error);
                 }
             }
         }
+        if !errors.is_empty() {
+            return errors;
+        }
+        let schema = match connector_schema(state, self) {
+            Ok(schema) => schema,
+            Err(error) => return vec![error],
+        };
+        let result = validation::validate(&schema, directives);
+        for source in result.sources {
+            self.sources.insert(source.name.clone(), Arc::new(source));
+        }
+        self.connectors = result.connectors.into_iter().map(Arc::new).collect();
+        for diagnostic in result.diagnostics {
+            if diagnostic.severity() != Severity::Error {
+                continue;
+            }
+            let coordinate = match diagnostic.location.as_deref() {
+                Some(Location::Connector(_, position)) => {
+                    let mut name = original(&position.type_name);
+                    if let Some(field) = &position.field_name {
+                        name.push('.');
+                        name.push_str(field);
+                    }
+                    format!("`@{}` on `{name}`", self.name)
+                }
+                Some(Location::Source(index)) => {
+                    let source = &self.schema[index + 1];
+                    let name = find_string_argument(source, "name").unwrap_or_default();
+                    format!("`@{}(name: {name:?})` on schema", source.name.value)
+                }
+                Some(Location::Field(ty, field)) => format!("`{}.{field}`", original(ty)),
+                Some(Location::Type(ty)) => format!("`{}`", original(ty)),
+                Some(Location::Key(ty, _)) => format!("`@key` on `{}`", original(ty)),
+                _ => {
+                    errors.push(GraphQLError::with_code(diagnostic.message, diagnostic.code));
+                    continue;
+                }
+            };
+            let reason = diagnostic
+                .message
+                .split_once(": ")
+                .map_or(diagnostic.message.as_str(), |(_, s)| s);
+            let argument = diagnostic.argument.map_or(String::new(), |a| format!("{a}: "));
+            errors.push(GraphQLError::with_code(
+                format!("{coordinate}: {argument}{reason}"),
+                diagnostic.code,
+            ));
+        }
+        errors
     }
 }
 
-fn arguments(directive: &Directive) -> Result<Json, GraphQLError> {
-    fn json(value: &Value) -> Result<Json, GraphQLError> {
-        let invalid = || GraphQLError::with_code("Invalid connector argument.", "GRAPHQL_ERROR");
+fn arguments(directive: &Directive, definitions: &[Definition]) -> Result<Json, GraphQLError> {
+    fn json(value: &Value, code: &'static str) -> Result<Json, GraphQLError> {
+        let invalid = || GraphQLError::with_code("Invalid connector argument.", code);
         Ok(match value {
             Value::String(s) => s.value.clone().into(),
-            Value::Enum(e) => e.value.to_string().into(),
             Value::Boolean(b) => b.value.into(),
             Value::Int(i) => Json::Number(i.value.parse().map_err(|_| invalid())?),
             Value::Float(f) => Json::Number(f.value.parse().map_err(|_| invalid())?),
-            Value::List(list) => Json::Array(list.values.iter().map(json).collect::<Result<_, _>>()?),
+            Value::List(list) => Json::Array(list.values.iter().map(|v| json(v, code)).collect::<Result<_, _>>()?),
             Value::Object(obj) => Json::Object(
                 obj.fields
                     .iter()
-                    .map(|f| Ok((f.name.value.to_string(), json(&f.value)?)))
+                    .map(|f| {
+                        let code = if f.name.value == "headers" {
+                            "INVALID_HEADER"
+                        } else {
+                            code
+                        };
+                        Ok((f.name.value.to_string(), json(&f.value, code)?))
+                    })
                     .collect::<Result<_, GraphQLError>>()?,
             ),
             Value::Null(_) => Json::Null,
-            Value::Variable(_) => return Err(invalid()),
+            Value::Enum(_) | Value::Variable(_) => return Err(invalid()),
         })
     }
+    // unknown arguments belong to graphql validation, after connector validation
+    let definition = definitions.iter().find_map(|d| match d {
+        Definition::DirectiveDefinition(def) if def.name == directive.name => Some(def),
+        _ => None,
+    });
     directive
         .arguments
         .iter()
-        .map(|a| Ok((a.name.value.to_string(), json(&a.value)?)))
+        .filter(|a| definition.is_none_or(|def| def.arguments.iter().any(|arg| arg.name == a.name)))
+        .map(|a| {
+            let code = match a.name.value.as_str() {
+                "name" => "INVALID_SOURCE_NAME",
+                "entity" => "INVALID_GRAPHQL",
+                _ => "GRAPHQL_ERROR",
+            };
+            Ok((a.name.value.to_string(), json(&a.value, code)?))
+        })
         .collect::<Result<_, _>>()
         .map(Json::Object)
 }

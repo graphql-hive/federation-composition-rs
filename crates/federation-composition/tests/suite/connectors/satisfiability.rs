@@ -221,6 +221,39 @@ fn compilation_reports_each_directive_without_satisfiability() {
 }
 
 #[test]
+fn connector_errors_precede_ordinary_errors_across_subgraphs() {
+    let posts = connector(
+        "v2.13",
+        "v0.4",
+        r#", import: [{name: "@connect", as: "@fetch"}]"#,
+        r#"
+        schema { query: Root }
+        type Root { a: Int @fetch(source: "api", http: {GET: "/a"}, selection: "$") }
+        "#,
+    );
+    let catalog = service("catalog", graphql("type Query { product: Missing }"));
+    let mut reviews = connector("v2.13", "v0.4", "", "type Query { rating: Int }");
+    reviews.name = "reviews".into();
+    // rover reports both connector errors but not the missing type or the source import warning
+    for graphs in [
+        [catalog.clone(), posts.clone(), reviews.clone()],
+        [posts, reviews, catalog],
+    ] {
+        assert_errors_equal(
+            compose_services(&graphs, None),
+            &[
+                ErrorMatcher::new()
+                    .code("NO_SOURCES_DEFINED")
+                    .message_containing("[posts] `@fetch` on `Root.a`"),
+                ErrorMatcher::new()
+                    .code("CONNECTORS_UNRESOLVED_FIELD")
+                    .message_containing("[reviews] `Query.rating`"),
+            ],
+        );
+    }
+}
+
+#[test]
 fn compilation_diagnostics_are_composition_errors() {
     // rover 2.14.1 rejects the methodless request and the ftp source with these codes
     for (body, code) in [

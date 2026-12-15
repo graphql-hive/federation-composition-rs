@@ -125,12 +125,15 @@ fn highest_linked_version_in_both_graph_orders() {
 
 #[test]
 fn qualified_connect_is_not_the_feature_directive() {
-    for (imports, name) in [("", "connect__connect"), (r#", as: "rest""#, "rest__connect")] {
+    for (imports, local, name) in [
+        ("", "connect", "connect__connect"),
+        (r#", as: "rest""#, "rest", "rest__connect"),
+    ] {
         let graph = connector(
             "v2.13",
             "v0.4",
             imports,
-            &format!(r#"type Query {{ a: Int @{name}(selection: "$(1)") }}"#),
+            &format!(r#"type Query {{ a: Int @{local}(selection: "$(1)") @{name}(selection: "$(1)") }}"#),
         );
         assert_errors_equal(
             compose_services(&[graph], None),
@@ -216,7 +219,7 @@ fn validates_imports_and_directive_definitions() {
             "type Query { a: Int }",
             "INVALID_LINK_DIRECTIVE_USAGE",
         ),
-        ("", "type Query { a: Int @connect }", "INVALID_GRAPHQL"),
+        ("", "type Query { a: Int @connect }", "GRAPHQL_ERROR"),
         (
             "",
             r#"type Query { a: Int @connect(selection: "$(1)", unknown: true) }"#,
@@ -224,7 +227,7 @@ fn validates_imports_and_directive_definitions() {
         ),
         (
             "",
-            r#"type Query { a: Int @connect__source(name: "a", http: {baseURL: "x"}) }"#,
+            r#"type Query { a: Int @connect(selection: "$(1)") @connect__source(name: "a", http: {baseURL: "x"}) }"#,
             "INVALID_GRAPHQL",
         ),
     ] {
@@ -242,7 +245,7 @@ fn rover_2_14_1_local_definitions() {
            type Query { a: Int @connect(selection: "$(1)", entity: false) }"#,
         r#"input connect__ConnectHTTP { GET: String }
            type Query { a: Int @connect(http: {GET: "https://x"}, selection: "$(1)") }"#,
-        r#"input connect__ConnectorErrors { message: String } type Query { a: Int }"#,
+        r#"input connect__ConnectorErrors { message: String } type Query { a: Int @connect(selection: "$(1)") }"#,
     ] {
         let result = compose_services(&[connector("v2.13", "v0.4", "", body)], None);
         let sdl = assert_composition_success(&result).supergraph_sdl();
@@ -288,11 +291,11 @@ fn local_spec_definitions_must_be_compatible_and_private() {
             "TYPE_DEFINITION_INVALID",
         ),
         (
-            "scalar connect__JSONSelection type Query { a: connect__JSONSelection }",
+            r#"scalar connect__JSONSelection type Query { a: connect__JSONSelection @connect(selection: "$(1)") }"#,
             "INVALID_GRAPHQL",
         ),
         (
-            "input connect__ConnectBatch { maxSize: Int } type Query { a(batch: connect__ConnectBatch): Int }",
+            r#"input connect__ConnectBatch { maxSize: Int } type Query { a(batch: connect__ConnectBatch): Int @connect(selection: "$(1)") }"#,
             "INVALID_GRAPHQL",
         ),
     ] {

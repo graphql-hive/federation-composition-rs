@@ -49,6 +49,10 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for ProvidedArgumentsOnDirecti
         let args = &directive_node.arguments;
         if !args.is_empty() && !directive_definition.arguments.is_empty() {
             let coordinate = cx.get_schema_coordinate(info.ancestors);
+            let is_connector = cx
+                .connect_definitions
+                .iter()
+                .any(|d| matches!(d, Definition::DirectiveDefinition(def) if def.name.value == *directive_name));
 
             for arg in args {
                 let Some(arg_definition) = directive_definition
@@ -61,6 +65,10 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for ProvidedArgumentsOnDirecti
 
                 if matches!(arg_definition.ty, Type::NonNull(_)) && matches!(arg.value, Value::Null(_)) {
                     // Let RequiredArgumentsOnDirectivesRule handle this
+                    continue;
+                }
+                if is_connector && matches!(arg.value, Value::Null(_)) {
+                    // connector validation already checked explicit nulls on optional arguments
                     continue;
                 }
 
@@ -101,12 +109,7 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for ProvidedArgumentsOnDirecti
                     }
 
                     // local connect definitions can narrow a custom scalar to id
-                    if type_name == "ID"
-                        && matches!(printed_value.as_str(), "Int" | "String")
-                        && cx.connect_definitions.iter().any(
-                            |d| matches!(d, Definition::DirectiveDefinition(def) if def.name.value == *directive_name),
-                        )
-                    {
+                    if is_connector && type_name == "ID" && matches!(printed_value.as_str(), "Int" | "String") {
                         continue;
                     }
 

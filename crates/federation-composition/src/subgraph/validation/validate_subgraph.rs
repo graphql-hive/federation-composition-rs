@@ -140,6 +140,7 @@ pub fn validate_subgraph(
     state_builder: &mut SubgraphStateBuilder,
     federation: &DetectedFederation,
     internal: Option<&InternalOptions>,
+    connector_errors: &mut Vec<GraphQLError>,
 ) -> JsResult<Vec<GraphQLError>> {
     clean_subgraph_type_defs_from_subgraph_spec(subgraph.type_defs);
     let mut connect_definitions = Vec::new();
@@ -267,8 +268,7 @@ pub fn validate_subgraph(
     full_definitions.extend(available_federation_definitions);
     full_definitions.extend(link_spec_document.into_iter().flatten().cloned());
     let connect_start = full_definitions.len();
-    let state = &validation_context.state_builder.state;
-    if let Some(connect) = &state.connect {
+    if let Some(mut connect) = validation_context.state_builder.state.connect.take() {
         // @join__directive wraps the original arguments in one more object
         for directive in connect
             .schema
@@ -284,6 +284,17 @@ pub fn validate_subgraph(
                 )]);
             }
         }
+        // rover only reports ordinary subgraph errors when connector validation passes
+        let errors = connect.validate(&validation_context, &connect_definitions);
+        if !errors.is_empty() {
+            connector_errors.extend(
+                errors
+                    .into_iter()
+                    .map(|e| enrich_error_with_subgraph_name(e, subgraph.name)),
+            );
+            return Ok(vec![]);
+        }
+        validation_context.state_builder.state.connect = Some(connect);
         full_definitions.extend(connect_definitions);
     }
 
@@ -362,9 +373,6 @@ pub fn validate_subgraph(
     subgraph.type_defs.definitions = full_definitions.split_off(subgraph_definitions_start);
 
     errors.extend(subgraph_state_errors);
-    if let Some(connect) = &mut state_builder.state.connect {
-        connect.compile(&mut errors);
-    }
 
     Ok(errors
         .into_iter()

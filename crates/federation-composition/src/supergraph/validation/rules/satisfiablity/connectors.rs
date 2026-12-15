@@ -5,7 +5,7 @@ use std::rc::Rc;
 use hive_connectors::schema::{Argument, Field, Key, TypeDefinition, TypeKind};
 use hive_connectors::{ConnectorPosition, Expansion, SubgraphSchema};
 
-use crate::graphql_core::{GraphQLError, Selection};
+use crate::graphql_core::{strip_ignored_characters, GraphQLError, Selection};
 use crate::specifications::connect::Connect;
 use crate::subgraph::helpers::parse_fields;
 use crate::subgraph::state::{self, GraphIndex, SubgraphState, SubgraphType};
@@ -27,7 +27,7 @@ pub fn expand_subgraphs(
             expanded.merge_subgraph(input)?;
             continue;
         };
-        let schema = connector_schema(&input, connect);
+        let schema = connector_schema(&input, connect)?;
         let mut graphs = expansion.expand(&schema).map_err(|error| {
             let reason = if error.reason.starts_with("synthetic subgraph name ") {
                 "connector subgraph name collision"
@@ -53,7 +53,7 @@ pub fn expand_subgraphs(
     Ok(expanded)
 }
 
-fn connector_schema(input: &SubgraphState, connect: &Connect) -> SubgraphSchema {
+pub(crate) fn connector_schema(input: &SubgraphState, connect: &Connect) -> Result<SubgraphSchema, GraphQLError> {
     let mut schema = SubgraphSchema::new(
         input.graph.id.to_string(),
         input.graph.name.to_string(),
@@ -110,13 +110,17 @@ fn connector_schema(input: &SubgraphState, connect: &Connect) -> SubgraphSchema 
             SubgraphType::Scalar(_) => (TypeDefinition::new(TypeKind::Scalar), None),
         };
         if let Some((fields, keys, interfaces, external)) = output {
-            def.keys = keys
-                .iter()
-                .map(|k| Key {
-                    fields: k.fields.clone(),
-                    resolvable: k.resolvable,
-                })
-                .collect();
+            for key in keys {
+                let fields = strip_ignored_characters(&key.fields)?;
+                let fields = fields
+                    .strip_prefix('{')
+                    .and_then(|s| s.strip_suffix('}'))
+                    .unwrap_or(&fields);
+                def.keys.push(Key {
+                    fields: fields.to_owned(),
+                    resolvable: key.resolvable,
+                });
+            }
             def.implements = interfaces.iter().map(ToString::to_string).collect();
             for (name, field) in fields {
                 let details = field.details();
@@ -153,7 +157,7 @@ fn connector_schema(input: &SubgraphState, connect: &Connect) -> SubgraphSchema 
         }
         schema.types.insert(name.to_string(), def);
     }
-    schema
+    Ok(schema)
 }
 
 fn synthetic_subgraph(
