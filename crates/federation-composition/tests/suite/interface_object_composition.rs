@@ -1117,5 +1117,64 @@ mod interface_object_composition {
 
             hive_federation_composition::__internal::compose::assert_composition_success(&result, None).unwrap();
         }
+
+        fn external_fields_of_interface_object_are_not_resolvable_locally_when_satisfying_requires(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: [
+                  "@key"
+                  "@shareable"
+                  "@interfaceObject"
+                  "@external"
+                  "@requires"
+                ]
+              )
+
+            type Query {
+              items: [Item]
+            }
+
+            interface Item {
+              id: ID!
+              weight: Int
+            }
+
+            type Book implements Item {
+              id: ID! @shareable
+              weight: Int
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: [
+                  "@key"
+                  "@shareable"
+                  "@interfaceObject"
+                  "@external"
+                  "@requires"
+                ]
+              )
+
+            type Item @interfaceObject @key(fields: "id") @shareable {
+              id: ID!
+              weight: Int @external
+              shipping: Int @requires(fields: "weight")
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+            assert_errors_contain(
+                result.errors(),
+                &[ErrorMatcher::new()
+                    .message_containing(r#"cannot satisfy @require conditions on field "Item.shipping""#)
+                    .code("SATISFIABILITY_ERROR")],
+            );
+        }
     }
 }

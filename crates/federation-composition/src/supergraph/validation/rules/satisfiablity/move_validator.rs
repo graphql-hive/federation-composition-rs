@@ -505,44 +505,75 @@ pub fn is_external_move(graph: &Graph<'_>, head: NodeId, r#move: MoveId) -> bool
     };
 
     let head = graph.node(head);
-    let Some(NodeTypeState::Object(type_state)) = head.type_state else {
-        return false;
-    };
     if field_move.provided {
         return false;
     }
 
-    let Some(field_state) = type_state.fields.get(field_move.field_name.as_str()) else {
-        return false;
+    let field_name = field_move.field_name.as_str();
+    let graph_index = head.graph_index();
+    // @interfaceObject types are represented as interfaces,
+    // their @external fields must not be treated as locally resolvable.
+    let facts = match head.type_state {
+        Some(NodeTypeState::Object(type_state)) => type_state.fields.get(field_name).and_then(|field_state| {
+            let object_type_state_in_graph = type_state.by_graph.get_in(graph_index)?;
+            let field_state_in_graph = field_state.by_graph.get_in(graph_index)?;
+            Some(ExternalFacts {
+                external: field_state_in_graph.external(),
+                version: field_state_in_graph.version,
+                used_as_key_in_graph: field_state_in_graph.used_as_key,
+                used_as_key: field_state.used_as_key,
+                extension: object_type_state_in_graph.extension,
+            })
+        }),
+        Some(NodeTypeState::Interface(type_state)) => type_state.fields.get(field_name).and_then(|field_state| {
+            let object_type_state_in_graph = type_state.by_graph.get_in(graph_index)?;
+            let field_state_in_graph = field_state.by_graph.get_in(graph_index)?;
+            Some(ExternalFacts {
+                external: field_state_in_graph.external,
+                version: field_state_in_graph.version,
+                used_as_key_in_graph: field_state_in_graph.used_as_key,
+                used_as_key: field_state.used_as_key,
+                extension: object_type_state_in_graph.extension,
+            })
+        }),
+        _ => return false,
     };
-
-    let object_type_state_in_graph = type_state.by_graph.get_in(head.graph_index());
-    let field_state_in_graph = field_state.by_graph.get_in(head.graph_index());
-
-    let (Some(field_state_in_graph), Some(object_type_state_in_graph)) =
-        (field_state_in_graph, object_type_state_in_graph)
+    let Some(ExternalFacts {
+        external,
+        version,
+        used_as_key_in_graph,
+        used_as_key,
+        extension,
+    }) = facts
     else {
         return false;
     };
 
-    if !field_state_in_graph.external() {
+    if !external {
         return false;
     }
 
-    if field_state_in_graph.version == FederationVersion::V1_0
-        && object_type_state_in_graph.extension
-        && field_state.used_as_key
-    {
+    if version == FederationVersion::V1_0 && extension && used_as_key {
         return false;
     }
 
-    if !field_state_in_graph.used_as_key {
+    if !used_as_key_in_graph {
         return true;
     }
 
-    if object_type_state_in_graph.extension {
+    if extension {
         return false;
     }
 
     true
+}
+
+/// What [`is_external_move`] reads of a field and its type in the head's graph, for object types
+/// and for interfaces (`@interfaceObject` types) alike.
+struct ExternalFacts {
+    external: bool,
+    version: FederationVersion,
+    used_as_key_in_graph: bool,
+    used_as_key: bool,
+    extension: bool,
 }
