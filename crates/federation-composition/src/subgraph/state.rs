@@ -876,6 +876,10 @@ pub struct SubgraphStateBuilder {
     leaf_type_names: IndexSet<Atom>,
     enum_type_names: IndexSet<Atom>,
     input_object_type_names: IndexSet<Atom>,
+    /// The names of the types annotated with `@interfaceObject`, known upfront,
+    /// so that references to them visited before their definition (e.g. in `@provides`)
+    /// do not register them as object types.
+    interface_object_type_names: IndexSet<Atom>,
     /// The names of enum definitions and extensions in `typeDefs`; computed by `visitor()` in
     /// TS (from the same document object, after `validateSubgraph` strips `_Any`, `_Entity`,
     /// `_Service` and `_service`/`_entities`, which does not change enum names).
@@ -972,6 +976,20 @@ pub fn create_subgraph_state_builder(
         }
     }
 
+    let interface_object_type_names: IndexSet<Atom> = type_defs
+        .definitions
+        .iter()
+        .filter_map(|def| match def {
+            Definition::ObjectTypeDefinition(def) if has_interface_object_directive(&def.directives) => {
+                Some(def.name.value.clone())
+            }
+            Definition::ObjectTypeExtension(def) if has_interface_object_directive(&def.directives) => {
+                Some(def.name.value.clone())
+            }
+            _ => None,
+        })
+        .collect();
+
     let root_type_names = RootTypeNames {
         query: decide_on_root_type_name(schema_def, OperationType::Query, "Query"),
         mutation: decide_on_root_type_name(schema_def, OperationType::Mutation, "Mutation"),
@@ -999,6 +1017,7 @@ pub fn create_subgraph_state_builder(
         leaf_type_names,
         enum_type_names,
         input_object_type_names,
+        interface_object_type_names,
         enum_types_by_name,
     }
 }
@@ -1006,7 +1025,7 @@ pub fn create_subgraph_state_builder(
 impl SubgraphStateBuilder {
     /// `isInterfaceObject(typeName)`.
     pub fn is_interface_object(&self, type_name: &str) -> bool {
-        is_interface_object(&self.state, type_name)
+        self.interface_object_type_names.contains(type_name)
     }
 
     /// `resolveArgumentKind(typeName)`.
@@ -1035,6 +1054,7 @@ impl SubgraphStateBuilder {
         ObjectTypeBuilder {
             state: &mut self.state,
             roots: &self.root_type_names,
+            interface_object_type_names: &self.interface_object_type_names,
         }
     }
 
@@ -1095,14 +1115,6 @@ impl SubgraphStateBuilder {
         let mut state = self.state;
         state.shrink_to_fit();
         state
-    }
-}
-
-/// The free function behind the `isInterfaceObject` closure.
-fn is_interface_object(state: &SubgraphState, type_name: &str) -> bool {
-    match state.types.get(type_name) {
-        Some(SubgraphType::Interface(i)) => i.is_interface_object,
-        _ => false,
     }
 }
 
@@ -1982,11 +1994,12 @@ impl ScalarTypeBuilder<'_> {
 
 /// `objectTypeFactory(state, renameObject, interfaceTypeBuilder, isInterfaceObject)`.
 /// The interface builder is `InterfaceTypeBuilder { state }` made on demand; `isInterfaceObject`
-/// is [`is_interface_object`] on the same state; `renameObject` is
+/// looks the type up in the builder's `@interfaceObject` type names; `renameObject` is
 /// [`RootTypeNames::rename_object_type`].
 pub struct ObjectTypeBuilder<'s> {
     state: &'s mut SubgraphState,
     roots: &'s RootTypeNames,
+    interface_object_type_names: &'s IndexSet<Atom>,
 }
 
 impl<'s> ObjectTypeBuilder<'s> {
@@ -1995,7 +2008,7 @@ impl<'s> ObjectTypeBuilder<'s> {
     }
 
     fn is_interface_object(&self, type_name: &str) -> bool {
-        is_interface_object(self.state, type_name)
+        self.interface_object_type_names.contains(type_name)
     }
 
     pub fn set_definition(mut self, type_name: &str) -> JsResult<()> {
@@ -2156,6 +2169,7 @@ impl<'s> ObjectTypeBuilder<'s> {
         ObjectTypeFieldBuilder {
             state: self.state,
             roots: self.roots,
+            interface_object_type_names: self.interface_object_type_names,
         }
     }
 }
@@ -2164,11 +2178,12 @@ impl<'s> ObjectTypeBuilder<'s> {
 pub struct ObjectTypeFieldBuilder<'s> {
     state: &'s mut SubgraphState,
     roots: &'s RootTypeNames,
+    interface_object_type_names: &'s IndexSet<Atom>,
 }
 
 impl<'s> ObjectTypeFieldBuilder<'s> {
     fn is_interface_object(&self, type_name: &str) -> bool {
-        is_interface_object(self.state, type_name)
+        self.interface_object_type_names.contains(type_name)
     }
 
     /// `interfaceTypeBuilder.field`.
@@ -2331,7 +2346,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
     }
     pub fn mark_as_provided(self, type_name: &str, field_name: &str) -> JsResult<()> {
         if self.is_interface_object(type_name) {
-            return Ok(());
+            return self.interface_field().mark_as_provided(type_name, field_name);
         }
 
         self.field(type_name, field_name)?.provided = true;
@@ -2374,6 +2389,7 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
         ObjectTypeFieldArgBuilder {
             state: self.state,
             roots: self.roots,
+            interface_object_type_names: self.interface_object_type_names,
         }
     }
 }
@@ -2382,11 +2398,12 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
 pub struct ObjectTypeFieldArgBuilder<'s> {
     state: &'s mut SubgraphState,
     roots: &'s RootTypeNames,
+    interface_object_type_names: &'s IndexSet<Atom>,
 }
 
 impl<'s> ObjectTypeFieldArgBuilder<'s> {
     fn is_interface_object(&self, type_name: &str) -> bool {
-        is_interface_object(self.state, type_name)
+        self.interface_object_type_names.contains(type_name)
     }
 
     /// `interfaceTypeBuilder.field.arg`.
@@ -2676,6 +2693,10 @@ impl<'s> InterfaceTypeFieldBuilder<'s> {
     }
     pub fn set_shareable(self, type_name: &str, field_name: &str) -> JsResult<()> {
         self.field(type_name, field_name)?.shareable = true;
+        Ok(())
+    }
+    pub fn mark_as_provided(self, type_name: &str, field_name: &str) -> JsResult<()> {
+        self.field(type_name, field_name)?.provided = true;
         Ok(())
     }
     pub fn set_tag(self, type_name: &str, field_name: &str, tag: &str) -> JsResult<()> {
@@ -3692,7 +3713,7 @@ mod tests {
 
     #[test]
     fn interface_object_calls_are_redirected_to_the_interface() {
-        let mut b = builder("type Query { a: String }");
+        let mut b = builder("type Query { a: String } type Foo @interfaceObject { id: ID! }");
         b.interface_type().set_definition("Foo").unwrap();
         b.interface_type().set_interface_object("Foo").unwrap();
         assert!(b.is_interface_object("Foo"));
