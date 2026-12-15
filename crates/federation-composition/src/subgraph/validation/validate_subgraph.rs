@@ -97,6 +97,7 @@ pub struct InternalOptions {
 pub struct ExtractedLinks {
     /// `links` (`None` when `errors` is set).
     pub links: Option<Vec<Link>>,
+    pub has_connect: bool,
     pub errors: Option<Vec<GraphQLError>>,
 }
 
@@ -361,6 +362,9 @@ pub fn validate_subgraph(
     subgraph.type_defs.definitions = full_definitions.split_off(subgraph_definitions_start);
 
     errors.extend(subgraph_state_errors);
+    if let Some(connect) = &mut state_builder.state.connect {
+        connect.compile(&mut errors);
+    }
 
     Ok(errors
         .into_iter()
@@ -572,6 +576,7 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
     if schema_nodes.is_empty() {
         return ExtractedLinks {
             links: Some(Vec::new()),
+            has_connect: false,
             errors: None,
         };
     }
@@ -755,7 +760,8 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
         }
     }
 
-    if errors.is_empty() {
+    let has_connect = identities.contains(connect::IDENTITY);
+    if has_connect && errors.is_empty() {
         if let Some(error) = connect::link_error(&links) {
             errors.push(error);
         }
@@ -764,12 +770,14 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
     if !errors.is_empty() {
         return ExtractedLinks {
             links: None,
+            has_connect,
             errors: Some(errors),
         };
     }
 
     ExtractedLinks {
         links: Some(links),
+        has_connect,
         errors: None,
     }
 }

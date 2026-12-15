@@ -678,7 +678,7 @@ pub struct SubgraphFederation {
 }
 
 /// `SubgraphState`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct SubgraphState {
     pub graph: SubgraphGraph,
     /// `[typeName, Type]`.

@@ -138,6 +138,89 @@ fn a_non_resolvable_root_cannot_supply_required_fields_after_an_entity_move() {
 }
 
 #[test]
+fn failed_expansion_does_not_suppress_auth_errors() {
+    let posts = connector(
+        "v2.13",
+        "v0.4",
+        "",
+        r#"type Query { a: Int @connect(selection: "$(1)") }"#,
+    );
+    let catalog = service(
+        "catalog",
+        graphql(
+            r#"
+        extend schema @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@authenticated"])
+        type Query { product: Product }
+        type Product @key(fields: "id") { id: ID! color: String @authenticated }
+    "#,
+        ),
+    );
+    // this graph's name collides with the synthetic graph for query.a
+    let inventory = service(
+        "posts_Query_a_0",
+        graphql(
+            r#"
+        extend schema @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external", "@requires"])
+        type Product @key(fields: "id") {
+          id: ID!
+          color: String @external
+          visible: Boolean @requires(fields: "color")
+        }
+    "#,
+        ),
+    );
+    let result = compose_services(&[posts, catalog, inventory], None);
+    assert_errors_equal(
+        &result,
+        &[
+            ErrorMatcher::new()
+                .code("SATISFIABILITY_ERROR")
+                .message_containing("connector subgraph name collision"),
+            ErrorMatcher::new()
+                .code("MISSING_TRANSITIVE_AUTH_REQUIREMENTS")
+                .message_containing("Product.visible"),
+        ],
+    );
+}
+
+#[test]
+fn compilation_reports_each_directive_without_satisfiability() {
+    // rover 2.14.1 reports the source first, then both methodless requests
+    let posts = connector(
+        "v2.13",
+        "v0.4",
+        "",
+        r#"
+        @connect__source(name: "api", http: {baseURL: "ftp://example.com"})
+        type Query {
+          a: String @connect(http: {}, selection: "$")
+          b: String @connect(http: {}, selection: "$")
+        }
+    "#,
+    );
+    let expected = [
+        ErrorMatcher::new()
+            .code("INVALID_URL_SCHEME")
+            .message_containing(r#"[posts] `@connect__source(name: "api")`"#),
+        ErrorMatcher::new()
+            .code("MISSING_HTTP_METHOD")
+            .message_containing("[posts] `@connect` on `Query.a`"),
+        ErrorMatcher::new()
+            .code("MISSING_HTTP_METHOD")
+            .message_containing("[posts] `@connect` on `Query.b`"),
+    ];
+    let errors = hive_federation_composition::__internal::validate::validate_subgraph(posts.clone()).unwrap();
+    assert_errors_equal(errors, &expected);
+    let result = compose_services(
+        &[posts],
+        Some(InternalOptions {
+            disable_validation_rules: Some(vec!["SatisfiabilityRule".into()]),
+        }),
+    );
+    assert_errors_equal(&result, &expected);
+}
+
+#[test]
 fn compilation_diagnostics_are_composition_errors() {
     // rover 2.14.1 rejects the methodless request and the ftp source with these codes
     for (body, code) in [

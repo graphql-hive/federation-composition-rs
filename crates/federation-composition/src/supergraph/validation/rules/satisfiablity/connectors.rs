@@ -3,14 +3,12 @@
 use std::rc::Rc;
 
 use hive_connectors::schema::{Argument, Field, Key, TypeDefinition, TypeKind};
-use hive_connectors::{Connector, ConnectorPosition, Diagnostic, Expansion, Source, SubgraphSchema};
-use serde_json::Value as Json;
+use hive_connectors::{ConnectorPosition, Expansion, SubgraphSchema};
 
-use crate::graphql_core::{Directive, GraphQLError, Selection, Value};
+use crate::graphql_core::{GraphQLError, Selection};
 use crate::specifications::connect::Connect;
 use crate::subgraph::helpers::parse_fields;
 use crate::subgraph::state::{self, GraphIndex, SubgraphState, SubgraphType};
-use crate::subgraph::validation::validate_subgraph::enrich_error_with_subgraph_name;
 use crate::supergraph::state::{create_supergraph_state_builder, SupergraphState, SupergraphStateBuilder};
 use crate::utils::js::JsResult;
 
@@ -29,7 +27,7 @@ pub fn expand_subgraphs(
             expanded.merge_subgraph(input)?;
             continue;
         };
-        let schema = connector_schema(&input, connect)?;
+        let schema = connector_schema(&input, connect);
         let mut graphs = expansion.expand(&schema).map_err(|error| {
             let reason = if error.reason.starts_with("synthetic subgraph name ") {
                 "connector subgraph name collision"
@@ -55,54 +53,17 @@ pub fn expand_subgraphs(
     Ok(expanded)
 }
 
-fn arguments(directive: &Directive) -> Result<Json, GraphQLError> {
-    fn json(value: &Value) -> Result<Json, GraphQLError> {
-        let invalid = || GraphQLError::with_code("Invalid connector argument.", "GRAPHQL_ERROR");
-        Ok(match value {
-            Value::String(s) => s.value.clone().into(),
-            Value::Enum(e) => e.value.to_string().into(),
-            Value::Boolean(b) => b.value.into(),
-            Value::Int(i) => Json::Number(i.value.parse().map_err(|_| invalid())?),
-            Value::Float(f) => Json::Number(f.value.parse().map_err(|_| invalid())?),
-            Value::List(list) => Json::Array(list.values.iter().map(json).collect::<Result<_, _>>()?),
-            Value::Object(obj) => Json::Object(
-                obj.fields
-                    .iter()
-                    .map(|f| Ok((f.name.value.to_string(), json(&f.value)?)))
-                    .collect::<Result<_, GraphQLError>>()?,
-            ),
-            Value::Null(_) => Json::Null,
-            Value::Variable(_) => return Err(invalid()),
-        })
-    }
-    directive
-        .arguments
-        .iter()
-        .map(|a| Ok((a.name.value.to_string(), json(&a.value)?)))
-        .collect::<Result<_, _>>()
-        .map(Json::Object)
-}
-
-fn connector_schema(input: &SubgraphState, connect: &Connect) -> Result<SubgraphSchema, GraphQLError> {
-    let version = connect.version;
-    let mut schema = SubgraphSchema::new(input.graph.id.to_string(), input.graph.name.to_string(), version);
+fn connector_schema(input: &SubgraphState, connect: &Connect) -> SubgraphSchema {
+    let mut schema = SubgraphSchema::new(
+        input.graph.id.to_string(),
+        input.graph.name.to_string(),
+        connect.version,
+    );
     schema.query = input.schema.query_type().map(str::to_owned);
     schema.mutation = input.schema.mutation_type().map(str::to_owned);
     schema.subscription = input.schema.subscription_type().map(str::to_owned);
-    let diagnostic =
-        |e: Diagnostic| enrich_error_with_subgraph_name(GraphQLError::with_code(e.message, e.code), &input.graph.name);
-    for directive in connect.schema.iter().skip(1) {
-        let source = Source::compile(version, arguments(directive)?).map_err(diagnostic)?;
-        schema.sources.insert(source.name.clone(), source.into());
-    }
-    for (ty, field, directive) in &connect.applications {
-        let position = ConnectorPosition {
-            type_name: ty.to_string(),
-            field_name: field.as_ref().map(ToString::to_string),
-        };
-        let connector = Connector::compile(version, position, arguments(directive)?).map_err(diagnostic)?;
-        schema.connectors.push(connector.into());
-    }
+    schema.sources.clone_from(&connect.sources);
+    schema.connectors.clone_from(&connect.connectors);
     for (name, ty) in &input.types {
         let (mut def, output) = match ty {
             SubgraphType::Object(t) => {
@@ -192,7 +153,7 @@ fn connector_schema(input: &SubgraphState, connect: &Connect) -> Result<Subgraph
         }
         schema.types.insert(name.to_string(), def);
     }
-    Ok(schema)
+    schema
 }
 
 fn synthetic_subgraph(

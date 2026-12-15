@@ -1,6 +1,10 @@
 //! Apollo Connectors, linked separately from the federation spec.
 
-use hive_connectors::ConnectVersion;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use hive_connectors::{ConnectVersion, Connector, ConnectorPosition, Diagnostic, Source};
+use serde_json::Value as Json;
 
 use super::federation::FederationVersion;
 use super::link::{Link, LinkImport, LinkImportKind};
@@ -122,7 +126,7 @@ pub fn link_error(links: &[Link]) -> Option<GraphQLError> {
 }
 
 /// The local connector directive name and the applications to encode for one subgraph.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Connect {
     /// The version declared by the subgraph, independent of the execution link.
     pub version: ConnectVersion,
@@ -132,6 +136,10 @@ pub struct Connect {
     pub schema: Vec<Directive>,
     /// Each connector's parent type, optional field name and directive application.
     pub applications: Vec<(Atom, Option<Atom>, Directive)>,
+    /// Compiled sources by name, shared with the satisfiability projection.
+    pub sources: BTreeMap<String, Arc<Source>>,
+    /// Compiled connectors in application order.
+    pub connectors: Vec<Arc<Connector>>,
 }
 
 impl Connect {
@@ -221,6 +229,8 @@ impl Connect {
             name: names["@connect"].clone(),
             schema: directives,
             applications: vec![],
+            sources: BTreeMap::new(),
+            connectors: Vec::new(),
         };
 
         // rover 2.14.1 uses the same graphql definitions for all four versions. feature
@@ -256,6 +266,70 @@ impl Connect {
         replace_definitions(document, &mut definitions, &names["JSONSelection"])?;
         Ok((spec, definitions))
     }
+
+    /// Compiles the directives collected by the subgraph visitor, reporting each failure separately.
+    pub fn compile(&mut self, errors: &mut Vec<GraphQLError>) {
+        let diagnostic = |e: Diagnostic| GraphQLError::with_code(e.message, e.code);
+        for directive in self.schema.iter().skip(1) {
+            match arguments(directive).and_then(|args| Source::compile(self.version, args).map_err(diagnostic)) {
+                Ok(source) => {
+                    self.sources.insert(source.name.clone(), source.into());
+                }
+                Err(mut error) => {
+                    let name = find_string_argument(directive, "name").unwrap_or_default();
+                    error.message = format!(
+                        "`@{}(name: {name:?})` on schema: {}",
+                        directive.name.value, error.message
+                    );
+                    errors.push(error);
+                }
+            }
+        }
+        for (ty, field, directive) in &self.applications {
+            let position = ConnectorPosition {
+                type_name: ty.to_string(),
+                field_name: field.as_ref().map(ToString::to_string),
+            };
+            match arguments(directive)
+                .and_then(|args| Connector::compile(self.version, position, args).map_err(diagnostic))
+            {
+                Ok(connector) => self.connectors.push(connector.into()),
+                Err(mut error) => {
+                    let coordinate = field.as_ref().map_or_else(|| ty.to_string(), |f| format!("{ty}.{f}"));
+                    error.message = format!("`@{}` on `{coordinate}`: {}", directive.name.value, error.message);
+                    errors.push(error);
+                }
+            }
+        }
+    }
+}
+
+fn arguments(directive: &Directive) -> Result<Json, GraphQLError> {
+    fn json(value: &Value) -> Result<Json, GraphQLError> {
+        let invalid = || GraphQLError::with_code("Invalid connector argument.", "GRAPHQL_ERROR");
+        Ok(match value {
+            Value::String(s) => s.value.clone().into(),
+            Value::Enum(e) => e.value.to_string().into(),
+            Value::Boolean(b) => b.value.into(),
+            Value::Int(i) => Json::Number(i.value.parse().map_err(|_| invalid())?),
+            Value::Float(f) => Json::Number(f.value.parse().map_err(|_| invalid())?),
+            Value::List(list) => Json::Array(list.values.iter().map(json).collect::<Result<_, _>>()?),
+            Value::Object(obj) => Json::Object(
+                obj.fields
+                    .iter()
+                    .map(|f| Ok((f.name.value.to_string(), json(&f.value)?)))
+                    .collect::<Result<_, GraphQLError>>()?,
+            ),
+            Value::Null(_) => Json::Null,
+            Value::Variable(_) => return Err(invalid()),
+        })
+    }
+    directive
+        .arguments
+        .iter()
+        .map(|a| Ok((a.name.value.to_string(), json(&a.value)?)))
+        .collect::<Result<_, _>>()
+        .map(Json::Object)
 }
 
 // move local definitions alongside injected ones before KnownTypeNamesRule runs.
