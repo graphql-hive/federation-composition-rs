@@ -4,6 +4,7 @@ use crate::shared::*;
 use hive_federation_composition::graphql_core::strip_ignored_characters;
 
 mod rover;
+mod satisfiability;
 
 fn connector(federation: &str, version: &str, imports: &str, body: &str) -> ServiceDefinition {
     let federation = if federation.is_empty() {
