@@ -9,7 +9,7 @@
 use crate::graphql_core::Atom;
 use std::rc::Rc;
 
-use crate::graphql_core::{strip_ignored_characters, Definition, Selection, SelectionSet};
+use crate::graphql_core::{strip_ignored_characters, Definition, Directive, Selection, SelectionSet};
 use crate::utils::collections::{IndexMap, IndexSet};
 
 use super::composition::ast::{create_join_graph_enum_type_node, JoinGraphAst};
@@ -80,7 +80,8 @@ pub struct SupergraphState {
 pub struct SupergraphStateBuilder {
     state: SupergraphState,
     pub connect_version: Option<&'static str>,
-    pub schema_directives: Vec<crate::graphql_core::Directive>,
+    pub schema_directives: Vec<Directive>,
+    connect_directives: IndexMap<Atom, IndexMap<Option<Atom>, Vec<Directive>>>,
     directive: DirectiveBuilder,
     scalar_type: ScalarTypeBuilder,
     enum_type: EnumTypeBuilder,
@@ -124,6 +125,7 @@ pub fn create_supergraph_state_builder() -> SupergraphStateBuilder {
         },
         connect_version: None,
         schema_directives: vec![],
+        connect_directives: IndexMap::default(),
         directive: directive_builder(),
         scalar_type: scalar_type_builder(),
         enum_type: enum_type_builder(),
@@ -393,22 +395,13 @@ impl SupergraphStateBuilder {
                 join::add_directive(&mut self.schema_directives, &graph.id, directive);
             }
             for (name, field, directive) in &connect.applications {
-                let ast = if let Some(ty) = self.state.object_types.get_mut(name) {
-                    match field {
-                        Some(f) => ty.fields.get_mut(f).map(|f| &mut f.ast),
-                        None => Some(&mut ty.ast),
-                    }
-                } else if let Some(ty) = self.state.interface_types.get_mut(name) {
-                    match field {
-                        Some(f) => ty.fields.get_mut(f).map(|f| &mut f.ast),
-                        None => Some(&mut ty.ast),
-                    }
-                } else {
-                    None
-                };
-                if let Some(ast) = ast {
-                    join::add_directive(&mut ast.directives, &graph.id, directive);
-                }
+                let target = self
+                    .connect_directives
+                    .entry(name.clone())
+                    .or_default()
+                    .entry(field.clone())
+                    .or_default();
+                join::add_directive(target, &graph.id, directive);
             }
         }
         for (directive_name, directive) in &subgraph_state.directives {
@@ -576,7 +569,28 @@ impl SupergraphStateBuilder {
     /// The rest of `build()`: the supergraph's definitions, each given to `emit` as soon as it
     /// is made, in `build()` order.
     pub fn emit_nodes(&mut self, emit: &mut dyn FnMut(Definition) -> JsResult<()>) -> JsResult<()> {
-        let nodes = emit;
+        // attach by original coordinate after @interfaceObject fields have been copied
+        // to implementors. their connectors belong only on the interface.
+        let mut nodes = |mut definition: Definition| {
+            if !self.connect_directives.is_empty() {
+                let (name, directives, fields) = match &mut definition {
+                    Definition::ObjectTypeDefinition(d) => (&d.name, &mut d.directives, &mut d.fields),
+                    Definition::InterfaceTypeDefinition(d) => (&d.name, &mut d.directives, &mut d.fields),
+                    _ => return emit(definition),
+                };
+                if let Some(applications) = self.connect_directives.get(&name.value) {
+                    if let Some(on_type) = applications.get(&None) {
+                        directives.extend_from_slice(on_type);
+                    }
+                    for field in fields {
+                        if let Some(on_field) = applications.get(&Some(field.name.value.clone())) {
+                            field.directives.extend_from_slice(on_field);
+                        }
+                    }
+                }
+            }
+            emit(definition)
+        };
         nodes(Definition::EnumTypeDefinition(create_join_graph_enum_type_node(
             &self
                 .state
