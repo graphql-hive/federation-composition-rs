@@ -3,6 +3,20 @@
 The changes of every crate and npm package of federation-composition-rs, which share one version
 (knope.toml).
 
+## 0.1.10 (2026-12-15)
+
+### Fixes
+
+#### Report `INTERFACE_KEY_MISSING_IMPLEMENTATION_TYPE` for every subgraph missing implementation types
+
+Report `INTERFACE_KEY_MISSING_IMPLEMENTATION_TYPE` for every subgraph that has a resolvable `@key` on an interface but does not define all of the interface's implementation types, as Apollo composition does.
+
+Previously the check was skipped entirely when any subgraph used `@interfaceObject`, and otherwise ran only when some subgraph with the interface `@key` defined no implementation types at all. In that case it also reported subgraphs that were not missing any implementation types, or whose only interface `@key` is `resolvable: false`.
+
+#### Report `INTERFACE_FIELD_NO_IMPLEM` for interfaces missing a field added by an `@interfaceObject`
+
+Report `INTERFACE_FIELD_NO_IMPLEM` when an interface implements another interface but lacks a field that an `@interfaceObject` added to the implemented interface, as Apollo composition does. Previously composition succeeded and produced an invalid supergraph.
+
 ## 0.1.9 (2026-12-15)
 
 ### Fixes
