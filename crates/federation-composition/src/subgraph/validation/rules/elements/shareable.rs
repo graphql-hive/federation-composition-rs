@@ -63,24 +63,23 @@ fn directive<'a>(node: &'a Directive, context: &mut SubgraphValidationContext<'a
         _ => None,
     };
 
+    // For @interfaceObject types, the state builder records @shareable on the interface's fields
     if let Some(object_fields) = object_fields {
-        if !context.state_builder.is_interface_object(type_name) {
-            if let Some(field_def) = field_def {
+        if let Some(field_def) = field_def {
+            context
+                .state_builder
+                .object_type()
+                .field()
+                .set_shareable(type_name, node_name(field_def))?;
+        } else {
+            context.state_builder.object_type().set_shareable(type_name)?;
+            // mark all fields as shareable
+            for field_def in object_fields {
                 context
                     .state_builder
                     .object_type()
                     .field()
-                    .set_shareable(type_name, node_name(field_def))?;
-            } else {
-                context.state_builder.object_type().set_shareable(type_name)?;
-                // mark all fields as shareable
-                for field_def in object_fields {
-                    context
-                        .state_builder
-                        .object_type()
-                        .field()
-                        .set_shareable(type_name, &field_def.name.value)?;
-                }
+                    .set_shareable(type_name, &field_def.name.value)?;
             }
         }
     }
