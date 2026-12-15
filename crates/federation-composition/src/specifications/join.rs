@@ -4,22 +4,27 @@ use super::federation::FederationVersion;
 use crate::graphql_core::{Argument, Atom, Directive, ObjectField, Value};
 use crate::utils::version::satisfies_version_range;
 
+/// Join definitions needed only when the supergraph records directive applications.
 pub const DIRECTIVE_SDL: &str = r#"
     directive @join__directive(graphs: [join__Graph!], name: String!, args: join__DirectiveArguments)
       repeatable on SCHEMA | OBJECT | INTERFACE | FIELD_DEFINITION
     scalar join__DirectiveArguments
 "#;
 
+/// Records an application at one coordinate, grouping equivalent arguments without changing
+/// the order in which a subgraph's connectors occur.
 pub fn add_directive(target: &mut Vec<Directive>, graph: &Atom, directive: &Directive) {
     // object fields are unordered, but list order and repeated applications matter
-    fn normalize(value: &mut Value) {
+    fn normalize(value: &mut Value, sort_fields: bool) {
         match value {
             Value::String(s) => s.block = false,
-            Value::List(list) => list.values.iter_mut().for_each(normalize),
+            Value::List(list) => list.values.iter_mut().for_each(|v| normalize(v, sort_fields)),
             Value::Object(object) => {
-                object.fields.sort_by(|a, b| a.name.value.cmp(&b.name.value));
+                if sort_fields {
+                    object.fields.sort_by(|a, b| a.name.value.cmp(&b.name.value));
+                }
                 for field in &mut object.fields {
-                    normalize(&mut field.value);
+                    normalize(&mut field.value, sort_fields);
                 }
             }
             _ => {}
@@ -32,17 +37,30 @@ pub fn add_directive(target: &mut Vec<Directive>, graph: &Atom, directive: &Dire
             .map(|a| ObjectField::new(a.name.value.clone(), a.value.clone()))
             .collect(),
     );
-    normalize(&mut args);
+    normalize(&mut args, false);
+    let sorted = |value: &Value| {
+        let mut copy = value.clone();
+        normalize(&mut copy, true);
+        copy
+    };
+    let mut sorted_args = None;
     let name = Value::string(directive.name.value.to_string());
     let graph = Value::enum_value(graph.clone());
-    for existing in target.iter_mut().filter(|d| d.name.value == "join__directive") {
-        if let [graphs, n, a] = existing.arguments.as_mut_slice() {
-            if n.value == name && a.value == args {
-                if let Value::List(list) = &mut graphs.value {
-                    list.values.push(graph);
-                    return;
-                }
-            }
+    for existing in target.iter_mut().rev() {
+        let [graphs, n, a] = existing.arguments.as_mut_slice() else {
+            continue;
+        };
+        if n.value != name {
+            continue;
+        }
+        let Value::List(list) = &mut graphs.value else { continue };
+        if a.value == args || sorted(&a.value) == *sorted_args.get_or_insert_with(|| sorted(&args)) {
+            list.values.push(graph);
+            return;
+        }
+        // an earlier group would move this occurrence before the graph's last one
+        if list.values.contains(&graph) {
+            break;
         }
     }
     target.push(Directive::new(

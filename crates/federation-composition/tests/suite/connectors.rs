@@ -281,7 +281,28 @@ fn groups_equal_applications_without_losing_repetitions() {
     );
     let sdl = strip_ignored_characters(assert_composition_success(&result).supergraph_sdl()).unwrap();
     assert!(sdl.contains(r#"graphs:[A B]name:"link""#));
-    assert!(sdl.contains(r#"graphs:[A A B]name:"connect""#));
+    assert!(sdl.contains(r#"graphs:[A A B]name:"connect" args:{selection:"$" http:{GET:"https://example.com"}}"#));
+}
+
+#[test]
+fn grouping_preserves_the_order_of_repeated_connectors() {
+    let graph = connector(
+        "v2.13",
+        "v0.4",
+        "",
+        r#"
+        type Query { a: Int
+            @connect(selection: "$(2)")
+            @connect(selection: "$(1)")
+            @connect(selection: "$(2)")
+        }
+    "#,
+    );
+    let result = compose_services(&[graph], None);
+    let sdl = assert_composition_success(&result).supergraph_sdl();
+    let (_, after_first) = sdl.split_once("$(2)").unwrap();
+    let (_, after_second) = after_first.split_once("$(1)").unwrap();
+    assert!(after_second.contains("$(2)"));
 }
 
 #[test]

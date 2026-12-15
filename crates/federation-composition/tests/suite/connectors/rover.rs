@@ -3,7 +3,8 @@
 use crate::shared::*;
 use hive_federation_composition::__internal::utils::collections::IndexMap;
 use hive_federation_composition::graphql_core::{
-    visit_edit, Atom, Definition, EditAction, EditVisitor, NodeRef, Value, VisitInfo,
+    strip_ignored_characters, visit_edit, Atom, Definition, Directive, EditAction, EditVisitor, FieldDefinition,
+    NodeRef, PathKey, Value, VisitInfo,
 };
 use hive_federation_composition::transform_supergraph_to_public_schema;
 use std::fs::read_to_string;
@@ -40,24 +41,23 @@ struct Normalize {
 }
 
 impl EditVisitor for Normalize {
-    fn leave(&mut self, node: NodeRef<'_>, _: &VisitInfo<'_, '_>) -> EditAction {
+    fn leave(&mut self, node: NodeRef<'_>, info: &VisitInfo<'_, '_>) -> EditAction {
         match node {
-            NodeRef::StringValue(s) if s.block => {
+            NodeRef::StringValue(s) if info.path.last() == Some(&PathKey::Key("description")) => {
                 let mut s = s.clone();
                 s.block = false;
                 EditAction::Replace(s.into())
             }
-            NodeRef::ObjectValue(obj) => {
-                let mut obj = obj.clone();
-                obj.fields.sort_by(|a, b| a.name.value.cmp(&b.name.value));
-                EditAction::Replace(obj.into())
-            }
             NodeRef::Directive(d) if d.name.value.starts_with("join__") => {
                 self.uses_join_directive |= d.name.value == "join__directive";
                 let mut d = d.clone();
+                d.arguments.sort_by(|a, b| a.name.value.cmp(&b.name.value));
                 for arg in &mut d.arguments {
                     match (arg.name.value.as_str(), &mut arg.value) {
                         ("graph", Value::Enum(g)) => g.value = self.graphs[&g.value].clone(),
+                        ("requires" | "provides", Value::String(fields)) if d.name.value == "join__field" => {
+                            fields.value = strip_ignored_characters(&fields.value).unwrap();
+                        }
                         ("graphs", Value::List(graphs)) => {
                             for graph in &mut graphs.values {
                                 let Value::Enum(g) = graph else {
@@ -75,6 +75,7 @@ impl EditVisitor for Normalize {
             NodeRef::DirectiveDefinition(d) => {
                 let mut d = d.clone();
                 d.arguments.sort_by(|a, b| a.name.value.cmp(&b.name.value));
+                d.locations.sort_by(|a, b| a.value.cmp(&b.value));
                 EditAction::Replace(d.into())
             }
             _ => EditAction::Continue,
@@ -82,7 +83,7 @@ impl EditVisitor for Normalize {
     }
 }
 
-fn normalized(mut doc: Document) -> Vec<String> {
+fn normalized(mut doc: Document, kind: &str) -> Vec<String> {
     let mut visitor = Normalize::default();
     for def in &mut doc.definitions {
         let Definition::EnumTypeDefinition(graphs) = def else {
@@ -102,9 +103,8 @@ fn normalized(mut doc: Document) -> Vec<String> {
             graph.name.value = id;
         }
     }
-    let doc = visit_edit(&doc, &mut visitor).into_document();
-    let mut doc = sort_sdl(&doc).unwrap();
-    if !visitor.uses_join_directive {
+    let mut doc = visit_edit(&doc, &mut visitor).into_document();
+    if kind == "supergraph" && !visitor.uses_join_directive {
         doc.definitions.retain(|d| {
             !matches!(
                 d.name().map(|n| n.value.as_str()),
@@ -112,20 +112,54 @@ fn normalized(mut doc: Document) -> Vec<String> {
             )
         });
     }
-    // sort_sdl treats object arguments as equal, so break ties by their full contents
-    for def in &mut doc.definitions {
-        let (directives, fields) = match def {
-            Definition::SchemaDefinition(d) => (&mut d.directives, &mut [][..]),
-            Definition::ObjectTypeDefinition(d) => (&mut d.directives, d.fields.as_mut_slice()),
-            Definition::InterfaceTypeDefinition(d) => (&mut d.directives, d.fields.as_mut_slice()),
-            _ => continue,
-        };
-        directives.sort_by_cached_key(|d| print(d));
+    // sort_sdl trims string values and reorders connectors. give @join__directive
+    // a single stable key on types and fields so occurrence order stays observable.
+    let sort_directives = |directives: &mut [Directive]| {
+        directives.sort_by_cached_key(|d| (d.name.value != "join__directive").then(|| print(d)));
+    };
+    let sort_fields = |fields: &mut [FieldDefinition]| {
+        fields.sort_by(|a, b| a.name.value.cmp(&b.name.value));
         for field in fields {
-            field.directives.sort_by_cached_key(|d| print(d));
+            sort_directives(&mut field.directives);
+        }
+    };
+    for def in &mut doc.definitions {
+        match def {
+            Definition::SchemaDefinition(d) => d.directives.sort_by_cached_key(|d| print(d)),
+            Definition::ObjectTypeDefinition(d) => {
+                sort_directives(&mut d.directives);
+                d.interfaces.sort_by(|a, b| a.name.value.cmp(&b.name.value));
+                sort_fields(&mut d.fields);
+            }
+            Definition::InterfaceTypeDefinition(d) => {
+                sort_directives(&mut d.directives);
+                sort_fields(&mut d.fields);
+            }
+            Definition::EnumTypeDefinition(d) => {
+                sort_directives(&mut d.directives);
+                d.values.sort_by(|a, b| a.name.value.cmp(&b.name.value));
+                for value in &mut d.values {
+                    sort_directives(&mut value.directives);
+                }
+            }
+            Definition::InputObjectTypeDefinition(d) => {
+                sort_directives(&mut d.directives);
+                d.fields.sort_by(|a, b| a.name.value.cmp(&b.name.value));
+                for field in &mut d.fields {
+                    sort_directives(&mut field.directives);
+                }
+            }
+            Definition::UnionTypeDefinition(d) => {
+                sort_directives(&mut d.directives);
+                d.types.sort_by(|a, b| a.name.value.cmp(&b.name.value));
+            }
+            Definition::ScalarTypeDefinition(d) => sort_directives(&mut d.directives),
+            _ => {}
         }
     }
-    doc.definitions.iter().map(print).collect()
+    let mut definitions: Vec<_> = doc.definitions.iter().map(print).collect();
+    definitions.sort();
+    definitions
 }
 
 fn compare(name: &str) {
@@ -139,13 +173,37 @@ fn compare(name: &str) {
         ),
         ("supergraph", graphql(success.supergraph_sdl()), expected),
     ] {
-        let actual = normalized(actual);
-        let expected = normalized(expected);
+        let actual = normalized(actual, kind);
+        let expected = normalized(expected, kind);
         for (a, e) in actual.iter().zip(&expected) {
             assert_eq!(a, e, "{name} {kind}");
         }
         assert_eq!(actual.len(), expected.len(), "{name} {kind}");
     }
+}
+
+#[test]
+fn normalization_preserves_connector_values_order_and_public_definitions() {
+    let connector = |a, b| {
+        normalized(
+            graphql(&format!(
+                r#"
+        type Query {{ value: String
+            @join__directive(name: "connect", args: {{selection: {a}}})
+            @join__directive(name: "connect", args: {{selection: {b}}})
+        }}
+    "#
+            )),
+            "supergraph",
+        )
+    };
+    let original = connector(r#""a""#, r#""b""#);
+    assert_ne!(original, connector(r#""b""#, r#""a""#));
+    assert_ne!(original, connector(r#"" a ""#, r#""b""#));
+    assert_ne!(original, connector(r#""""a""""#, r#""b""#));
+    let defs = graphql("scalar join__DirectiveArguments");
+    assert!(normalized(defs.clone(), "supergraph").is_empty());
+    assert_eq!(normalized(defs, "public").len(), 1);
 }
 
 #[test]
