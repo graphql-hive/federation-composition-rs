@@ -36,6 +36,28 @@ impl<'s> SupergraphVisitor<'s> for OverrideSourceHasOverrideRule {
         let graphs_with_override: Vec<(&str, &FieldStateInGraph)> =
             field_state.by_graph.iter().filter(only_with_override).collect();
 
+        for (_, field) in &graphs_with_override {
+            let Some(source) = field.r#override() else { continue };
+            if cx
+                .graph_name_to_id(source)
+                .and_then(|id| cx.subgraph_states.get(id.as_str()))
+                .is_some_and(|graph| {
+                    graph
+                        .links
+                        .iter()
+                        .any(|link| link.identity == crate::specifications::connect::IDENTITY)
+                })
+            {
+                cx.report_error(GraphQLError::with_code(
+                    format!(
+                        "Field \"{}.{}\" cannot override subgraph \"{source}\" because it uses Apollo Connectors.",
+                        object_type_state.name, field_state.name
+                    ),
+                    "OVERRIDE_ON_CONNECTOR",
+                ));
+            }
+        }
+
         if graphs_with_override.len() == 1 {
             return Ok(());
         }

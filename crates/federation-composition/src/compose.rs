@@ -159,6 +159,7 @@ pub(crate) fn create_supergraph(
     schema
     @link(url: "https://specs.apollo.dev/link/v1.0")
     @link(url: "https://specs.apollo.dev/join/{join_version}", for: EXECUTION)
+    {connect_link}
     {context_link}
     {tag_link}
     {cost_link}
@@ -174,6 +175,7 @@ pub(crate) fn create_supergraph(
   }}
 
   {join_sdl}
+  {join_directive_sdl}
   {context_sdl}
   {link_sdl}
   {tag_sdl}
@@ -184,6 +186,15 @@ pub(crate) fn create_supergraph(
   {authenticated_sdl}
   "#,
         join_version = federation_version_to_join_version(validation_result.federation_version),
+        connect_link = state
+            .connect_version
+            .map(|version| format!(r#"@link(url: "https://specs.apollo.dev/connect/{version}", for: EXECUTION)"#))
+            .unwrap_or_default(),
+        join_directive_sdl = if state.connect_version.is_some() {
+            join::DIRECTIVE_SDL
+        } else {
+            ""
+        },
         context_link = if used_context_spec {
             r#"@link(url: "https://specs.apollo.dev/context/v0.1", for: SECURITY)"#
         } else {
@@ -261,7 +272,10 @@ pub(crate) fn create_supergraph(
             ""
         },
     );
-    let core = parse(&core_sdl)?;
+    let mut core = parse(&core_sdl)?;
+    if let Some(Definition::SchemaDefinition(schema)) = core.definitions.first_mut() {
+        schema.directives.extend_from_slice(&state.schema_directives);
+    }
 
     // `print(supergraphDocument)`: the definitions joined with blank lines.
     let mut supergraph_sdl = String::new();

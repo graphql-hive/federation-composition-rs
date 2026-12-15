@@ -25,6 +25,7 @@ use super::composition::scalar_type::{scalar_type_builder, ScalarTypeBuilder, Sc
 use super::composition::union_type::{union_type_builder, UnionTypeBuilder, UnionTypeState};
 use crate::graphql::printer::print;
 use crate::specifications::link::{Link, LinkImport, LinkImportKind};
+use crate::specifications::{connect, join};
 use crate::subgraph::helpers::parse_fields;
 use crate::subgraph::state::{is_executable_directive_location, CostSpec, CostSpecNames, SubgraphState, SubgraphType};
 use crate::utils::js::{JsError, JsResult};
@@ -78,6 +79,8 @@ pub struct SupergraphState {
 #[derive(Debug)]
 pub struct SupergraphStateBuilder {
     state: SupergraphState,
+    pub connect_version: Option<&'static str>,
+    pub schema_directives: Vec<crate::graphql_core::Directive>,
     directive: DirectiveBuilder,
     scalar_type: ScalarTypeBuilder,
     enum_type: EnumTypeBuilder,
@@ -119,6 +122,8 @@ pub fn create_supergraph_state_builder() -> SupergraphStateBuilder {
                 authenticated: false,
             },
         },
+        connect_version: None,
+        schema_directives: vec![],
         directive: directive_builder(),
         scalar_type: scalar_type_builder(),
         enum_type: enum_type_builder(),
@@ -266,7 +271,16 @@ impl SupergraphStateBuilder {
         self.subgraph_states
             .insert(subgraph_state.graph.id.to_string().into(), subgraph_state.clone());
         for link in &subgraph_state.links {
-            self.state.links.push(link_with_graph(link, &subgraph_state.graph.id));
+            if link.identity == connect::IDENTITY {
+                let version = if link.version.as_deref() == Some("v0.4") {
+                    "v0.4"
+                } else {
+                    "v0.3"
+                };
+                self.connect_version = self.connect_version.max(Some(version));
+            } else {
+                self.state.links.push(link_with_graph(link, &subgraph_state.graph.id));
+            }
         }
 
         let specs = &mut self.state.specs;
@@ -371,6 +385,29 @@ impl SupergraphStateBuilder {
                 SubgraphType::Scalar(ty) => {
                     self.scalar_type
                         .visit_subgraph_state(graph, &mut self.state.scalar_types, type_name, ty);
+                }
+            }
+        }
+        if let Some(connect) = &subgraph_state.connect {
+            for directive in &connect.schema {
+                join::add_directive(&mut self.schema_directives, &graph.id, directive);
+            }
+            for (name, field, directive) in &connect.applications {
+                let ast = if let Some(ty) = self.state.object_types.get_mut(name) {
+                    match field {
+                        Some(f) => ty.fields.get_mut(f).map(|f| &mut f.ast),
+                        None => Some(&mut ty.ast),
+                    }
+                } else if let Some(ty) = self.state.interface_types.get_mut(name) {
+                    match field {
+                        Some(f) => ty.fields.get_mut(f).map(|f| &mut f.ast),
+                        None => Some(&mut ty.ast),
+                    }
+                } else {
+                    None
+                };
+                if let Some(ast) = ast {
+                    join::add_directive(&mut ast.directives, &graph.id, directive);
                 }
             }
         }
@@ -905,6 +942,7 @@ mod tests {
             directives: IndexMap::default(),
             schema: SubgraphSchema::default(),
             links: vec![],
+            connect: None,
             specs: SubgraphSpecs::default(),
             federation: SubgraphFederation {
                 version: FederationVersion::V2_3,

@@ -40,7 +40,7 @@ pub enum FederationVersion {
     /// `"v2.9"`.
     V2_9,
     /// `"v2.10"`. same directives and types as v2.9.
-    /// Apollo Connectors feature is rejected (`UNSUPPORTED_FEATURE`) when a subgraph imports them.
+    /// Apollo Connectors can be linked separately starting with connect v0.1.
     V2_10,
     /// `"v2.11"`. same directives and types as v2.9.
     V2_11,
