@@ -1176,5 +1176,106 @@ mod interface_object_composition {
                     .code("SATISFIABILITY_ERROR")],
             );
         }
+
+        fn non_shareable_implementation_field_resolved_by_interface_object_key_field_fails_with_invalid_field_sharing(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@shareable", "@interfaceObject"]
+              )
+
+            type Query {
+              cart: Cart
+            }
+
+            type Cart {
+              items: [Item]
+            }
+
+            interface Item {
+              skuId: ID!
+            }
+
+            type DigitalItem implements Item {
+              skuId: ID!
+              download: Boolean
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@shareable", "@interfaceObject"]
+              )
+
+            type Item @interfaceObject @key(fields: "skuId") {
+              skuId: ID!
+              product: String
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+            assert_errors_contain(
+                result.errors(),
+                &[ErrorMatcher::new()
+                    .message_containing(r#"Non-shareable field "DigitalItem.skuId" is resolved from multiple subgraphs: it is resolved from subgraphs "a" and "b" (through @interfaceObject field "Item.skuId") and defined as non-shareable in subgraph "a""#)
+                    .code("INVALID_FIELD_SHARING")],
+            );
+        }
+
+        fn non_shareable_implementation_field_resolved_by_interface_object_via_provides_fails_with_invalid_field_sharing(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject"]
+              )
+
+            type Query {
+              items: [Item]
+            }
+
+            interface Item @key(fields: "id") {
+              id: ID!
+              name: String
+            }
+
+            type DigitalItem implements Item @key(fields: "id") {
+              id: ID!
+              name: String
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject", "@provides", "@external"]
+              )
+
+            # Query is intentionally defined before Item
+            type Query {
+              featuredItem: Item @provides(fields: "name")
+            }
+
+            type Item @interfaceObject @key(fields: "id") {
+              id: ID!
+              name: String @external
+              price: Int
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+            assert_errors_contain(
+                result.errors(),
+                &[ErrorMatcher::new()
+                    .message_containing(r#"Non-shareable field "DigitalItem.name" is resolved from multiple subgraphs: it is resolved from subgraphs "a" and "b" (through @interfaceObject field "Item.name") and defined as non-shareable in subgraph "a""#)
+                    .code("INVALID_FIELD_SHARING")],
+            );
+        }
     }
 }

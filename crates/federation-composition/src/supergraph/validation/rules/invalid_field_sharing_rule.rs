@@ -140,9 +140,6 @@ impl<'s> SupergraphVisitor<'s> for InvalidFieldSharingRule<'s> {
                 let Some(interface_object_field_state) = interface_state.fields.get(&field_state.name) else {
                     continue;
                 };
-                if interface_object_field_state.used_as_key {
-                    continue;
-                }
 
                 for (graph_id, field) in &interface_object_field_state.by_graph {
                     let is_interface_object = interface_state
@@ -156,9 +153,11 @@ impl<'s> SupergraphVisitor<'s> for InvalidFieldSharingRule<'s> {
 
                     let field_is_shareable = field.shareable;
                     let field_is_external = field.external;
+                    let field_is_provided = field.provided;
                     let field_is_used_as_key = field.used_as_key;
 
-                    if field_is_external {
+                    // An @external field is resolved by the @interfaceObject's subgraph only when it is provided (@provides)
+                    if field_is_external && !field_is_provided {
                         continue;
                     }
 
@@ -172,7 +171,9 @@ impl<'s> SupergraphVisitor<'s> for InvalidFieldSharingRule<'s> {
 
                     interface_object_field_in.push((graph_id, interface_name));
 
-                    if field_is_shareable || field_is_used_as_key {
+                    // Key fields and provided fields are shareable by definition in the @interfaceObject's subgraph,
+                    // but the implementation's field still has to be shareable in the other subgraphs.
+                    if field_is_shareable || field_is_used_as_key || field_is_external {
                         resolvable_in.push(graph_id);
                         continue;
                     }
