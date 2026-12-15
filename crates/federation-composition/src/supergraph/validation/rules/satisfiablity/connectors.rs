@@ -5,17 +5,35 @@ use std::rc::Rc;
 use hive_connectors::schema::{Argument, Field, Key, TypeDefinition, TypeKind};
 use hive_connectors::{ConnectorPosition, Expansion, SubgraphSchema};
 
-use crate::graphql_core::{strip_ignored_characters, GraphQLError, Selection};
+use crate::graphql_core::{strip_ignored_characters, Atom, GraphQLError, Selection};
 use crate::specifications::connect::Connect;
 use crate::subgraph::helpers::parse_fields;
 use crate::subgraph::state::{self, GraphIndex, SubgraphState, SubgraphType};
 use crate::supergraph::state::{create_supergraph_state_builder, SupergraphState, SupergraphStateBuilder};
+use crate::utils::collections::IndexMap;
 use crate::utils::js::JsResult;
+
+fn check_graph_count(connector_counts: impl IntoIterator<Item = usize>) -> Result<(), GraphQLError> {
+    // each connector replaces its subgraph with one synthetic graph. regular subgraphs stay.
+    let count: usize = connector_counts.into_iter().map(|n| n.max(1)).sum();
+    if count > usize::from(u16::MAX) + 1 {
+        return Err(GraphQLError::with_code(
+            "join__Graph: too many subgraphs after connector expansion",
+            "SATISFIABILITY_ERROR",
+        ));
+    }
+    Ok(())
+}
 
 pub fn expand_subgraphs(
     original: &SupergraphState,
     inputs: Vec<Rc<SubgraphState>>,
 ) -> JsResult<SupergraphStateBuilder> {
+    check_graph_count(
+        inputs
+            .iter()
+            .map(|s| s.connect.as_ref().map_or(0, |c| c.connectors.len())),
+    )?;
     let mut expansion = Expansion::new(
         original.subgraphs.keys().map(ToString::to_string).collect(),
         original.subgraphs.values().map(|s| s.graph.name.to_string()).collect(),
@@ -36,12 +54,23 @@ pub fn expand_subgraphs(
             };
             GraphQLError::with_code(format!("[{}] {reason}", schema.name), "SATISFIABILITY_ERROR")
         })?;
+        // keep fieldless templates so a root connector doesn't clone all of query
+        let mut input = Rc::unwrap_or_clone(input);
+        let mut source_fields = IndexMap::default();
+        for (name, ty) in &mut input.types {
+            let fields = match ty {
+                SubgraphType::Object(t) => &mut t.fields,
+                SubgraphType::Interface(t) => &mut t.fields,
+                _ => continue,
+            };
+            source_fields.insert(name.clone(), std::mem::take(fields));
+        }
         // rover merges synthetic graphs by service name, after assigning occurrence indices
         graphs.sort_by(|(_, a), (_, b)| a.name.cmp(&b.name));
         for (origin, graph) in graphs {
             next_index += 1;
             let position = &schema.connectors[origin.connector_index].position;
-            let synthetic = synthetic_subgraph(&input, graph, GraphIndex(next_index), position)?;
+            let synthetic = synthetic_subgraph(&input, &source_fields, graph, GraphIndex(next_index), position)?;
             expanded
                 .get_supergraph_state_mut()
                 .connector_origins
@@ -162,6 +191,7 @@ pub(crate) fn connector_schema(input: &SubgraphState, connect: &Connect) -> Resu
 
 fn synthetic_subgraph(
     input: &SubgraphState,
+    source_fields: &IndexMap<Atom, IndexMap<Atom, state::Field>>,
     graph: SubgraphSchema,
     index: GraphIndex,
     position: &ConnectorPosition,
@@ -239,10 +269,12 @@ fn synthetic_subgraph(
                 }
             }
         }
-        fields.retain(|name, field| {
-            let Some(output) = def.fields.get(name.as_str()) else {
-                return false;
+        let original = &source_fields[name];
+        for (field_name, output) in &def.fields {
+            let Some((field_name, field)) = original.get_key_value(field_name.as_str()) else {
+                continue;
             };
+            let mut field = field.clone();
             field.external = output.external;
             if field.details.is_some() || output.provides.is_some() {
                 let details = field.details_mut();
@@ -251,8 +283,9 @@ fn synthetic_subgraph(
                 details.r#override.clone_from(&output.override_from);
                 details.override_label.clone_from(&output.override_label);
             }
-            true
-        });
+            fields.insert(field_name.clone(), field);
+        }
+        fields.sort_unstable_by_key(|name, _| original.get_index_of(name));
         // a field connector declares its field before the fields of its derived key
         if position.type_name == name.as_str() {
             if let Some(i) = position.field_name.as_deref().and_then(|f| fields.get_index_of(f)) {
@@ -262,4 +295,12 @@ fn synthetic_subgraph(
         state.types.insert(name.clone(), ty);
     }
     Ok(state)
+}
+
+#[test]
+fn graph_limit_counts_regular_graphs_and_one_graph_per_connector() {
+    check_graph_count([65_535, 0]).unwrap();
+    check_graph_count([65_536]).unwrap();
+    let error = check_graph_count([65_535, 1, 0]).unwrap_err();
+    assert_eq!(error.code(), Some("SATISFIABILITY_ERROR"));
 }
