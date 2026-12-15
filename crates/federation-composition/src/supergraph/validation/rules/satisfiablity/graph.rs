@@ -381,6 +381,11 @@ impl<'s> Graph<'s> {
         };
         let id_str = id.as_str();
         let name_id = graph_names.intern(name);
+        // keep synthetic graphs distinct in the walk, but report their original names
+        let name = supergraph_state
+            .connector_origins
+            .get(id_str)
+            .map_or(name, |n| n.as_str());
 
         Graph {
             warned_about_incorrect_edge: Cell::new(false),
@@ -496,6 +501,20 @@ impl<'s> Graph<'s> {
         self.resolvability
             .borrow_mut()
             .set(edge, success, graph_names, label_values)
+    }
+
+    pub fn has_connectors(&self) -> bool {
+        !self.supergraph_state.connector_origins.is_empty()
+    }
+
+    pub fn connector_source(&self, edge: EdgeId) -> Option<NodeId> {
+        let edge = self.edge(edge);
+        (edge.r#move.is_entity()
+            && self
+                .supergraph_state
+                .connector_origins
+                .contains_key(self.node(edge.head).graph_id()))
+        .then_some(edge.head)
     }
 
     /// `edge.isCrossGraphEdge()`.
@@ -2220,7 +2239,11 @@ impl<'s> Graph<'s> {
                 continue;
             };
 
-            let context_name = format!("{}__{}", head_node.graph_name(), from_context.context);
+            let context_name = format!(
+                "{}__{}",
+                self.graph_names.name(head_node.graph_name_id()),
+                from_context.context
+            );
 
             required_contexts.or_assign(&contexts.mask_of(&context_name));
         }

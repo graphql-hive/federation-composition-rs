@@ -15,6 +15,7 @@ categories = ["web-programming", "development-tools"]
 include = ["/src/**/*.rs", "/src/graphql_core/README.md", "/README.md", "/LICENSE"]
 
 [dependencies]
+hive-connectors.workspace = true
 indexmap = { workspace = true, features = ["serde"] }
 ahash.workspace = true
 arcstr.workspace = true

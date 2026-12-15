@@ -1,5 +1,7 @@
 //! Apollo Connectors, linked separately from the federation spec.
 
+use hive_connectors::ConnectVersion;
+
 use super::federation::FederationVersion;
 use super::link::{Link, LinkImport, LinkImportKind};
 use crate::graphql_core::{
@@ -82,21 +84,26 @@ pub fn imports(directive: &Directive, url: &str, version: Option<&str>) -> Resul
     Ok(result)
 }
 
+fn versions(version: &str) -> Result<(ConnectVersion, FederationVersion), GraphQLError> {
+    match version {
+        "v0.1" => Ok((ConnectVersion::V0_1, FederationVersion::V2_10)),
+        "v0.2" => Ok((ConnectVersion::V0_2, FederationVersion::V2_11)),
+        "v0.3" => Ok((ConnectVersion::V0_3, FederationVersion::V2_12)),
+        "v0.4" => Ok((ConnectVersion::V0_4, FederationVersion::V2_13)),
+        _ => Err(GraphQLError::with_code(
+            format!("Apollo Connectors ({IDENTITY}/{version}) are not yet supported."),
+            "UNSUPPORTED_FEATURE",
+        )),
+    }
+}
+
 /// Checks the connect version and its minimum declared federation version, regardless of link order.
 pub fn link_error(links: &[Link]) -> Option<GraphQLError> {
     let link = links.iter().find(|link| link.identity == IDENTITY)?;
     let version = link.version.as_deref()?;
-    let minimum = match version {
-        "v0.1" => FederationVersion::V2_10,
-        "v0.2" => FederationVersion::V2_11,
-        "v0.3" => FederationVersion::V2_12,
-        "v0.4" => FederationVersion::V2_13,
-        _ => {
-            return Some(GraphQLError::with_code(
-                format!("Apollo Connectors ({IDENTITY}/{version}) are not yet supported."),
-                "UNSUPPORTED_FEATURE",
-            ))
-        }
+    let minimum = match versions(version) {
+        Ok((_, minimum)) => minimum,
+        Err(error) => return Some(error),
     };
     let federation = links
         .iter()
@@ -117,6 +124,8 @@ pub fn link_error(links: &[Link]) -> Option<GraphQLError> {
 /// The local connector directive name and the applications to encode for one subgraph.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Connect {
+    /// The version declared by the subgraph, independent of the execution link.
+    pub version: ConnectVersion,
     /// The local name of `@connect`, without the `@` prefix.
     pub name: String,
     /// The subgraph's Connect link followed by its source directives in declaration order.
@@ -139,6 +148,7 @@ impl Connect {
             .version
             .as_deref()
             .ok_or_else(|| invalid_link("Missing connect version."))?;
+        let (declared_version, _) = versions(version)?;
         let url = format!("{IDENTITY}/{version}");
         let directive = schema()
             .find(|d| d.name.value == "link" && find_string_argument(d, "url") == Some(url.as_str()))
@@ -207,6 +217,7 @@ impl Connect {
         let mut directives = vec![directive];
         directives.extend(schema().filter(|d| d.name.value == names["@source"]).cloned());
         let spec = Self {
+            version: declared_version,
             name: names["@connect"].clone(),
             schema: directives,
             applications: vec![],

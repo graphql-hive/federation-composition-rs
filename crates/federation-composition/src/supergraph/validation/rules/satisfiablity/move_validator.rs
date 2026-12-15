@@ -435,6 +435,23 @@ impl<'s> MoveValidator<'s> {
                     return Ok(result);
                 }
 
+                // a connector can supply the representation's required fields without a key to fetch it again.
+                // this depends on the incoming path, so it must not populate the edge cache.
+                if let Some(source) = path.edge().and_then(|edge| graph.connector_source(edge)) {
+                    let mark = visited.mark();
+                    visited.add_graph(tail.graph_name_id());
+                    let supplied = self.can_resolve_selection_set(
+                        &requires.selection_set,
+                        &OperationPath::new(source),
+                        visited,
+                        label_values,
+                    );
+                    visited.rollback(mark);
+                    if supplied? {
+                        return Ok(EdgeResolvabilityResult::Success);
+                    }
+                }
+
                 self.logger.group_end(|| {
                     format!(
                         "Cannot move to {} because @require is not resolvable",

@@ -64,6 +64,8 @@ pub struct SupergraphSpecs {
 #[derive(Clone, Debug, Default)]
 pub struct SupergraphState {
     pub subgraphs: SubgraphStates,
+    /// Original subgraph names by synthetic graph ID, for satisfiability diagnostics.
+    pub connector_origins: IndexMap<Atom, Atom>,
     pub scalar_types: IndexMap<Atom, ScalarTypeState>,
     pub object_types: IndexMap<Atom, ObjectTypeState>,
     pub interface_types: IndexMap<Atom, InterfaceTypeState>,
@@ -101,6 +103,7 @@ pub fn create_supergraph_state_builder() -> SupergraphStateBuilder {
     SupergraphStateBuilder {
         state: SupergraphState {
             subgraphs: IndexMap::default(),
+            connector_origins: IndexMap::default(),
             scalar_types: IndexMap::default(),
             object_types: IndexMap::default(),
             interface_types: IndexMap::default(),

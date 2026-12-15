@@ -90,15 +90,14 @@ impl<'s> WalkTracker<'s> {
     pub fn list_errors(&self, supergraph: &Graph<'s>, merged_graph: &Graph<'s>) -> JsResult<Vec<SatisfiabilityError>> {
         let all = self.errors.to_array(merged_graph)?;
 
-        let unique: Vec<&SatisfiabilityError> = all
-            .iter()
-            .enumerate()
-            .filter(|(i, error)| all.iter().position(|e| e.to_string() == error.to_string()) == Some(*i))
-            .map(|(_, error)| error)
-            .collect();
+        // rover groups reasons by original subgraph, even if two subgraphs lack the same field
+        let mut seen = crate::utils::collections::IndexSet::default();
+        let unique = all.iter().filter(|error| {
+            let source = merged_graph.has_connectors().then_some(&error.source_graph_name);
+            seen.insert((source, &error.message))
+        });
 
         Ok(unique
-            .into_iter()
             .filter(|error| {
                 if error.kind != SatisfiabilityErrorKind::Key {
                     return true;

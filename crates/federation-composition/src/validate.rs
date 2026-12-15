@@ -244,7 +244,7 @@ fn document(type_defs: TypeDefs<'_>) -> JsResult<Document> {
 fn validate_subgraphs(
     subgraphs: Vec<SubgraphSource<'_>>,
     internal: Option<&InternalOptions>,
-    merge: &mut dyn FnMut(SubgraphStateBuilder) -> JsResult<()>,
+    merge: &mut dyn FnMut(SubgraphStateBuilder, bool) -> JsResult<()>,
 ) -> JsResult<Result<ValidatedSubgraphs, Vec<GraphQLError>>> {
     let mut first_pass = Vec::with_capacity(subgraphs.len());
     for SubgraphSource { name, url, type_defs } in subgraphs {
@@ -332,6 +332,12 @@ fn validate_subgraphs(
         rest.iter().all(|(id, ..)| ids.insert(id.as_str()))
     };
     if unique_ids {
+        // connector expansion needs the local types again after ordinary merge validation
+        let expand = rest.iter().any(|(_, _, _, _, links)| {
+            links
+                .iter()
+                .any(|link| link.identity == crate::specifications::connect::IDENTITY)
+        });
         // Each subgraph: its document, its state builder, its validation.
         for (index, (id, name, url, type_defs, links)) in rest.into_iter().enumerate() {
             let mut document = document(type_defs)?;
@@ -349,7 +355,7 @@ fn validate_subgraphs(
             )?);
             drop(document);
             if subgraph_errors.is_empty() {
-                merge(builder)?;
+                merge(builder, expand)?;
             } else {
                 subgraph_state_builders.insert(id.into(), builder);
             }
@@ -397,7 +403,7 @@ pub fn validate_subgraph(subgraph: SubgraphInputDefinition) -> JsResult<Vec<Grap
 
 /// [`validate_subgraph`] of an SDL or parsed subgraph.
 pub(crate) fn validate_subgraph_source(subgraph: SubgraphSource<'_>) -> JsResult<Vec<GraphQLError>> {
-    match validate_subgraphs(vec![subgraph], None, &mut |_| Ok(()))? {
+    match validate_subgraphs(vec![subgraph], None, &mut |_, _| Ok(()))? {
         Err(errors) => Ok(errors),
         Ok(validated) => Ok(validated.subgraph_errors),
     }
@@ -497,12 +503,17 @@ pub(crate) fn validate_to_state(
     // Each subgraph's state is merged into the supergraph state as soon as it is validated, and
     // only its metadata is kept (see `SupergraphStateBuilder::merge_subgraph`), so the subgraphs'
     // full states are never all in memory at once.
+    // connector compositions are the exception: the satisfiability merge needs the local types.
     let mut state = create_supergraph_state_builder();
     let mut subgraph_states: SubgraphStates = IndexMap::default();
-    let mut merge = |builder: SubgraphStateBuilder| -> JsResult<()> {
+    let mut expansion_inputs = Vec::new();
+    let mut merge = |builder: SubgraphStateBuilder, expand: bool| -> JsResult<()> {
         let full = Rc::new(clean_subgraph_state_from_federation_spec(
             clean_subgraph_state_from_link_spec(builder.into_state()),
         ));
+        if expand {
+            expansion_inputs.push(full.clone());
+        }
         let without_types = state.merge_subgraph(full)?;
         subgraph_states.insert(without_types.graph.id.clone(), without_types);
         Ok(())
@@ -524,10 +535,13 @@ pub(crate) fn validate_to_state(
 
     // The subgraphs that were not merged while validating (subgraphs sharing an id, see
     // `validate_subgraphs`), in graph order.
+    let expand = subgraph_state_builders
+        .values()
+        .any(|builder| builder.state.connect.is_some());
     for (_, builder) in subgraph_state_builders {
-        merge(builder)?;
+        merge(builder, expand)?;
     }
-    let supergraph_errors = validate_supergraph(subgraph_states, &mut state, internal)?;
+    let supergraph_errors = validate_supergraph(subgraph_states, &mut state, expansion_inputs, internal)?;
 
     // If supergraph-level errors are detected, we skip the generation of a supergraph.
     // It's corrupted anyway...
