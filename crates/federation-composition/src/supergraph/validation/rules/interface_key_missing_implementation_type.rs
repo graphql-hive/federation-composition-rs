@@ -26,39 +26,23 @@ impl<'s> SupergraphVisitor<'s> for InterfaceKeyMissingImplementationTypeRule {
         cx: &mut SupergraphValidationContext,
         interface_state: &'s InterfaceTypeState,
     ) -> JsResult<()> {
-        if !interface_state.is_entity || interface_state.has_interface_object {
-            // We don't need to check for this rule for non-entities or when at least one subgraph uses @interfaceObject
+        if !interface_state.is_entity {
+            // We don't need to check for this rule for non-entities
             return Ok(());
         }
 
-        let mut some_subgraphs_are_missing_implementation = false;
-
-        for interface_state_in_graph in interface_state.by_graph.values() {
-            if satisfies_version_range(interface_state_in_graph.version, "< v2.3") {
-                continue;
-            }
-
-            if interface_state_in_graph.keys.is_empty() {
-                continue;
-            }
-
-            if interface_state_in_graph.implemented_by.is_empty() && !interface_state_in_graph.is_interface_object {
-                some_subgraphs_are_missing_implementation = true;
-                break;
-            }
-        }
-
-        if !some_subgraphs_are_missing_implementation {
-            return Ok(()); // No issues detected, supergraph looks good!
-        }
-
         for (graph, interface_state_in_graph) in &interface_state.by_graph {
-            if interface_state_in_graph.keys.is_empty() {
+            if satisfies_version_range(interface_state_in_graph.version, "< v2.3")
+                // @interfaceObject types stand for all implementations, so they never miss any
+                || interface_state_in_graph.is_interface_object
+            {
                 continue;
             }
-            // From testing, it seems that the first key is the one that is used in the error message.
-            let first_key_fields = &interface_state_in_graph.keys[0].fields;
-            let graph_name = cx.graph_id_to_name(graph)?;
+
+            // A subgraph with a resolvable key on the interface has to be able to resolve every implementation type through it.
+            let Some(resolvable_key) = interface_state_in_graph.keys.iter().find(|key| key.resolvable) else {
+                continue;
+            };
 
             // `.sort()` without a comparator: UTF-16 order, byte order for the ASCII type names.
             let mut types_to_define: Vec<String> = interface_state
@@ -69,6 +53,12 @@ impl<'s> SupergraphVisitor<'s> for InterfaceKeyMissingImplementationTypeRule {
                 .collect();
             types_to_define.sort();
 
+            if types_to_define.is_empty() {
+                continue;
+            }
+
+            let graph_name = cx.graph_id_to_name(graph)?;
+
             // The template literal reads `typesToDefine.length` before and after
             // `joinWithAnd`, which pops from the array.
             let types_word = if types_to_define.len() > 1 { "types" } else { "type" };
@@ -77,8 +67,9 @@ impl<'s> SupergraphVisitor<'s> for InterfaceKeyMissingImplementationTypeRule {
 
             cx.report_error(GraphQLError::with_code(
                 format!(
-                    "[{graph_name}] Interface type \"{name}\" has a resolvable key (@key(fields: \"{first_key_fields}\")) in subgraph \"{graph_name}\" but that subgraph is missing some of the supergraph implementation types of \"{name}\". Subgraph \"{graph_name}\" should define {types_word} {joined} (and have {them_word} implement \"{name}\").",
-                    name = interface_state.name
+                    "[{graph_name}] Interface type \"{name}\" has a resolvable key (@key(fields: \"{resolvable_key_fields}\")) in subgraph \"{graph_name}\" but that subgraph is missing some of the supergraph implementation types of \"{name}\". Subgraph \"{graph_name}\" should define {types_word} {joined} (and have {them_word} implement \"{name}\").",
+                    name = interface_state.name,
+                    resolvable_key_fields = resolvable_key.fields
                 ),
                 "INTERFACE_KEY_MISSING_IMPLEMENTATION_TYPE",
             ));
