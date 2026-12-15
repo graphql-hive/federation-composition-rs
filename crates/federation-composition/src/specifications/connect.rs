@@ -93,9 +93,12 @@ impl Connect {
             }
             names.insert(name, local);
         }
-        for import in &link.imports {
+        for (index, import) in link.imports.iter().enumerate() {
             if !names.contains_key(import.name.as_str()) {
                 return Err(invalid(format!("Cannot import unknown element \"{}\".", import.name)));
+            }
+            if link.imports[..index].iter().any(|i| i.name == import.name) {
+                return Err(invalid(format!("Duplicate import of \"{}\".", import.name)));
             }
         }
         // the feature's own directive also has the short form @connect (or @<as>)

@@ -62,7 +62,7 @@ fn minimum_federation_version() {
 
 #[test]
 fn unsupported_versions() {
-    for version in ["v0.0", "v0.5", "v0.10", "v1.0", "v0.3-preview", "vNext"] {
+    for version in ["v0.0", "v0.5", "v0.10", "v1.0", "v0.3-preview", "vNext", "v1"] {
         let graph = connector("v2.13", version, "", "type Query { a: Int }");
         assert_errors_equal(
             compose_services(&[graph], None),
@@ -79,6 +79,7 @@ fn local_directive_names() {
         ("", "connect__connect"),
         (r#", as: "rest""#, "rest__connect"),
         (r#", as: "rest""#, "rest"),
+        (r#", import: {name: "@connect", as: "@get"}"#, "get"),
         (
             r#", import: [{name: "@connect", as: "@http"}, {name: "ConnectHTTP", as: "Request"}]"#,
             "http",
@@ -104,6 +105,11 @@ fn validates_imports_and_directive_definitions() {
     for (imports, body, code) in [
         (
             r#", import: ["@unknown"]"#,
+            "type Query { a: Int }",
+            "INVALID_LINK_DIRECTIVE_USAGE",
+        ),
+        (
+            r#", import: ["@connect", "@connect"]"#,
             "type Query { a: Int }",
             "INVALID_LINK_DIRECTIVE_USAGE",
         ),

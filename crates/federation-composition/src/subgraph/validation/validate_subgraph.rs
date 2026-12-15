@@ -630,8 +630,9 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
                 return Ok(());
             }
 
-            let has_invalid_version =
-                is_truthy_str(&link.version) && !is_version_string(link.version.as_deref().unwrap_or_default());
+            let has_invalid_version = link.identity != connect::IDENTITY
+                && is_truthy_str(&link.version)
+                && !is_version_string(link.version.as_deref().unwrap_or_default());
             if has_invalid_version {
                 errors.push(GraphQLError::with_code(
                     format!(
