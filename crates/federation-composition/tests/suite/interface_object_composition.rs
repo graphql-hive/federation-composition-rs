@@ -944,5 +944,178 @@ mod interface_object_composition {
 
             assert!(result.errors().is_none());
         }
+
+        fn non_entity_implementations_can_reach_interface_object_fields_through_its_key(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@shareable", "@interfaceObject"]
+              )
+
+            type Query {
+              cart: Cart
+            }
+
+            type Cart {
+              items: [Item]
+            }
+
+            interface Item {
+              skuId: ID!
+            }
+
+            type DigitalItem implements Item {
+              skuId: ID! @shareable
+              download: Boolean
+            }
+
+            type PhysicalItem implements Item {
+              skuId: ID! @shareable
+              shipping: Boolean
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@shareable", "@interfaceObject"]
+              )
+
+            type Item @interfaceObject @key(fields: "skuId") @shareable {
+              skuId: ID!
+              product: Product
+            }
+
+            type Product {
+              id: ID!
+              name: String
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_success(&result, None).unwrap();
+        }
+
+        fn non_entity_implementations_cannot_reach_interface_object_fields_when_the_key_fields_are_not_resolvable(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@shareable", "@interfaceObject"]
+              )
+
+            type Query {
+              cart: Cart
+            }
+
+            type Cart {
+              items: [Item]
+            }
+
+            interface Item {
+              skuId: ID!
+            }
+
+            type DigitalItem implements Item {
+              skuId: ID! @shareable
+              download: Boolean
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@shareable", "@interfaceObject"]
+              )
+
+            type Item @interfaceObject @key(fields: "upc") @shareable {
+              upc: ID!
+              product: Product
+            }
+
+            type Product {
+              id: ID!
+              name: String
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+            assert_errors_contain(result.errors(), &[ErrorMatcher::new().code("SATISFIABILITY_ERROR")]);
+        }
+
+        fn non_entity_implementations_with_recursive_types_and_many_interface_object_subgraphs(api) {
+            let interface_object_subgraphs = (0..20).map(|i| {
+                service(
+                    &format!("s{i}"),
+                    parse(&format!(
+                        r#"
+          extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@shareable", "@interfaceObject"]
+              )
+
+          type Item @interfaceObject @key(fields: "skuId") {{
+            skuId: ID!
+            f{i}: Meta{i}
+          }}
+
+          type Meta{i} {{
+            child: Meta{i}
+            name: String
+          }}
+        "#
+                    ))
+                    .unwrap(),
+                )
+            });
+
+            let services: Vec<_> = std::iter::once(service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@shareable", "@interfaceObject"]
+              )
+
+            type Query {
+              items: [Item]
+              cart: Cart
+            }
+
+            type Cart {
+              items: [Item]
+              cart: Cart
+            }
+
+            interface Item {
+              skuId: ID!
+              next: Item
+              cart: Cart
+            }
+
+            type DigitalItem implements Item {
+              skuId: ID! @shareable
+              next: Item
+              cart: Cart
+              self: DigitalItem
+            }
+
+            type PhysicalItem implements Item {
+              skuId: ID! @shareable
+              next: Item
+              cart: Cart
+              other: DigitalItem
+            }
+          "#).unwrap()))
+            .chain(interface_object_subgraphs)
+            .collect();
+            let result = api.compose_services(&services);
+
+            hive_federation_composition::__internal::compose::assert_composition_success(&result, None).unwrap();
+        }
     }
 }
