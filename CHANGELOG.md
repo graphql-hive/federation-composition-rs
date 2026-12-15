@@ -3,6 +3,24 @@
 The changes of every crate and npm package of federation-composition-rs, which share one version
 (knope.toml).
 
+## 0.1.9 (2026-12-15)
+
+### Fixes
+
+#### Report `INVALID_FIELD_SHARING` for implementation fields resolved by an `@interfaceObject`
+
+Report `INVALID_FIELD_SHARING` when a non-shareable field of an interface implementation is also resolved by an `@interfaceObject` type in another subgraph, either as one of its `@key` fields or through `@provides`. Previously these subgraphs composed, unlike with Apollo composition.
+
+Fix a crash (`Expected Item to be an interface type`) when a field with `@provides` that returns an `@interfaceObject` type is defined before that type in the subgraph.
+
+#### Reject `@override` on fields of `@interfaceObject` types
+
+Reject `@override` on fields of `@interfaceObject` types with `OVERRIDE_COLLISION_WITH_ANOTHER_DIRECTIVE`, as Apollo composition does. Previously these subgraphs composed.
+
+#### Respect `@shareable` on `@interfaceObject` types and their fields
+
+Respect `@shareable` on `@interfaceObject` types and their fields. Previously it was ignored, so a field defined by several `@interfaceObject` subgraphs failed with `INVALID_FIELD_SHARING`, even when marked `@shareable` in all of them.
+
 ## 0.1.8 (2026-12-15)
 
 ### Fixes
