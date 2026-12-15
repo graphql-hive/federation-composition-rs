@@ -153,22 +153,22 @@ pub fn validate_supergraph(
         let supergraph = state.get_supergraph_state();
         let skip = rules_to_skip.as_slice();
         let cx = &mut context;
-        let expanded;
-        let satisfiability = if !expansion_inputs.is_empty() && !skip.iter().any(|s| s == SatisfiabilityRule::NAME) {
-            expanded = match expand_subgraphs(supergraph, expansion_inputs) {
-                Ok(state) => state,
-                Err(JsError::GraphQL(error)) => return Ok(vec![error]),
+        let mut visitors = Vec::with_capacity(3);
+        if expansion_inputs.is_empty() {
+            visitors.push(supergraph_rule::<SatisfiabilityRule>(skip, cx, supergraph)?);
+        } else if !skip.iter().any(|s| s == SatisfiabilityRule::NAME) {
+            match expand_subgraphs(supergraph, expansion_inputs) {
+                Ok(expanded) => {
+                    let expanded = expanded.get_supergraph_state();
+                    let rule = supergraph_rule::<SatisfiabilityRule>(skip, cx, expanded)?;
+                    visit_supergraph_state(expanded, cx, &mut [rule])?;
+                }
+                Err(JsError::GraphQL(error)) => cx.report_error(error),
                 Err(error) => return Err(error),
-            };
-            expanded.get_supergraph_state()
-        } else {
-            supergraph
-        };
-        let mut visitors: Vec<Box<dyn SupergraphVisitor<'_> + '_>> = vec![
-            supergraph_rule::<SatisfiabilityRule>(skip, cx, satisfiability)?,
-            supergraph_rule::<AuthOnRequiresRule>(skip, cx, supergraph)?,
-            supergraph_rule::<AuthOnContextRule>(skip, cx, supergraph)?,
-        ];
+            }
+        }
+        visitors.push(supergraph_rule::<AuthOnRequiresRule>(skip, cx, supergraph)?);
+        visitors.push(supergraph_rule::<AuthOnContextRule>(skip, cx, supergraph)?);
         visit_supergraph_state(supergraph, cx, &mut visitors)?;
     }
     apply_state_updates(&mut context, state);

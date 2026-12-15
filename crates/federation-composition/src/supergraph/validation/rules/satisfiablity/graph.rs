@@ -382,10 +382,7 @@ impl<'s> Graph<'s> {
         let id_str = id.as_str();
         let name_id = graph_names.intern(name);
         // keep synthetic graphs distinct in the walk, but report their original names
-        let name = supergraph_state
-            .connector_origins
-            .get(id_str)
-            .map_or(name, |n| n.as_str());
+        let connector_origin = supergraph_state.connector_origins.get(id_str);
 
         Graph {
             warned_about_incorrect_edge: Cell::new(false),
@@ -414,8 +411,9 @@ impl<'s> Graph<'s> {
             origin: Rc::new(GraphOrigin {
                 id: id_str,
                 index,
-                name,
+                name: connector_origin.map_or(name, |n| n.as_str()),
                 name_id,
+                is_connector: connector_origin.is_some(),
             }),
             supergraph_state,
             selection_resolver,
@@ -505,16 +503,6 @@ impl<'s> Graph<'s> {
 
     pub fn has_connectors(&self) -> bool {
         !self.supergraph_state.connector_origins.is_empty()
-    }
-
-    pub fn connector_source(&self, edge: EdgeId) -> Option<NodeId> {
-        let edge = self.edge(edge);
-        (edge.r#move.is_entity()
-            && self
-                .supergraph_state
-                .connector_origins
-                .contains_key(self.node(edge.head).graph_id()))
-        .then_some(edge.head)
     }
 
     /// `edge.isCrossGraphEdge()`.
@@ -1190,6 +1178,10 @@ impl<'s> Graph<'s> {
             self.replace_edge_at(edge_head.index(), edge_tail.index(), new_edge, index);
 
             if let Some(selection_set) = &provided_field.selection_set {
+                // NOTE(port): upstream loses the @provides marker below the first level
+                if self.has_connectors() {
+                    self.nodes[new_tail.index()].path_local = true;
+                }
                 queue.push(ProvidedFieldsQueueItem {
                     head: new_tail,
                     provided_fields: selection_set.clone(),

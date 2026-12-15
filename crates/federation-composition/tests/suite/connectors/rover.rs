@@ -10,7 +10,7 @@ use hive_federation_composition::transform_supergraph_to_public_schema;
 use std::fs::read_to_string;
 use std::path::Path;
 
-fn fixture(name: &str) -> (CompositionResult, Document) {
+fn fixture(name: &str) -> (Vec<ServiceDefinition>, Document) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/connectors")
         .join(name);
@@ -31,7 +31,7 @@ fn fixture(name: &str) -> (CompositionResult, Document) {
             )
         })
         .collect();
-    (compose_services(&services, None), graphql(&read("supergraph.graphql")))
+    (services, graphql(&read("supergraph.graphql")))
 }
 
 #[derive(Default)]
@@ -184,8 +184,13 @@ fn normalized(mut doc: Document, kind: &str) -> Vec<String> {
 }
 
 fn compare(name: &str) {
-    let (result, expected) = fixture(name);
-    let success = assert_composition_success(&result);
+    let (services, expected) = fixture(name);
+    let result = compose_services(&services, None);
+    compare_schemas(name, &result, expected);
+}
+
+fn compare_schemas(name: &str, result: &CompositionResult, expected: Document) {
+    let success = assert_composition_success(result);
     for (kind, actual, expected) in [
         (
             "public",
@@ -252,7 +257,8 @@ fn schema_source_order_is_specific_to_each_graph_and_name() {
 
 #[test]
 fn nested_key_requires_v2_11() {
-    let (result, _) = fixture("nested-key");
+    let (services, _) = fixture("nested-key");
+    let result = compose_services(&services, None);
     assert_errors_equal(
         &result,
         &[ErrorMatcher::new().code("INVALID_LINK_DIRECTIVE_USAGE").message(
@@ -278,7 +284,27 @@ fn catalog() {
 
 #[test]
 fn inventory() {
-    compare("inventory");
+    let (services, expected) = fixture("inventory");
+    // rover 2.14.1 copies entity keys as resolvable onto v0.4 root connectors. hive router
+    // cannot refetch color for visible or use early's selection on late.
+    let result = compose_services(&services, None);
+    let paths = [
+        "compareStock {\n    late {\n      color",
+        "compareStock {\n    early {\n      visible",
+        "compareStock {\n    late {\n      visible",
+        "stock(filter: { color: RED }) {\n    visible",
+    ];
+    assert_errors_equal(
+        &result,
+        &paths.map(|p| ErrorMatcher::new().code("SATISFIABILITY_ERROR").message_containing(p)),
+    );
+    let result = compose_services(
+        &services,
+        Some(InternalOptions {
+            disable_validation_rules: Some(vec!["SatisfiabilityRule".into()]),
+        }),
+    );
+    compare_schemas("inventory", &result, expected);
 }
 
 #[test]

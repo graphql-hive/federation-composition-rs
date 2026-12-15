@@ -25,16 +25,12 @@ pub fn expand_subgraphs(
     let mut expanded = create_supergraph_state_builder();
     let mut next_index = inputs.iter().map(|s| s.graph.index.0).max().unwrap_or_default();
     for input in inputs {
-        let Some(connect) = &input.connect else {
+        let Some(connect) = input.connect.as_ref().filter(|c| !c.applications.is_empty()) else {
             expanded.merge_subgraph(input)?;
             continue;
         };
-        let schema = connector_schema(&input, connect, original)?;
-        if schema.connectors.is_empty() {
-            expanded.merge_subgraph(input)?;
-            continue;
-        }
-        let graphs = expansion.expand(&schema).map_err(|error| {
+        let schema = connector_schema(&input, connect)?;
+        let mut graphs = expansion.expand(&schema).map_err(|error| {
             let reason = if error.reason.starts_with("synthetic subgraph name ") {
                 "connector subgraph name collision"
             } else {
@@ -42,9 +38,12 @@ pub fn expand_subgraphs(
             };
             GraphQLError::with_code(format!("[{}] {reason}", schema.name), "SATISFIABILITY_ERROR")
         })?;
+        // rover merges synthetic graphs by service name, after assigning occurrence indices
+        graphs.sort_by(|(_, a), (_, b)| a.name.cmp(&b.name));
         for (origin, graph) in graphs {
             next_index += 1;
-            let synthetic = synthetic_subgraph(&input, graph, GraphIndex(next_index))?;
+            let position = &schema.connectors[origin.connector_index].position;
+            let synthetic = synthetic_subgraph(&input, graph, GraphIndex(next_index), position)?;
             expanded
                 .get_supergraph_state_mut()
                 .connector_origins
@@ -84,11 +83,7 @@ fn arguments(directive: &Directive) -> Result<Json, GraphQLError> {
         .map(Json::Object)
 }
 
-fn connector_schema(
-    input: &SubgraphState,
-    connect: &Connect,
-    original: &SupergraphState,
-) -> Result<SubgraphSchema, GraphQLError> {
+fn connector_schema(input: &SubgraphState, connect: &Connect) -> Result<SubgraphSchema, GraphQLError> {
     let version = connect.version;
     let mut schema = SubgraphSchema::new(input.graph.id.to_string(), input.graph.name.to_string(), version);
     schema.query = input.schema.query_type().map(str::to_owned);
@@ -162,14 +157,8 @@ fn connector_schema(
                 })
                 .collect();
             def.implements = interfaces.iter().map(ToString::to_string).collect();
-            let merged = original.object_types.get(name);
             for (name, field) in fields {
                 let details = field.details();
-                let overridden = merged.and_then(|t| t.fields.get(name)).is_some_and(|f| {
-                    f.by_graph.iter().any(|(id, g)| {
-                        id != input.graph.id.as_str() && g.r#override() == Some(input.graph.name.as_str())
-                    })
-                });
                 let arguments = field
                     .args
                     .iter()
@@ -194,7 +183,8 @@ fn connector_schema(
                         provides: details.provides.clone(),
                         override_from: details.r#override.clone(),
                         override_label: details.override_label.clone(),
-                        overridden,
+                        // override_on_connector rejects overrides of this subgraph before expansion
+                        overridden: false,
                         default_value: None,
                     },
                 );
@@ -205,7 +195,12 @@ fn connector_schema(
     Ok(schema)
 }
 
-fn synthetic_subgraph(input: &SubgraphState, graph: SubgraphSchema, index: GraphIndex) -> JsResult<SubgraphState> {
+fn synthetic_subgraph(
+    input: &SubgraphState,
+    graph: SubgraphSchema,
+    index: GraphIndex,
+    position: &ConnectorPosition,
+) -> JsResult<SubgraphState> {
     let mut state = SubgraphState {
         graph: state::SubgraphGraph {
             id: graph.graph.into(),
@@ -293,6 +288,12 @@ fn synthetic_subgraph(input: &SubgraphState, graph: SubgraphSchema, index: Graph
             }
             true
         });
+        // a field connector declares its field before the fields of its derived key
+        if position.type_name == name.as_str() {
+            if let Some(i) = position.field_name.as_deref().and_then(|f| fields.get_index_of(f)) {
+                fields.move_index(i, 0);
+            }
+        }
         state.types.insert(name.clone(), ty);
     }
     Ok(state)

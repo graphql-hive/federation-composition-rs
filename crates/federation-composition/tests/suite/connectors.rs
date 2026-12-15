@@ -3,6 +3,7 @@
 use crate::shared::*;
 use hive_federation_composition::graphql_core::strip_ignored_characters;
 
+mod paths;
 mod rover;
 mod satisfiability;
 

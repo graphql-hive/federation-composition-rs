@@ -102,7 +102,7 @@ fn a_field_connector_can_use_a_key_selected_by_both_roots() {
 }
 
 #[test]
-fn a_connector_can_supply_required_fields_on_the_way_to_an_entity() {
+fn a_non_resolvable_root_cannot_supply_required_fields_after_an_entity_move() {
     // rover 2.14.1 accepts visible: the incoming representation can include color
     let posts = connector(
         "v2.13",
@@ -126,7 +126,15 @@ fn a_connector_can_supply_required_fields_on_the_way_to_an_entity() {
         "#,
         ),
     );
-    assert_composition_success(&compose_services(&[posts, catalog], None));
+    // apollo's v0.4 expander copies the key onto the root as resolvable. hive router
+    // cannot use the root connector to fetch color for the catalog entity.
+    let result = compose_services(&[posts, catalog], None);
+    assert_errors_equal(
+        &result,
+        &[ErrorMatcher::new()
+            .code("SATISFIABILITY_ERROR")
+            .message_containing(r#"cannot satisfy @require conditions on field "Product.visible"."#)],
+    );
 }
 
 #[test]
