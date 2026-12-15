@@ -4,6 +4,7 @@ use crate::graphql_core::Atom;
 use crate::graphql_core::GraphQLError;
 use crate::utils::collections::IndexSet;
 
+use crate::specifications::connect;
 use crate::supergraph::composition::object_type::{FieldStateInGraph, ObjectTypeFieldState, ObjectTypeState};
 use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
@@ -35,28 +36,6 @@ impl<'s> SupergraphVisitor<'s> for OverrideSourceHasOverrideRule {
 
         let graphs_with_override: Vec<(&str, &FieldStateInGraph)> =
             field_state.by_graph.iter().filter(only_with_override).collect();
-
-        for (_, field) in &graphs_with_override {
-            let Some(source) = field.r#override() else { continue };
-            if cx
-                .graph_name_to_id(source)
-                .and_then(|id| cx.subgraph_states.get(id.as_str()))
-                .is_some_and(|graph| {
-                    graph
-                        .links
-                        .iter()
-                        .any(|link| link.identity == crate::specifications::connect::IDENTITY)
-                })
-            {
-                cx.report_error(GraphQLError::with_code(
-                    format!(
-                        "Field \"{}.{}\" cannot override subgraph \"{source}\" because it uses Apollo Connectors.",
-                        object_type_state.name, field_state.name
-                    ),
-                    "OVERRIDE_ON_CONNECTOR",
-                ));
-            }
-        }
 
         if graphs_with_override.len() == 1 {
             return Ok(());
@@ -99,6 +78,37 @@ impl<'s> SupergraphVisitor<'s> for OverrideSourceHasOverrideRule {
 
         Ok(())
     }
+}
+
+/// Rejects overrides of connector subgraphs after ordinary merge validation succeeds.
+pub fn validate_connector_overrides(
+    supergraph: &SupergraphState,
+    cx: &mut SupergraphValidationContext,
+) -> JsResult<()> {
+    let sources: IndexSet<&str> = supergraph
+        .subgraphs
+        .values()
+        .filter(|s| s.links.iter().any(|link| link.identity == connect::IDENTITY))
+        .map(|s| s.graph.name.as_str())
+        .collect();
+    for ty in supergraph.object_types.values() {
+        for field in ty.fields.values().filter(|f| f.details().r#override.is_some()) {
+            for (graph, meta) in &field.by_graph {
+                let Some(source) = meta.r#override().filter(|name| sources.contains(*name)) else {
+                    continue;
+                };
+                let from = cx.graph_id_to_name(graph)?;
+                cx.report_error(GraphQLError::with_code(
+                    format!(
+                        "Field \"{}.{}\" on subgraph \"{from}\" is trying to override connector-enabled subgraph \"{source}\", which is not yet supported. See https://go.apollo.dev/connectors/limitations#override-is-partially-unsupported",
+                        ty.name, field.name
+                    ),
+                    "OVERRIDE_ON_CONNECTOR",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `onlyWithOverride(entry)`: entries whose `override` is set (`!== null`).

@@ -29,7 +29,7 @@ use super::rules::list_size_slicing_arguments_rule::ListSizeSlicingArgumentsRule
 use super::rules::no_inaccessible_on_implemented_interface_fields_rule::NoInaccessibleOnImplementedInterfaceFieldsRule;
 use super::rules::only_inaccessible_children_rule::OnlyInaccessibleChildrenRule;
 use super::rules::override_label_with_requires::OverrideLabelWithRequiresRule;
-use super::rules::override_source_has_override::OverrideSourceHasOverrideRule;
+use super::rules::override_source_has_override::{validate_connector_overrides, OverrideSourceHasOverrideRule};
 use super::rules::referenced_inaccessible_rule::ReferencedInaccessibleRule;
 use super::rules::required_argument_missing_in_some_subgraph_rule::RequiredArgumentMissingInSomeSubgraph;
 use super::rules::required_argument_or_field_is_not_inaccessible_rule::RequiredArgumentOrFieldIsNotInaccessibleRule;
@@ -128,6 +128,14 @@ pub fn validate_supergraph(
 
     if !errors.is_empty() {
         return Ok(errors);
+    }
+
+    if state.connect_version.is_some() {
+        validate_connector_overrides(state.get_supergraph_state(), &mut context)?;
+        let errors = context.collect_reported_errors();
+        if !errors.is_empty() {
+            return Ok(errors);
+        }
     }
 
     // These resolve @key/@requires/@provides/@fromContext selection sets against the merged

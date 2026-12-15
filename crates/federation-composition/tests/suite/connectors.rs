@@ -292,20 +292,26 @@ fn cannot_override_a_connector_subgraph() {
         "",
         r#"type Query { a: Int @connect(selection: "$(1)") }"#,
     );
-    let target = service(
-        "new",
-        graphql(
-            r#"
+    let target = |ty| {
+        service(
+            "new",
+            graphql(&format!(
+                r#"
         extend schema @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@override"])
-        type Query { a: Int @override(from: "posts") }
-    "#,
-        ),
+        type Query {{ a: {ty} @override(from: "posts") }}
+    "#
+            )),
+        )
+    };
+    assert_errors_equal(
+        compose_services(&[source.clone(), target("Int")], None),
+        &[ErrorMatcher::new().code("OVERRIDE_ON_CONNECTOR").message(
+            r#"Field "Query.a" on subgraph "new" is trying to override connector-enabled subgraph "posts", which is not yet supported. See https://go.apollo.dev/connectors/limitations#override-is-partially-unsupported"#,
+        )],
     );
     assert_errors_equal(
-        compose_services(&[source, target], None),
-        &[ErrorMatcher::new()
-            .code("OVERRIDE_ON_CONNECTOR")
-            .message_containing("Query.a")],
+        compose_services(&[source, target("String")], None),
+        &[ErrorMatcher::new().code("FIELD_TYPE_MISMATCH")],
     );
 }
 
