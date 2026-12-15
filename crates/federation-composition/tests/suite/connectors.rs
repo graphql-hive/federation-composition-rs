@@ -166,6 +166,22 @@ fn local_directive_names() {
 }
 
 #[test]
+fn validates_namespace_even_with_an_imported_connect() {
+    for namespace in ["", "_", "rest_", "__rest", "re__st", "1rest", "@rest"] {
+        let graph = connector(
+            "v2.13",
+            "v0.4",
+            &format!(r#", as: "{namespace}", import: ["@connect"]"#),
+            r#"type Query { a: Int @connect(selection: "$(1)") }"#,
+        );
+        assert_errors_contain(
+            compose_services(&[graph], None),
+            &[ErrorMatcher::new().code("INVALID_LINK_DIRECTIVE_USAGE")],
+        );
+    }
+}
+
+#[test]
 fn validates_imports_and_directive_definitions() {
     for (imports, body, code) in [
         (
@@ -188,6 +204,16 @@ fn validates_imports_and_directive_definitions() {
             "type Query { a: Int }",
             "INVALID_LINK_DIRECTIVE_USAGE",
         ),
+        (
+            r#", import: [{name: "@connect", as: null}]"#,
+            "type Query { a: Int }",
+            "INVALID_LINK_DIRECTIVE_USAGE",
+        ),
+        (
+            r#", import: [{name: "@connect", foo: 1}]"#,
+            "type Query { a: Int }",
+            "INVALID_LINK_DIRECTIVE_USAGE",
+        ),
         ("", "type Query { a: Int @connect }", "INVALID_GRAPHQL"),
         (
             "",
@@ -206,6 +232,24 @@ fn validates_imports_and_directive_definitions() {
 }
 
 #[test]
+fn rover_2_14_1_local_definitions() {
+    for body in [
+        r#"directive @connect(selection: String!, entity: Boolean!) on FIELD_DEFINITION
+           type Query { a: Int @connect(selection: "$(1)", entity: false) }"#,
+        r#"directive @connect(selection: ID!, entity: Boolean! = true) on FIELD_DEFINITION
+           type Query { a: Int @connect(selection: "$(1)", entity: false) }"#,
+        r#"input connect__ConnectHTTP { GET: String }
+           type Query { a: Int @connect(http: {GET: "https://x"}, selection: "$(1)") }"#,
+        r#"input connect__ConnectorErrors { message: String } type Query { a: Int }"#,
+    ] {
+        let result = compose_services(&[connector("v2.13", "v0.4", "", body)], None);
+        let sdl = assert_composition_success(&result).supergraph_sdl();
+        assert!(!sdl.contains("input connect__"));
+        assert!(!sdl.contains("directive @connect"));
+    }
+}
+
+#[test]
 fn local_spec_definitions_must_be_compatible_and_private() {
     for (body, code) in [
         (
@@ -215,6 +259,23 @@ fn local_spec_definitions_must_be_compatible_and_private() {
         (
             r#"directive @connect(selection: String!, fake: String) on FIELD_DEFINITION type Query { a: Int }"#,
             "DIRECTIVE_DEFINITION_INVALID",
+        ),
+        (
+            "directive @connect(selection: String!, entity: Boolean = true) on FIELD_DEFINITION type Query { a: Int }",
+            "DIRECTIVE_DEFINITION_INVALID",
+        ),
+        (
+            "scalar Other directive @connect(selection: Other!) on FIELD_DEFINITION type Query { a: Int }",
+            "DIRECTIVE_DEFINITION_INVALID",
+        ),
+        ("input connect__ConnectHTTP type Query { a: Int }", "INVALID_GRAPHQL"),
+        (
+            "input connect__ConnectHTTP { GET: Missing } type Query { a: Int }",
+            "INVALID_GRAPHQL",
+        ),
+        (
+            "input connect__SourceHTTP { baseURL: String! } type Query { a: Int }",
+            "TYPE_DEFINITION_INVALID",
         ),
         (
             "input connect__SourceHTTP { baseURL: Int } type Query { a: Int }",
@@ -327,7 +388,7 @@ fn cannot_override_a_connector_subgraph() {
     assert_errors_equal(
         compose_services(&[source.clone(), target("Int")], None),
         &[ErrorMatcher::new().code("OVERRIDE_ON_CONNECTOR").message(
-            r#"Field "Query.a" on subgraph "new" is trying to override connector-enabled subgraph "posts", which is not yet supported. See https://go.apollo.dev/connectors/limitations#override-is-partially-unsupported"#,
+            r#"[posts] Field "Query.a" on subgraph "new" is trying to override connector-enabled subgraph "posts", which is not yet supported. See https://go.apollo.dev/connectors/limitations#override-is-partially-unsupported"#,
         )],
     );
     assert_errors_equal(

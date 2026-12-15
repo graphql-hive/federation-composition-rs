@@ -3,7 +3,7 @@
 use crate::graphql_core::{GraphQLError, Kind, NodeRef, VisitAction, VisitInfo, Visitor};
 
 use crate::graphql::printer::print;
-use crate::graphql_core::{Type, Value};
+use crate::graphql_core::{Definition, Type, Value};
 use crate::subgraph::helpers::named_type_from_type_node;
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
 use crate::utils::js::{JsError, JsResult};
@@ -97,6 +97,16 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for ProvidedArgumentsOnDirecti
 
                     // Float accepts Int, but not the other way around
                     if printed_value == "Int" && type_name == "Float" {
+                        continue;
+                    }
+
+                    // local connect definitions can narrow a custom scalar to id
+                    if type_name == "ID"
+                        && matches!(printed_value.as_str(), "Int" | "String")
+                        && cx.connect_definitions.iter().any(
+                            |d| matches!(d, Definition::DirectiveDefinition(def) if def.name.value == *directive_name),
+                        )
+                    {
                         continue;
                     }
 

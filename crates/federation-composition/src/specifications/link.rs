@@ -443,6 +443,7 @@ pub fn parse_link_directive(directive: &ConstDirective) -> JsResult<Option<Link>
     };
     let spec = parse_link_url(url);
 
+    // connect requires an explicit import list, without graphql's singleton coercion
     let imports = if spec.identity == super::connect::IDENTITY {
         super::connect::imports(directive, url, spec.version.as_deref())?
     } else if let Some(arg) = directive.arguments.iter().find(|arg| is_import_argument(arg)) {

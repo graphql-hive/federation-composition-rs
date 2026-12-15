@@ -79,7 +79,9 @@ pub struct SupergraphState {
 #[derive(Debug)]
 pub struct SupergraphStateBuilder {
     state: SupergraphState,
+    /// The execution link uses the highest linked Connect version, with a minimum of v0.3.
     pub connect_version: Option<&'static str>,
+    /// Graph-scoped Connect links and sources encoded as `@join__directive` applications.
     pub schema_directives: Vec<Directive>,
     connect_directives: IndexMap<Atom, IndexMap<Option<Atom>, Vec<Directive>>>,
     directive: DirectiveBuilder,

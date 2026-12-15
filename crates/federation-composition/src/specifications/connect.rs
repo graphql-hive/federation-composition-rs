@@ -3,9 +3,10 @@
 use super::federation::FederationVersion;
 use super::link::{Link, LinkImport, LinkImportKind};
 use crate::graphql_core::{
-    is_type_definition_node, is_type_extension_node, parse, Atom, Definition, Directive, Document, GraphQLError,
-    InputValueDefinition, Type, Value,
+    is_specified_scalar_type, is_type_definition_node, is_type_extension_node, parse, Atom, Definition, Directive,
+    Document, GraphQLError, InputValueDefinition, Type, Value,
 };
+use crate::subgraph::helpers::named_type_from_type_node;
 use crate::subgraph::state::find_string_argument;
 use crate::utils::collections::IndexMap;
 
@@ -39,13 +40,21 @@ pub fn imports(directive: &Directive, url: &str, version: Option<&str>) -> Resul
         let (name, alias) = match import {
             Value::String(s) => (&s.value, None),
             Value::Object(object) => {
+                for field in &object.fields {
+                    if !matches!(field.name.value.as_str(), "name" | "as") {
+                        return Err(invalid_link(format!(
+                            "Unknown connect import field \"{}\".",
+                            field.name.value
+                        )));
+                    }
+                }
                 let field = |name: &str| object.fields.iter().find(|f| f.name.value == name).map(|f| &f.value);
                 let Some(Value::String(name)) = field("name") else {
                     return Err(invalid_link("Expected a string name for the connect import."));
                 };
                 let alias = match field("as") {
                     Some(Value::String(alias)) => Some(alias.value.clone()),
-                    None | Some(Value::Null(_)) => None,
+                    None => None,
                     _ => return Err(invalid_link("Expected a string alias for the connect import.")),
                 };
                 (&name.value, alias)
@@ -108,8 +117,11 @@ pub fn link_error(links: &[Link]) -> Option<GraphQLError> {
 /// The local connector directive name and the applications to encode for one subgraph.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Connect {
+    /// The local name of `@connect`, without the `@` prefix.
     pub name: String,
+    /// The subgraph's Connect link followed by its source directives in declaration order.
     pub schema: Vec<Directive>,
+    /// Each connector's parent type, optional field name and directive application.
     pub applications: Vec<(Atom, Option<Atom>, Directive)>,
 }
 
@@ -131,7 +143,23 @@ impl Connect {
         let directive = schema()
             .find(|d| d.name.value == "link" && find_string_argument(d, "url") == Some(url.as_str()))
             .ok_or_else(|| invalid_link("Missing connect link."))?;
-        let namespace = find_string_argument(directive, "as").unwrap_or("connect");
+        let valid_name = |name: &str| {
+            !name.is_empty()
+                && !name.as_bytes()[0].is_ascii_digit()
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        };
+        let namespace = match directive
+            .arguments
+            .iter()
+            .find(|a| a.name.value == "as")
+            .map(|a| &a.value)
+        {
+            None | Some(Value::Null(_)) => "connect",
+            Some(Value::String(s)) if valid_name(&s.value) && !s.value.contains("__") && !s.value.ends_with('_') => {
+                &s.value
+            }
+            _ => return Err(invalid_link("Invalid connect @link namespace.")),
+        };
         let mut names = IndexMap::default();
         for name in [
             "@connect",
@@ -153,10 +181,7 @@ impl Connect {
                 None if name == "@connect" => namespace.to_string(),
                 None => format!("{namespace}__{}", name.trim_start_matches('@')),
             };
-            if local.is_empty()
-                || local.as_bytes()[0].is_ascii_digit()
-                || !local.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            {
+            if !valid_name(&local) {
                 return Err(invalid_link(format!("Invalid connect element name \"{local}\".")));
             }
             names.insert(name, local);
@@ -243,15 +268,53 @@ fn replace_definitions(
             continue;
         };
         let expected = &definitions[index];
+        let inputs: &[InputValueDefinition] = match local {
+            Definition::InputObjectTypeDefinition(input) => {
+                if input.fields.is_empty() {
+                    return Err(GraphQLError::with_code(
+                        format!("Input Object type {} must define one or more fields.", input.name.value),
+                        "INVALID_GRAPHQL",
+                    ));
+                }
+                &input.fields
+            }
+            Definition::DirectiveDefinition(d) => &d.arguments,
+            _ => &[],
+        };
+        let input_type = |name: &str| {
+            definitions.iter().chain(&document.definitions).find(|d| {
+                matches!(
+                    d,
+                    Definition::ScalarTypeDefinition(_)
+                        | Definition::EnumTypeDefinition(_)
+                        | Definition::InputObjectTypeDefinition(_)
+                ) && d.name().is_some_and(|n| n.value == name)
+            })
+        };
+        for input in inputs {
+            let name = &named_type_from_type_node(&input.ty).name;
+            if !is_specified_scalar_type(&name.value) && input_type(&name.value).is_none() {
+                return Err(GraphQLError::with_code(
+                    format!("Unknown input type {}.", name.value),
+                    "INVALID_GRAPHQL",
+                ));
+            }
+        }
         let valid = !replaced.contains(&index)
             && match (expected, local) {
                 (Definition::ScalarTypeDefinition(_), Definition::ScalarTypeDefinition(_)) => true,
-                (Definition::InputObjectTypeDefinition(a), Definition::InputObjectTypeDefinition(b)) => {
-                    compatible_inputs(&a.fields, &b.fields, None)
+                (Definition::InputObjectTypeDefinition(a), Definition::InputObjectTypeDefinition(_)) => {
+                    // rover checks required spec fields before local input fields are populated
+                    !a.fields
+                        .iter()
+                        .any(|f| matches!(f.ty, Type::NonNull(_)) && f.default_value.is_none())
                 }
                 (Definition::DirectiveDefinition(a), Definition::DirectiveDefinition(b)) => {
                     b.locations.iter().all(|loc| a.locations.contains(loc))
-                        && compatible_inputs(&a.arguments, &b.arguments, Some(selection))
+                        && compatible_arguments(&a.arguments, &b.arguments, selection, |name| {
+                            !is_specified_scalar_type(name)
+                                && matches!(input_type(name), Some(Definition::ScalarTypeDefinition(_)))
+                        })
                 }
                 _ => false,
             };
@@ -275,12 +338,15 @@ fn replace_definitions(
     Ok(())
 }
 
-fn compatible_inputs(
+fn compatible_arguments(
     expected: &[InputValueDefinition],
     local: &[InputValueDefinition],
-    selection: Option<&str>,
+    selection: &str,
+    custom_scalar: impl Fn(&str) -> bool,
 ) -> bool {
-    let required = expected.iter().filter(|arg| matches!(arg.ty, Type::NonNull(_)));
+    let required = expected
+        .iter()
+        .filter(|arg| matches!(arg.ty, Type::NonNull(_)) && arg.default_value.is_none());
     for arg in required {
         if !local.iter().any(|l| l.name == arg.name) {
             return false;
@@ -296,8 +362,11 @@ fn compatible_inputs(
             (a, Type::NonNull(b)) => (a, b.ty.as_ref()),
             types => types,
         };
-        let string_selection =
-            selection.is_some_and(|name| *expected == Type::named(name) && *actual == Type::named("String"));
-        (expected == actual || string_selection) && original.default_value == provided.default_value
+        if !matches!(provided.ty, Type::NonNull(_)) && original.default_value != provided.default_value {
+            return false;
+        }
+        expected == actual
+            || (*expected == Type::named(selection)
+                && !matches!(actual, Type::Named(n) if custom_scalar(&n.name.value)))
     })
 }

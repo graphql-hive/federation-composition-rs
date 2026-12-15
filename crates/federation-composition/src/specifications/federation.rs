@@ -758,7 +758,7 @@ pub fn detect_federation_version(type_defs: &Document) -> JsResult<DetectedFeder
                 _ => "undefined".to_string(),
             };
 
-            // connect imports were read from the ast. block strings aren't json5.
+            // connect reads imports directly from the ast. block strings aren't json5.
             if url_string
                 .strip_prefix(connect::IDENTITY)
                 .is_some_and(|rest| rest.starts_with('/'))

@@ -265,6 +265,7 @@ pub fn validate_subgraph(
     );
     full_definitions.extend(available_federation_definitions);
     full_definitions.extend(link_spec_document.into_iter().flatten().cloned());
+    let connect_start = full_definitions.len();
     let state = &validation_context.state_builder.state;
     if let Some(connect) = &state.connect {
         // @join__directive wraps the original arguments in one more object
@@ -325,6 +326,8 @@ pub fn validate_subgraph(
     let full_type_defs = Document::new(full_definitions);
 
     let mut simple_validation_context = create_simple_validation_context(&full_type_defs);
+    simple_validation_context.connect_definitions =
+        &full_type_defs.definitions[connect_start..subgraph_definitions_start];
 
     {
         let cx = &mut simple_validation_context;

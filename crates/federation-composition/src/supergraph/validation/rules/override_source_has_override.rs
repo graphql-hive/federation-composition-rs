@@ -100,7 +100,7 @@ pub fn validate_connector_overrides(
                 let from = cx.graph_id_to_name(graph)?;
                 cx.report_error(GraphQLError::with_code(
                     format!(
-                        "Field \"{}.{}\" on subgraph \"{from}\" is trying to override connector-enabled subgraph \"{source}\", which is not yet supported. See https://go.apollo.dev/connectors/limitations#override-is-partially-unsupported",
+                        "[{source}] Field \"{}.{}\" on subgraph \"{from}\" is trying to override connector-enabled subgraph \"{source}\", which is not yet supported. See https://go.apollo.dev/connectors/limitations#override-is-partially-unsupported",
                         ty.name, field.name
                     ),
                     "OVERRIDE_ON_CONNECTOR",
