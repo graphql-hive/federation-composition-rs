@@ -1322,6 +1322,70 @@ mod interface_object_composition {
             );
         }
 
+        fn interface_key_in_subgraphs_missing_implementation_types_fails_even_when_interface_object_is_used(api) {
+            let result = api.compose_services(&[
+                service("a", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject"]
+              )
+
+            type Query {
+              items: [Item]
+            }
+
+            interface Item @key(fields: "id") {
+              id: ID!
+            }
+
+            type Book implements Item @key(fields: "id") {
+              id: ID!
+            }
+          "#).unwrap()),
+                service("c", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject"]
+              )
+
+            interface Item @key(fields: "id") {
+              id: ID!
+            }
+
+            type Movie implements Item @key(fields: "id") {
+              id: ID!
+            }
+          "#).unwrap()),
+                service("b", parse(r#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3"
+                import: ["@key", "@interfaceObject"]
+              )
+
+            type Item @interfaceObject @key(fields: "id") {
+              id: ID!
+              name: String
+            }
+          "#).unwrap()),
+            ]);
+
+            hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+            assert_errors_equal(
+                result.errors(),
+                &[
+                    ErrorMatcher::new()
+                        .message_containing(r#"[a] Interface type "Item" has a resolvable key (@key(fields: "id")) in subgraph "a" but that subgraph is missing some of the supergraph implementation types of "Item". Subgraph "a" should define type "Movie" (and have it implement "Item")."#)
+                        .code("INTERFACE_KEY_MISSING_IMPLEMENTATION_TYPE"),
+                    ErrorMatcher::new()
+                        .message_containing(r#"[c] Interface type "Item" has a resolvable key (@key(fields: "id")) in subgraph "c" but that subgraph is missing some of the supergraph implementation types of "Item". Subgraph "c" should define type "Book" (and have it implement "Item")."#)
+                        .code("INTERFACE_KEY_MISSING_IMPLEMENTATION_TYPE"),
+                ],
+            );
+        }
+
         fn shareable_field_shared_by_multiple_interface_object_subgraphs(api) {
             let result = api.compose_services(&[
                 service("a", parse(r#"

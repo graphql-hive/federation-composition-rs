@@ -206,4 +206,69 @@ test_versions! {
           "#)),
         ]));
     }
+
+    fn interface_key_missing_implementation_type_only_subgraphs_with_a_resolvable_key_that_miss_implementation_types_are_reported(api, version) {
+        let result = api.compose_services(&[
+            service("a", graphql!(r#"
+          extend schema
+            @link(
+              url: "https://specs.apollo.dev/federation/v2.3"
+              import: ["@key"]
+            )
+
+          type Query {
+            items: [Item]
+          }
+
+          interface Item @key(fields: "id") {
+            id: ID!
+          }
+
+          type Book implements Item @key(fields: "id") {
+            id: ID!
+          }
+
+          type Movie implements Item @key(fields: "id") {
+            id: ID!
+          }
+        "#)),
+            service("b", graphql!(r#"
+          extend schema
+            @link(
+              url: "https://specs.apollo.dev/federation/v2.3"
+              import: ["@key"]
+            )
+
+          interface Item @key(fields: "id") {
+            id: ID!
+          }
+
+          type Book implements Item @key(fields: "id") {
+            id: ID!
+          }
+        "#)),
+            service("c", graphql!(r#"
+          extend schema
+            @link(
+              url: "https://specs.apollo.dev/federation/v2.3"
+              import: ["@key"]
+            )
+
+          interface Item @key(fields: "id", resolvable: false) {
+            id: ID!
+          }
+
+          type Movie implements Item @key(fields: "id") {
+            id: ID!
+          }
+        "#)),
+        ]);
+
+        assert_errors_equal(
+            result.errors(),
+            &[ErrorMatcher::new()
+                .message_containing(r#"[b] Interface type "Item" has a resolvable key (@key(fields: "id")) in subgraph "b" but that subgraph is missing some of the supergraph implementation types of "Item". Subgraph "b" should define type "Movie" (and have it implement "Item")."#)
+                .code("INTERFACE_KEY_MISSING_IMPLEMENTATION_TYPE")],
+        );
+    }
 }
