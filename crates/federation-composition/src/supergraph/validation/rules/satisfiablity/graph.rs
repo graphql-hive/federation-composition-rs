@@ -782,6 +782,78 @@ impl<'s> Graph<'s> {
             })
     }
 
+    /// For example, if we have
+    /// Subgraph 1:
+    ///  type A @interfaceObject @key(fields: "id") {}
+    /// Subgraph 2:
+    ///  interface A {}
+    ///  type B implements A {}
+    /// We need to add an edge from B to A (@interfaceObject).
+    ///
+    /// The general idea here is to allow to move from a type that implements an interface
+    /// to an @interfaceObject (or entity interface) of the same interface.
+    /// The implementing type does not need to be an entity,
+    /// it only needs to be able to resolve the key fields (validated by the move).
+    fn connect_implementations_to_interface_objects(
+        &mut self,
+        type_state: NodeTypeState<'s>,
+        same_type_name_node_indexes: &[u32],
+        run: &mut JoinRun<'s>,
+    ) -> JsResult<()> {
+        let interfaces = match type_state {
+            NodeTypeState::Object(ts) => &ts.interfaces,
+            NodeTypeState::Interface(ts) => &ts.interfaces,
+            _ => return Ok(()),
+        };
+
+        for &h in same_type_name_node_indexes {
+            let head = NodeId::new(h as usize);
+
+            for interface_name in interfaces {
+                let interface_nodes = self.nodes_of(interface_name, false)?;
+
+                if interface_nodes.is_empty() {
+                    continue;
+                }
+
+                let Some(NodeTypeState::Interface(interface_type_state)) = self.node(interface_nodes[0]).type_state
+                else {
+                    continue;
+                };
+
+                if !interface_type_state.has_interface_object {
+                    continue;
+                }
+
+                for &interface_node in &interface_nodes {
+                    let node = self.node(interface_node);
+                    let Some(NodeTypeState::Interface(interface_state)) = node.type_state else {
+                        return Err(JsError::error(format!(
+                            "Expected interfaceNode {} to be an interface",
+                            node
+                        )));
+                    };
+
+                    let keys = match interface_state.by_graph.get_in(node.graph_index()).map(|g| &g.keys) {
+                        Some(keys) if !keys.is_empty() => keys,
+                        _ => continue,
+                    };
+
+                    for key in keys {
+                        if !key.resolvable {
+                            continue;
+                        }
+
+                        let key_fields = self.selection_resolver.resolve(interface_name, &key.fields)?;
+                        self.emit_join_edge(run, head, JoinMove::Abstract(key_fields), interface_node);
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    }
+
     /// Connects the entity node to the other nodes of its type, one edge per resolvable key of
     /// the other node. `tail_keys` holds each node's keys once resolved, so a node's keys are
     /// parsed once and shared by every edge into it.
@@ -1122,70 +1194,25 @@ impl<'s> Graph<'s> {
                 continue;
             };
 
-            let entity_interfaces = match type_state {
-                NodeTypeState::Object(ts) if ts.is_entity => Some(&ts.interfaces),
-                NodeTypeState::Interface(ts) if ts.is_entity => Some(&ts.interfaces),
-                _ => None,
+            let is_entity = match type_state {
+                NodeTypeState::Object(ts) => ts.is_entity,
+                NodeTypeState::Interface(ts) => ts.is_entity,
+                _ => false,
             };
 
-            if let Some(interfaces) = entity_interfaces {
+            if is_entity {
                 self.connect_entities(i, &other_nodes_indexes, tail_keys, run)?;
 
-                for &h in &other_nodes_indexes {
-                    let head = NodeId::new(h as usize);
-
-                    // For example, if we have
-                    // Subgraph 1:
-                    //  type A @interfaceObject @key(fields: "id") {}
-                    // Subgraph 2:
-                    //  interface A @key(fields: "id") {}
-                    //  type B implements A @key(fields: "id") {}
-                    // We need to add an edge from A to B
-                    //
-                    // The general idea here is to allow to move from a type that implements an interface to another type that implements the same interface
-
-                    for interface_name in interfaces {
-                        let interface_nodes = self.nodes_of(interface_name, false)?;
-
-                        if interface_nodes.is_empty() {
-                            continue;
-                        }
-
-                        let Some(NodeTypeState::Interface(interface_type_state)) =
-                            self.node(interface_nodes[0]).type_state
-                        else {
-                            continue;
-                        };
-
-                        if !interface_type_state.has_interface_object {
-                            continue;
-                        }
-
-                        for &interface_node in &interface_nodes {
-                            let node = self.node(interface_node);
-                            let Some(NodeTypeState::Interface(interface_state)) = node.type_state else {
-                                return Err(JsError::error(format!(
-                                    "Expected interfaceNode {} to be an interface",
-                                    node
-                                )));
-                            };
-
-                            let keys = match interface_state.by_graph.get_in(node.graph_index()).map(|g| &g.keys) {
-                                Some(keys) if !keys.is_empty() => keys,
-                                _ => continue,
-                            };
-
-                            for key in keys {
-                                if !key.resolvable {
-                                    continue;
-                                }
-
-                                let key_fields = self.selection_resolver.resolve(interface_name, &key.fields)?;
-                                self.emit_join_edge(run, head, JoinMove::Abstract(key_fields), interface_node);
-                            }
-                        }
-                    }
-                }
+                self.connect_implementations_to_interface_objects(type_state, &other_nodes_indexes, run)?;
+            } else if matches!(type_state, NodeTypeState::Object(_)) {
+                // Non-entity object types can still jump to an @interfaceObject
+                // (as long as they can resolve its key fields), e.g.
+                // Subgraph 1:
+                //  interface A { id: ID! }
+                //  type B implements A { id: ID! }
+                // Subgraph 2:
+                //  type A @interfaceObject @key(fields: "id") { id: ID! other: String }
+                self.connect_implementations_to_interface_objects(type_state, &other_nodes_indexes, run)?;
             } else if matches!(type_state, NodeTypeState::Union(_) | NodeTypeState::Interface(_)) {
                 self.connect_union_or_interface(i, &other_nodes_indexes, run);
             }
