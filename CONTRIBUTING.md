@@ -82,7 +82,8 @@ node crates/federation-composition/tests/fixtures/connectors/validation/capture.
 The script runs `rover supergraph compose` with federation 2.14.1 and `--elv2-license accept`.
 It writes the error codes to each file's first line and moves the file under the first code or
 `OK`. It records `GRAPH_QL_ERROR` as `GRAPHQL_ERROR`. The [test](crates/federation-composition/tests/suite/connectors/validation.rs)
-skips Rover's `INTERNAL_ERROR` cases and expects `INVALID_LINK_DIRECTIVE_USAGE` where Rover
+composes all cases, including the nine where Rover reports `INTERNAL_ERROR`. It checks Hive's
+expected results for those cases and expects `INVALID_LINK_DIRECTIVE_USAGE` where Rover
 silently upgrades the federation version.
 
 ### Minimum supported Rust version

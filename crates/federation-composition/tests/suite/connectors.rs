@@ -65,7 +65,7 @@ fn minimum_federation_version() {
 
 #[test]
 fn unsupported_versions() {
-    for version in ["v0.0", "v0.5", "v0.10", "v1.0", "v0.3-preview", "vNext", "v1"] {
+    for version in ["v0.0", "v0.5", "v0.10", "v1.0", "v0.3-preview", "v1"] {
         let graph = connector("v2.13", version, "", "type Query { a: Int }");
         assert_errors_equal(
             compose_services(&[graph], None),
@@ -78,6 +78,13 @@ fn unsupported_versions() {
 
 #[test]
 fn invalid_connect_urls() {
+    for suffix in ["foo", "vNext"] {
+        let graph = connector("v2.13", suffix, "", "type Query { a: Int }");
+        assert_errors_equal(
+            compose_services(&[graph], None),
+            &[ErrorMatcher::new().code("INVALID_LINK_IDENTIFIER")],
+        );
+    }
     for suffix in ["", "/v0.4/", "/v0.4?test", "/v0.4#fragment"] {
         let url = format!("https://specs.apollo.dev/connect{suffix}");
         let graph = service(
@@ -99,28 +106,50 @@ fn invalid_connect_urls() {
 }
 
 #[test]
-fn highest_linked_version_in_both_graph_orders() {
-    for (a, b) in [("v0.2", "v0.4"), ("v0.4", "v0.2")] {
-        let mut first = connector(
-            "v2.13",
-            a,
-            "",
-            r#"type Query { a: String @connect(http: {GET: "https://example.com/a"}, selection: "$") }"#,
+fn federation_link_identity_after_dot_segment_removal() {
+    for segment in ["..", "%2e%2E"] {
+        let graph = service(
+            "posts",
+            graphql(&format!(
+                r#"
+            extend schema @link(url: "https://specs.apollo.dev/connect/{segment}/federation/v2.13", import: ["@shareable"])
+            type Query {{ a: Int @shareable }}
+        "#
+            )),
         );
-        first.name = "a".into();
-        let second = connector(
-            "v2.13",
-            b,
-            "",
-            r#"type Query { b: String @connect(http: {GET: "https://example.com/b"}, selection: "$") }"#,
-        );
-        let result = compose_services(&[first, second], None);
+        assert_composition_success(&compose_services(&[graph], None));
+    }
+}
+
+#[test]
+fn execution_version_uses_first_connector_subgraph_by_name() {
+    for (versions, expected) in [
+        (vec!["v0.3", "v0.4"], "v0.3"),
+        (vec!["v0.2", "v0.4", "v0.4"], "v0.3"),
+        (vec!["v0.4", "v0.3"], "v0.4"),
+    ] {
+        let mut graphs = Vec::new();
+        for (name, version) in ["a", "b", "c"].into_iter().zip(versions).rev() {
+            let mut graph = connector(
+                "v2.13",
+                version,
+                "",
+                &format!(
+                    r#"type Query {{ {name}: String @connect(http: {{GET: "https://example.com/{name}"}}, selection: "$") }}"#
+                ),
+            );
+            graph.name = name.into();
+            graphs.push(graph);
+        }
+        let result = compose_services(&graphs, None);
         let sdl = assert_composition_success(&result).supergraph_sdl();
         assert_eq!(
             sdl.matches(r#"@link(url: "https://specs.apollo.dev/connect/"#).count(),
             1
         );
-        assert!(sdl.contains(r#"@link(url: "https://specs.apollo.dev/connect/v0.4", for: EXECUTION)"#));
+        assert!(sdl.contains(&format!(
+            r#"@link(url: "https://specs.apollo.dev/connect/{expected}", for: EXECUTION)"#
+        )));
     }
 }
 
@@ -149,6 +178,14 @@ fn qualified_connect_is_not_the_feature_directive() {
 fn local_directive_names() {
     for (imports, name) in [
         (r#", as: "rest""#, "rest"),
+        (", as: null", "connect"),
+        (r#", import: [{name: "@connect", as: "@cost"}]"#, "cost"),
+        (r#", import: [{name: "@connect", as: "@oneOf"}]"#, "oneOf"),
+        (
+            r#", import: [{name: "@connect", as: "@authenticated"}]"#,
+            "authenticated",
+        ),
+        (r#", import: [{name: "@connect", as: "@context"}]"#, "context"),
         (r#", import: ["""@connect"""]"#, "connect"),
         (r#", import: [{name: """@connect""", as: """@get"""}]"#, "get"),
         (
@@ -168,6 +205,67 @@ fn local_directive_names() {
             .supergraph_sdl()
             .contains(&format!(r#"name: "{name}", args: {{selection: "$(1)"}}"#)));
         assert!(!success.supergraph_sdl().contains("input Request"));
+    }
+}
+
+#[test]
+fn conflicting_bindings_fail_before_connector_validation() {
+    for (alias, code) in [
+        ("__x", "INVALID_GRAPHQL"),
+        ("skip", "DIRECTIVE_DEFINITION_INVALID"),
+        ("deprecated", "DIRECTIVE_DEFINITION_INVALID"),
+        ("link", "INVALID_LINK_DIRECTIVE_USAGE"),
+        ("key", "INVALID_LINK_DIRECTIVE_USAGE"),
+    ] {
+        let graph = service(
+            "posts",
+            graphql(&format!(
+                r#"
+            extend schema @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key"])
+                @link(url: "https://specs.apollo.dev/connect/v0.4", import: [{{name: "@connect", as: "@{alias}"}}])
+            type Query {{ a: Int @{alias}(selection: "$(1)") }}
+        "#
+            )),
+        );
+        assert_errors_equal(compose_services(&[graph], None), &[ErrorMatcher::new().code(code)]);
+    }
+    for imports in [
+        r#"{name: "@connect", as: "@external"}"#,
+        r#"{name: "@connect", as: "@source"}, {name: "@source", as: "@connect"}"#,
+        r#"{name: "@connect", as: "@a"}, {name: "@source", as: "@a"}"#,
+        r#"{name: "ConnectHTTP", as: "A"}, {name: "SourceHTTP", as: "A"}"#,
+    ] {
+        let graph = connector(
+            "v2.13",
+            "v0.4",
+            &format!(", import: [{imports}]"),
+            "type Query { a: Int }",
+        );
+        assert_errors_equal(
+            compose_services(&[graph], None),
+            &[ErrorMatcher::new().code("INVALID_LINK_DIRECTIVE_USAGE")],
+        );
+    }
+}
+
+#[test]
+fn misplaced_connect_does_not_resolve_its_parent() {
+    for (body, code) in [
+        (
+            r#"type Query { a(x: Int @connect(selection: "$(1)")): Int }"#,
+            "CONNECTORS_UNRESOLVED_FIELD",
+        ),
+        (
+            r#"type Query { a: Int @connect(selection: "$(1)") } input I { x: Int @connect }"#,
+            "INVALID_GRAPHQL",
+        ),
+        (
+            r#"type Query { a: Int @connect(selection: "$(1)") } enum E { X @connect }"#,
+            "INVALID_GRAPHQL",
+        ),
+    ] {
+        let graph = connector("v2.13", "v0.4", "", body);
+        assert_errors_contain(compose_services(&[graph], None), &[ErrorMatcher::new().code(code)]);
     }
 }
 

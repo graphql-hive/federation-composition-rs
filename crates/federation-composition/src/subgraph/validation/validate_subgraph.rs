@@ -150,7 +150,7 @@ pub fn validate_subgraph(
         .iter()
         .find(|l| l.identity == connect::IDENTITY)
     {
-        match connect::Connect::from_link(link, subgraph.type_defs) {
+        match connect::Connect::from_link(link, subgraph.type_defs, &federation.imports) {
             Ok((spec, definitions)) => {
                 state_builder.state.connect = Some(Box::new(spec));
                 connect_definitions = definitions;
@@ -633,19 +633,6 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
             }
 
             identities.insert(link.identity.clone().into());
-
-            if link.version.is_none()
-                && link
-                    .identity
-                    .strip_prefix(connect::IDENTITY)
-                    .is_some_and(|suffix| suffix.starts_with('/'))
-            {
-                errors.push(GraphQLError::with_code(
-                    format!("Apollo Connectors ({}) are not yet supported.", link.identity),
-                    "UNSUPPORTED_FEATURE",
-                ));
-                return Ok(());
-            }
 
             let has_invalid_version = link.identity != connect::IDENTITY
                 && is_truthy_str(&link.version)

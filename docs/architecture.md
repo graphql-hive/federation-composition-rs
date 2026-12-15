@@ -163,8 +163,8 @@ satisfiability sees one subgraph per `@connect`.
    subgraph's connect `@link` and `@source` on the schema and `@connect` on the type or field
    as `@join__directive`. Equal applications share a `graphs` list with one entry per occurrence.
    Only connector compositions get the `@join__directive` and `join__DirectiveArguments`
-   definitions and one global connect `@link(for: EXECUTION)` (highest linked version, at least
-   v0.3). The public-schema transform strips this metadata.
+   definitions and one global connect `@link(for: EXECUTION)` (the first connector subgraph by
+   name determines the version, with a minimum of v0.3). The public-schema transform strips this metadata.
 3. **Supergraph validation.** After ordinary merge validation, `validate_supergraph` reports
    `OVERRIDE_ON_CONNECTOR` if the `from` argument of `@override` names a connector subgraph.
    For satisfiability,

@@ -1561,8 +1561,14 @@ fn directive(node: &DirectiveNode, b: &mut SubgraphStateBuilder, type_node_info:
     if let Some(connect) = &mut b.state.connect {
         if node.name.value == connect.name {
             if let Some(ty) = type_node_info.get_type_def() {
+                let field = match type_node_info.get_field_def() {
+                    Some(NodeRef::FieldDefinition(f)) if type_node_info.get_argument_def().is_none() => {
+                        Some(f.name.value.clone())
+                    }
+                    None if matches!(ty, NodeRef::ObjectTypeDefinition(_) | NodeRef::ObjectTypeExtension(_)) => None,
+                    _ => return Ok(()),
+                };
                 let name = b.root_type_names.rename_object_type(node_name(ty));
-                let field = type_node_info.get_field_def().map(|f| node_name(f).into());
                 connect.applications.push((name.into(), field, node.clone()));
             }
             return Ok(());

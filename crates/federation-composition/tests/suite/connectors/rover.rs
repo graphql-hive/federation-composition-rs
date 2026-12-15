@@ -65,7 +65,6 @@ impl EditVisitor for Normalize {
                                 };
                                 g.value = self.graphs[&g.value].clone();
                             }
-                            graphs.values.sort_by_cached_key(|v| print(v));
                         }
                         _ => {}
                     }

@@ -423,6 +423,7 @@ pub fn merge_links<'l>(links: impl IntoIterator<Item = &'l Link>) -> Vec<Link> {
 /// `parseLink(urlString, importString)`.
 pub fn parse_link(url_string: &str, import_string: &str) -> JsResult<Link> {
     let spec = parse_link_url(url_string);
+
     Ok(Link {
         name: spec.name,
         version: spec.version,
@@ -451,6 +452,7 @@ pub fn parse_link_directive(directive: &ConstDirective) -> JsResult<Option<Link>
     } else {
         vec![]
     };
+
     Ok(Some(Link {
         name: spec.name,
         version: spec.version,

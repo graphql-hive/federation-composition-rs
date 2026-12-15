@@ -81,8 +81,8 @@ pub struct SupergraphState {
 #[derive(Debug)]
 pub struct SupergraphStateBuilder {
     state: SupergraphState,
-    /// The execution link uses the highest linked Connect version, with a minimum of v0.3.
-    pub connect_version: Option<&'static str>,
+    /// The execution link uses the first connector subgraph by name and its version, with a minimum of v0.3.
+    pub connect_version: Option<(Atom, &'static str)>,
     /// Graph-scoped Connect links and sources encoded as `@join__directive` applications.
     pub schema_directives: Vec<Directive>,
     connect_directives: IndexMap<Atom, IndexMap<Option<Atom>, Vec<Directive>>>,
@@ -284,7 +284,10 @@ impl SupergraphStateBuilder {
                 } else {
                     "v0.3"
                 };
-                self.connect_version = self.connect_version.max(Some(version));
+                let name = &subgraph_state.graph.name;
+                if self.connect_version.as_ref().is_none_or(|(first, _)| name < first) {
+                    self.connect_version = Some((name.clone(), version));
+                }
             } else {
                 self.state.links.push(link_with_graph(link, &subgraph_state.graph.id));
             }

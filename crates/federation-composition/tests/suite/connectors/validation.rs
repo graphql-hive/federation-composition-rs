@@ -26,11 +26,22 @@ fn rover_2_14_1_validation_codes() {
             let sdl = read_to_string(&path).unwrap();
             let line = sdl.lines().next().unwrap().strip_prefix("# rover 2.14.1: ").unwrap();
             let rover: Vec<&str> = serde_json::from_str(line).unwrap();
-            if rover.contains(&"INTERNAL_ERROR") {
-                // rover failed internally during expansion, not a validation outcome
-                continue;
-            }
             let expected = match name {
+                // rover failed internally during expansion, not a validation outcome
+                "key_marks_seen" | "typename_oneof" => {
+                    assert_eq!(rover, ["INTERNAL_ERROR"]);
+                    vec!["SATISFIABILITY_ERROR"]
+                }
+                "batch_null"
+                | "entity_null"
+                | "id_null"
+                | "oneof_two_bad"
+                | "type_conn_scalar_sel_v0_3"
+                | "typeconn_lit_v0_3"
+                | "typeconn_lit_v0_4" => {
+                    assert_eq!(rover, ["INTERNAL_ERROR"]);
+                    vec![]
+                }
                 // rover silently upgrades federation. hive requires a compatible declared version.
                 "below_minimum_federation_v0_1"
                 | "below_minimum_federation_v0_2"

@@ -7,11 +7,11 @@ use hive_connectors::validation::{self, Directives, Location, Severity};
 use hive_connectors::{ConnectVersion, Connector, ConnectorPosition, Source};
 use serde_json::Value as Json;
 
-use super::federation::FederationVersion;
+use super::federation::{known_spec_schema, FederationVersion};
 use super::link::{Link, LinkImport, LinkImportKind};
 use crate::graphql_core::{
-    is_specified_scalar_type, is_type_definition_node, is_type_extension_node, parse, Atom, Definition, Directive,
-    Document, GraphQLError, InputValueDefinition, Type, Value,
+    is_specified_directive, is_specified_scalar_type, is_type_definition_node, is_type_extension_node, parse, Atom,
+    Definition, Directive, Document, GraphQLError, InputValueDefinition, Type, Value,
 };
 use crate::subgraph::helpers::named_type_from_type_node;
 use crate::subgraph::state::find_string_argument;
@@ -135,6 +135,8 @@ pub struct Connect {
     pub version: ConnectVersion,
     /// The local name of `@connect`, without the `@` prefix.
     pub name: String,
+    /// The local name of `@source`, without the `@` prefix.
+    pub source_name: String,
     source_imported: bool,
     /// The subgraph's Connect link followed by its source directives in declaration order.
     pub schema: Vec<Directive>,
@@ -148,7 +150,11 @@ pub struct Connect {
 
 impl Connect {
     /// Resolves imports and separates the spec definitions from the subgraph's API types.
-    pub fn from_link(link: &Link, document: &mut Document) -> Result<(Self, Vec<Definition>), GraphQLError> {
+    pub fn from_link(
+        link: &Link,
+        document: &mut Document,
+        federation_imports: &[LinkImport],
+    ) -> Result<(Self, Vec<Definition>), GraphQLError> {
         let schema = || {
             document.definitions.iter().flat_map(|def| match def {
                 Definition::SchemaDefinition(d) => d.directives.as_slice(),
@@ -156,10 +162,7 @@ impl Connect {
                 _ => &[],
             })
         };
-        let version = link
-            .version
-            .as_deref()
-            .ok_or_else(|| invalid_link("Missing connect version."))?;
+        let version = link.version.as_deref().expect("validated connect version");
         let (declared_version, _) = versions(version)?;
         let url = format!("{IDENTITY}/{version}");
         let directive = schema()
@@ -182,7 +185,9 @@ impl Connect {
             }
             _ => return Err(invalid_link("Invalid connect @link namespace.")),
         };
-        let mut names = IndexMap::default();
+        // rover imports these federation directives into the synthetic subgraphs
+        let reserved = known_spec_schema("v2.3").expect("known federation version");
+        let mut names: IndexMap<&str, String> = IndexMap::default();
         for name in [
             "@connect",
             "@source",
@@ -205,6 +210,37 @@ impl Connect {
             };
             if !valid_name(&local) {
                 return Err(invalid_link(format!("Invalid connect element name \"{local}\".")));
+            }
+            if local.starts_with("__") {
+                return Err(GraphQLError::with_code(
+                    format!("Name \"{local}\" must not begin with \"__\", which is reserved by GraphQL introspection."),
+                    "INVALID_GRAPHQL",
+                ));
+            }
+            let directive = name.starts_with('@');
+            if directive
+                && local != "oneOf"
+                && (is_specified_directive(&local) || matches!(local.as_str(), "defer" | "stream"))
+            {
+                return Err(GraphQLError::with_code(
+                    format!("Invalid definition for directive \"@{local}\": incompatible with the connect spec."),
+                    "DIRECTIVE_DEFINITION_INVALID",
+                ));
+            }
+            let binding = if directive { format!("@{local}") } else { local.clone() };
+            if matches!(binding.as_str(), "@link" | "@federation")
+                || (directive && reserved.directives.iter().any(|d| d.name.value == local))
+                || local.starts_with("federation__")
+                || local.starts_with("link__")
+                || (name == "@source" && local == namespace)
+                || names
+                    .iter()
+                    .any(|(n, l)| n.starts_with('@') == directive && l == &local)
+                || federation_imports
+                    .iter()
+                    .any(|i| i.alias.as_ref().unwrap_or(&i.name) == &binding)
+            {
+                return Err(invalid_link(format!("Conflicting connect binding \"{binding}\".")));
             }
             names.insert(name, local);
         }
@@ -231,6 +267,7 @@ impl Connect {
         let spec = Self {
             version: declared_version,
             name: names["@connect"].clone(),
+            source_name: names["@source"].clone(),
             source_imported: find_string_argument(&directives[0], "as").is_some()
                 || link.imports.iter().any(|i| i.name == "@source"),
             schema: directives,

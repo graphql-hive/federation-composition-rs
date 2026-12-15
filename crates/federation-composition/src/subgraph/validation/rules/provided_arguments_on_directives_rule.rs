@@ -4,7 +4,9 @@ use crate::graphql_core::{GraphQLError, Kind, NodeRef, VisitAction, VisitInfo, V
 
 use crate::graphql::printer::print;
 use crate::graphql_core::{Definition, Type, Value};
+use crate::specifications::{connect, link::parse_link_url};
 use crate::subgraph::helpers::named_type_from_type_node;
+use crate::subgraph::state::find_string_argument;
 use crate::subgraph::validation::validation_context::{SimpleRule, SimpleValidationContext};
 use crate::utils::js::{JsError, JsResult};
 
@@ -67,9 +69,16 @@ impl<'a> Visitor<'a, SimpleValidationContext<'a>> for ProvidedArgumentsOnDirecti
                     // Let RequiredArgumentsOnDirectivesRule handle this
                     continue;
                 }
-                if is_connector && matches!(arg.value, Value::Null(_)) {
+                if matches!(arg.value, Value::Null(_)) {
                     // connector validation already checked explicit nulls on optional arguments
-                    continue;
+                    if is_connector
+                        || (directive_name == "link"
+                            && arg.name.value == "as"
+                            && find_string_argument(directive_node, "url")
+                                .is_some_and(|url| parse_link_url(url).identity == connect::IDENTITY))
+                    {
+                        continue;
+                    }
                 }
 
                 let printed_type = match print_type_node(&arg_definition.ty, cx) {

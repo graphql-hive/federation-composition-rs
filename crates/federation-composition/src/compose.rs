@@ -188,7 +188,8 @@ pub(crate) fn create_supergraph(
         join_version = federation_version_to_join_version(validation_result.federation_version),
         connect_link = state
             .connect_version
-            .map(|version| format!(r#"@link(url: "https://specs.apollo.dev/connect/{version}", for: EXECUTION)"#))
+            .as_ref()
+            .map(|(_, version)| format!(r#"@link(url: "https://specs.apollo.dev/connect/{version}", for: EXECUTION)"#))
             .unwrap_or_default(),
         join_directive_sdl = if state.connect_version.is_some() {
             join::DIRECTIVE_SDL

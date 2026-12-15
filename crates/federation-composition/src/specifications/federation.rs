@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use crate::utils::collections::IndexSet;
 
-use super::link::{parse_link, Link, LinkImport};
+use super::link::{parse_link, parse_link_url, Link, LinkImport};
 use super::{connect, inaccessible, tag};
 use crate::graphql::printer::print;
 use crate::utils::js::{JsError, JsResult};
@@ -759,10 +759,7 @@ pub fn detect_federation_version(type_defs: &Document) -> JsResult<DetectedFeder
             };
 
             // connect reads imports directly from the ast. block strings aren't json5.
-            if url_string
-                .strip_prefix(connect::IDENTITY)
-                .is_some_and(|rest| rest.starts_with('/'))
-            {
+            if import_arg.is_some() && parse_link_url(&url_string).identity == connect::IDENTITY {
                 continue;
             }
             let import_string = match import_arg {
