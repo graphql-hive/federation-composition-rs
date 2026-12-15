@@ -199,7 +199,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "hive-connectors"
 version = "0.1.0"
-source = "git+https://github.com/graphql-hive/router?rev=d3e4f6db60ca8d2f524debd53919d8bd76a770ec#d3e4f6db60ca8d2f524debd53919d8bd76a770ec"
+source = "git+https://github.com/graphql-hive/router?rev=faa47f60de3a2c6314f5568d1073e96a19651418#faa47f60de3a2c6314f5568d1073e96a19651418"
 dependencies = [
  "heck",
  "http",

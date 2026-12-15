@@ -221,6 +221,34 @@ fn compilation_reports_each_directive_without_satisfiability() {
 }
 
 #[test]
+fn runtime_errors_use_local_directive_names_and_source_order() {
+    let posts = connector(
+        "v2.13",
+        "v0.4",
+        r#", as: "rest""#,
+        r#"
+        @rest__source(name: "api", http: {baseURL: "api/{$config.version}"})
+        type Query {
+          a: String @rest(source: "api", selection: "$", http: {
+            GET: "/a", headers: [{name: "proxy-connection", value: "close"}]
+          })
+        }
+        "#,
+    );
+    assert_errors_equal(
+        compose_services(&[posts], None),
+        &[
+            ErrorMatcher::new()
+                .code("INVALID_URL")
+                .message_containing(r#"`@rest__source(name: "api")` on schema: http.baseURL"#),
+            ErrorMatcher::new()
+                .code("INVALID_HEADER")
+                .message_containing("`@rest` on `Query.a`: http.headers[0].name"),
+        ],
+    );
+}
+
+#[test]
 fn connector_errors_precede_ordinary_errors_across_subgraphs() {
     let posts = connector(
         "v2.13",

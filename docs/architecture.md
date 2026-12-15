@@ -156,9 +156,11 @@ satisfiability sees one subgraph per `@connect`.
 1. **Subgraph validation.** [`specifications/connect.rs`](../crates/federation-composition/src/specifications/connect.rs)
    checks the connect `@link` and minimum federation version, resolves local names and supplies
    the spec definitions. After the subgraph visit, `Connect::validate` passes the local schema
-   and directive arguments to `hive-connectors`, shared with Hive Router. The subgraph state
-   keeps the compiled sources and connectors for expansion and the directive applications for
-   output. Connector errors take precedence over ordinary subgraph errors across all subgraphs.
+   and directive arguments to `hive-connectors`, shared with Hive Router. After `validate`
+   succeeds, `check_runtime` checks the original arguments against the router's load rules.
+   The subgraph state keeps the compiled sources and connectors for expansion and the directive
+   applications for output. Connector errors take precedence over ordinary subgraph errors
+   across all subgraphs.
 2. **Merge and output.** `supergraph/state.rs` uses `specifications/join.rs` to encode each
    subgraph's connect `@link` and `@source` on the schema and `@connect` on the type or field
    as `@join__directive`. Equal applications share a `graphs` list with one entry per occurrence.

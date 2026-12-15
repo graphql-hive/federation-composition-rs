@@ -92,16 +92,21 @@ pub fn imports(directive: &Directive, url: &str, version: Option<&str>) -> Resul
 }
 
 fn versions(version: &str) -> Result<(ConnectVersion, FederationVersion), GraphQLError> {
-    match version {
-        "v0.1" => Ok((ConnectVersion::V0_1, FederationVersion::V2_10)),
-        "v0.2" => Ok((ConnectVersion::V0_2, FederationVersion::V2_11)),
-        "v0.3" => Ok((ConnectVersion::V0_3, FederationVersion::V2_12)),
-        "v0.4" => Ok((ConnectVersion::V0_4, FederationVersion::V2_13)),
-        _ => Err(GraphQLError::with_code(
+    let unsupported = || {
+        GraphQLError::with_code(
             format!("Apollo Connectors ({IDENTITY}/{version}) are not yet supported."),
             "UNSUPPORTED_FEATURE",
-        )),
-    }
+        )
+    };
+    let declared = version.parse::<ConnectVersion>().map_err(|_| unsupported())?;
+    let minimum = match declared {
+        ConnectVersion::V0_1 => FederationVersion::V2_10,
+        ConnectVersion::V0_2 => FederationVersion::V2_11,
+        ConnectVersion::V0_3 => FederationVersion::V2_12,
+        ConnectVersion::V0_4 => FederationVersion::V2_13,
+        _ => return Err(unsupported()),
+    };
+    Ok((declared, minimum))
 }
 
 /// Checks the connect version and its minimum declared federation version, regardless of link order.
@@ -372,7 +377,12 @@ impl Connect {
             Ok(schema) => schema,
             Err(error) => return vec![error],
         };
-        let result = validation::validate(&schema, directives);
+        let mut result = validation::validate(&schema, directives.clone());
+        if !result.diagnostics.iter().any(|d| d.severity() == Severity::Error) {
+            result
+                .diagnostics
+                .extend(validation::check_runtime(&schema, &directives));
+        }
         for source in result.sources {
             self.sources.insert(source.name.clone(), Arc::new(source));
         }

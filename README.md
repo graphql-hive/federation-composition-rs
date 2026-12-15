@@ -83,8 +83,20 @@ The supergraph uses Apollo's connector encoding. The SDL is semantically equival
 Apollo's error codes (`GRAPHQL_ERROR` for Rover's `GRAPH_QL_ERROR`), with Hive's own messages
 and no warnings or hints.
 
-Satisfiability follows what [Hive Router](https://the-guild.dev/graphql/hive/docs/router) can
-plan. These cases can fail with `SATISFIABILITY_ERROR` even when Rover accepts them:
+Composition also rejects declarations that [Hive Router](https://the-guild.dev/graphql/hive/docs/router)
+cannot load, even when Rover accepts them:
+
+- Source `baseURL` values and requests without a source must resolve to absolute HTTP or HTTPS
+  URLs. A request with a source must use a relative URL. Use `/users:batch` rather than
+  `users:batch`, which starts with a URL scheme. Paths cannot contain `.` or `..` segments,
+  including percent-encoded ones.
+- Every named source must exist, even on a connector that makes no HTTP request.
+- `batch.maxSize` must be positive. Connectors cannot set transport headers such as
+  `proxy-connection` or `accept-encoding`.
+
+The router checks dynamic origins again after substituting configuration and environment values.
+Satisfiability follows what the router can plan. These cases can fail with `SATISFIABILITY_ERROR`
+even when Rover accepts them:
 
 - Expansion produces more than 65,536 subgraphs, counting one per connector plus the regular
   subgraphs.

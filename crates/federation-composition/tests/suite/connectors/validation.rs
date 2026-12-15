@@ -26,9 +26,13 @@ fn rover_2_14_1_validation_codes() {
             let sdl = read_to_string(&path).unwrap();
             let line = sdl.lines().next().unwrap().strip_prefix("# rover 2.14.1: ").unwrap();
             let rover: Vec<&str> = serde_json::from_str(line).unwrap();
+            let rejected = |code| {
+                assert!(rover.is_empty(), "{name}: {rover:?}");
+                vec![code]
+            };
             let expected = match name {
                 // rover failed internally during expansion, not a validation outcome
-                "key_marks_seen" | "typename_oneof" => {
+                "key_marks_seen" => {
                     assert_eq!(rover, ["INTERNAL_ERROR"]);
                     vec!["SATISFIABILITY_ERROR"]
                 }
@@ -38,7 +42,8 @@ fn rover_2_14_1_validation_codes() {
                 | "oneof_two_bad"
                 | "type_conn_scalar_sel_v0_3"
                 | "typeconn_lit_v0_3"
-                | "typeconn_lit_v0_4" => {
+                | "typeconn_lit_v0_4"
+                | "typename_oneof" => {
                     assert_eq!(rover, ["INTERNAL_ERROR"]);
                     vec![]
                 }
@@ -46,10 +51,16 @@ fn rover_2_14_1_validation_codes() {
                 "below_minimum_federation_v0_1"
                 | "below_minimum_federation_v0_2"
                 | "below_minimum_federation_v0_3"
-                | "below_minimum_federation_v0_4" => {
-                    assert!(rover.is_empty());
-                    vec!["INVALID_LINK_DIRECTIVE_USAGE"]
+                | "below_minimum_federation_v0_4" => rejected("INVALID_LINK_DIRECTIVE_USAGE"),
+                // rover accepts these declarations, but hive router rejects them at load time
+                "dot_abs" | "dot_abs_enc" | "dot_base" | "dot_base_dyn" | "dot_base_path" | "dot_dyn_seg"
+                | "dot_rel_src" | "dot_src" => rejected("INVALID_URL"),
+                "colon_rel_src" | "ftp_src" | "upper_abs_src" | "upper_src" => {
+                    rejected("ABSOLUTE_CONNECT_URL_WITH_SOURCE")
                 }
+                "scheme_dyn" => rejected("INVALID_URL_SCHEME"),
+                "batch_max0" => rejected("INVALID_BATCH"),
+                "requestless_badsource" => rejected("SOURCE_NAME_MISMATCH"),
                 _ => rover,
             };
             let result = compose_services(&[ServiceDefinition::new("s", sdl.as_str())]).unwrap();
