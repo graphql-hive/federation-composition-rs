@@ -78,6 +78,9 @@ For aliases that conflict with built-in directives such as `@skip`, Hive reports
 `DIRECTIVE_DEFINITION_INVALID` error rather than a separate error for each incompatible argument
 and location.
 
+If you supply `@connect(id:)`, use a valid GraphQL name. An explicit `id: null` fails with
+`INVALID_CONNECTOR_ID_NAME` rather than Rover's `INTERNAL_ERROR`. Omit `id` if you don't need it.
+
 The supergraph uses Apollo's connector encoding. The SDL is semantically equivalent to Rover
 2.14.1's, not byte-identical. The public schema contains no connector metadata. Validation uses
 Apollo's error codes (`GRAPHQL_ERROR` for Rover's `GRAPH_QL_ERROR`), with Hive's own messages
