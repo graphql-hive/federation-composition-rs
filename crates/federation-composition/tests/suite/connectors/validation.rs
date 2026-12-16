@@ -36,9 +36,12 @@ fn rover_2_14_1_validation_codes() {
                     assert_eq!(rover, ["INTERNAL_ERROR"]);
                     vec!["SATISFIABILITY_ERROR"]
                 }
+                "id_null" => {
+                    assert_eq!(rover, ["INTERNAL_ERROR"]);
+                    vec!["INVALID_CONNECTOR_ID_NAME"]
+                }
                 "batch_null"
                 | "entity_null"
-                | "id_null"
                 | "oneof_two_bad"
                 | "type_conn_scalar_sel_v0_3"
                 | "typeconn_lit_v0_3"

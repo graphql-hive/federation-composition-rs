@@ -18,7 +18,7 @@ authors = ["Ran Magen"]
 [workspace.dependencies]
 # The workspace crates depend on each other at the shared version (knope.toml updates it).
 hive-federation-composition = { version = "0.1.11", path = "crates/federation-composition" }
-hive-connectors = { version = "0.1.0", git = "https://github.com/graphql-hive/router", rev = "e12f36388f92a738a0bded7a02a745f4cbe1c0c2" }
+hive-connectors = { version = "0.1.0", git = "https://github.com/graphql-hive/router", rev = "bd39322826b83ccbdfeba2f2c66017fd4c67a744" }
 indexmap = "2"
 # No default features: the RNG features would pull getrandom into the wasm32 build.
 ahash = { version = "0.8.12", default-features = false }
