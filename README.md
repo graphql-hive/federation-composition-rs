@@ -42,7 +42,7 @@ currently rejected with `UNKNOWN_FEDERATION_LINK_VERSION`.
 | v2.7    | Progressive `@override` (`label`)                                                               |    ✅     |
 | v2.8    | `@context`, `@fromContext`                                                                      |    ✅     |
 | v2.9    | `@cost`, `@listSize`                                                                            |    ✅     |
-| v2.10   | [Apollo Connectors](#apollo-connectors) (`@connect`, `@source`)                                 | v0.1-v0.4 |
+| v2.10   | [Apollo Connectors](#apollo-connectors) (`@connect`, `@source`)                                 |    ✅     |
 | v2.11   | No new federation directives                                                                    |    ✅     |
 | v2.12   | `@cacheTag`                                                                                     |    ❌     |
 | v2.13   | No new federation directives                                                                    |    ✅     |
@@ -62,7 +62,7 @@ Each subgraph must also link at least the federation version below:
 
 Rover silently upgrades a lower federation version. This library reports
 `INVALID_LINK_DIRECTIVE_USAGE` if the federation link is missing or below the minimum.
-Connect v0.5 and above fail with `UNSUPPORTED_FEATURE`. A connector subgraph can override a
+Other connect versions fail with `UNSUPPORTED_FEATURE`. A connector subgraph can override a
 field of a regular subgraph. Overriding a field of a connector subgraph fails with
 `OVERRIDE_ON_CONNECTOR`.
 

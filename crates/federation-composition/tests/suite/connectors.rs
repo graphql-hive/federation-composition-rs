@@ -65,7 +65,7 @@ fn minimum_federation_version() {
 
 #[test]
 fn unsupported_versions() {
-    for version in ["v0.0", "v0.5", "v0.10", "v1.0", "v0.3-preview", "v1"] {
+    for version in ["v0.0", "v0.10", "v1.0", "v0.3-preview", "v1"] {
         let graph = connector("v2.13", version, "", "type Query { a: Int }");
         assert_errors_equal(
             compose_services(&[graph], None),

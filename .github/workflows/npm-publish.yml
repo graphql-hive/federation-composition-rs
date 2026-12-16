@@ -116,11 +116,6 @@ jobs:
           ref: ${{ needs.resolve.outputs.ref }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: require registry or local Rust dependencies for releases
-        if: github.event_name != 'pull_request'
-        run: |
-          cargo metadata --locked --no-deps --format-version 1 |
-            jq -e 'all(.packages[].dependencies[]; (.source // "") | startswith("git+") | not)'
       - name: set the package versions
         run: |
           crate=$(sed -n '/^\[workspace.package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml)

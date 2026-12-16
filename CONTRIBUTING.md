@@ -36,9 +36,7 @@ You need:
 - Optionally **binaryen** (`wasm-opt`), for a smaller and faster WebAssembly build.
 - **Node.js** at the version in [`.node-version`](.node-version), and **pnpm** at the version in
   `package.json`'s `packageManager` (`corepack enable` provides it).
-- **git** and network access: the conformance check fetches upstream. During development, Cargo
-  fetches `hive-connectors` from `lib/hive-connectors` in [Hive Router](https://github.com/graphql-hive/router),
-  a git dependency pinned to a revision in [Cargo.toml](Cargo.toml).
+- **git** and network access: the conformance check fetches upstream.
 
 Then:
 
@@ -162,12 +160,6 @@ The Node-API
 addon is published for `linux-x64-gnu`, `linux-arm64-gnu` (built on Ubuntu 24.04, so glibc 2.39 or
 later) and `darwin-arm64`, each in its own package (`packages/federation-composition-napi-<platform>`), which the main
 package lists as optional dependencies so that npm installs only the matching one.
-
-**Before releasing**, make sure the pinned `hive-connectors` revision is a commit merged into
-Hive Router's `main`. The crate is not on crates.io yet. Once the Hive Router team publishes it,
-switch the root [Cargo.toml](Cargo.toml) to that crates.io release, update `Cargo.lock` and
-remove the `graphql-hive/router` entry from `allow-git` in [deny.toml](deny.toml). The npm
-release workflow rejects git dependencies in workspace manifests. Pull request alphas can use them.
 
 How a release goes:
 
