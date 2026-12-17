@@ -4,7 +4,7 @@ use crate::shared::*;
 
 #[test]
 fn connectors_are_not_supported() {
-    for version in ["v2.10", "v2.11", "v2.12", "v2.13"] {
+    for version in ["v2.10", "v2.11", "v2.12", "v2.13", "v2.14"] {
         assert_errors_contain(
             compose_services(
                 &[users_subgraph(

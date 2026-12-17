@@ -14,12 +14,13 @@ use hive_federation_composition::graphql_core::{assert_valid_schema, build_schem
 use hive_federation_composition::{CompositionFailure, CompositionResult, CompositionSuccess, SchemaContractFilter};
 
 /// `versions`.
-pub const VERSIONS: [&str; 14] = [
+pub const VERSIONS: [&str; 15] = [
     "v2.0", "v2.1", "v2.2", "v2.3", "v2.4", "v2.5", "v2.6", "v2.7", "v2.8", "v2.9", "v2.10", "v2.11", "v2.12", "v2.13",
+    "v2.14",
 ];
 
 /// `federationVersionToJoinSpecVersion`, in `Object.entries` order.
-pub const FEDERATION_VERSION_TO_JOIN_SPEC_VERSION: [(&str, &str); 14] = [
+pub const FEDERATION_VERSION_TO_JOIN_SPEC_VERSION: [(&str, &str); 15] = [
     ("v2.0", "v0.3"),
     ("v2.1", "v0.3"),
     ("v2.2", "v0.3"),
@@ -34,6 +35,7 @@ pub const FEDERATION_VERSION_TO_JOIN_SPEC_VERSION: [(&str, &str); 14] = [
     ("v2.11", "v0.5"),
     ("v2.12", "v0.5"),
     ("v2.13", "v0.5"),
+    ("v2.14", "v0.5"),
 ];
 
 /// `federationVersionToJoinSpecVersion[version]`.
