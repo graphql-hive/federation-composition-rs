@@ -13,11 +13,12 @@ use crate::graphql_core::{
     Directive, GraphQLError, InputValueDefinition, Kind, NodeRef, Selection, SelectionSet, Type, Value, VisitAction,
     VisitInfo, Visitor,
 };
-use crate::subgraph::helpers::{parse_fields, validate_directive_against_original};
+use crate::subgraph::helpers::{named_type_from_type_node, parse_fields, validate_directive_against_original};
 use crate::subgraph::state::SpecName;
 use crate::subgraph::validation::validation_context::{SubgraphRule, SubgraphValidationContext};
 use crate::utils::js::{JsError, JsResult};
 
+use super::list_size::is_list_type;
 use super::{find_annotated_node, finish, is_interface_kind, node_name};
 
 const INVALID_FORMAT: &str = "CACHE_TAG_INVALID_FORMAT";
@@ -336,7 +337,7 @@ fn validate_selection<'c>(
     }
     for (name, sub) in &selection.children {
         let ty = lookup(name).ok_or_else(|| unknown_field(name))?;
-        let type_name = named_type(ty);
+        let type_name = named_type_from_type_node(ty).name.value.as_str();
         if !sub.leaf {
             if !context.get_subgraph_object_or_interface_types().contains_key(type_name) {
                 return Err(format!(
@@ -350,7 +351,7 @@ fn validate_selection<'c>(
                 unknown_field,
             )?;
         } else {
-            if is_list(ty) {
+            if is_list_type(ty) {
                 return Err(format!("invalid path ending at \"{name}\", which is a list type"));
             }
             if !context.is_leaf_type(type_name) {
@@ -361,22 +362,6 @@ fn validate_selection<'c>(
         }
     }
     Ok(())
-}
-
-fn named_type(ty: &Type) -> &str {
-    match ty {
-        Type::Named(named) => &named.name.value,
-        Type::List(list) => named_type(&list.ty),
-        Type::NonNull(non_null) => named_type(&non_null.ty),
-    }
-}
-
-fn is_list(ty: &Type) -> bool {
-    match ty {
-        Type::List(_) => true,
-        Type::NonNull(non_null) => is_list(&non_null.ty),
-        Type::Named(_) => false,
-    }
 }
 
 /// Whether every field `selection` references is in `key`.

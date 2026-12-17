@@ -235,7 +235,7 @@ pub struct InterfaceType {
     pub tags: IndexSet<Atom>,
     /// The `format` of each `@cacheTag` (on an `@interfaceObject`). NOTE(port): not in upstream.
     pub cache_tags: IndexSet<Atom>,
-    /// `@cacheControl`, the subgraph's own merged with its implementations'. NOTE(port): not in upstream.
+    /// `@cacheControl`: an `@interfaceObject`'s own, or else its implementations'. NOTE(port): not in upstream.
     pub cache_control: Option<CacheControl>,
     pub interfaces: IndexSet<Atom>,
     pub is_definition: bool,

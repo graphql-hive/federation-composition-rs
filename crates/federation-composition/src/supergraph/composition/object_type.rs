@@ -11,8 +11,8 @@ use super::ast::{
     JoinImplementsAst, JoinTypeAst, ObjectTypeAst,
 };
 use super::common::{
-    add_cache_control, add_cache_tags, convert_to_const, get_or_insert_with, join_cache_controls, join_cache_tags,
-    CacheControls, CacheTags, ComposeHelpers, Graph, Key, MapByGraph, TypeBuilder,
+    add_cache_control, add_cache_tags, convert_to_const, get_or_insert_with, CacheControls, CacheTags, ComposeHelpers,
+    Graph, Key, MapByGraph, TypeBuilder,
 };
 use super::interface_type::{
     graph_federation_version, list_size_ast, merge_list_size, truthy, InterfaceTypeFieldState, InterfaceTypeState,
@@ -936,8 +936,8 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 ast: convert_to_const(&field.ast.directives),
                 join: JoinAst {
                     field: join_field,
-                    cache_tag: join_cache_tags(&field.details().cache_tags),
-                    cache_control: join_cache_controls(&field.details().cache_controls),
+                    cache_tag: field.details().cache_tags.clone(),
+                    cache_control: field.details().cache_controls.clone(),
                     ..Default::default()
                 },
                 arguments,
@@ -1067,8 +1067,8 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
             join: JoinAst {
                 r#type: join_types,
                 implements,
-                cache_tag: join_cache_tags(&object_type.cache_tags),
-                cache_control: join_cache_controls(&object_type.cache_controls),
+                cache_tag: object_type.cache_tags.clone(),
+                cache_control: object_type.cache_controls.clone(),
                 ..Default::default()
             },
         })

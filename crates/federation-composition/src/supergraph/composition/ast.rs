@@ -71,24 +71,9 @@ pub struct JoinAst {
     pub union_member: Vec<JoinUnionMemberAst>,
     pub enum_value: Vec<JoinEnumValueAst>,
     /// NOTE(port): not in upstream.
-    pub cache_tag: Vec<JoinCacheTagAst>,
+    pub cache_tag: super::common::CacheTags,
     /// NOTE(port): not in upstream.
-    pub cache_control: Vec<JoinCacheControlAst>,
-}
-
-/// `@join__directive(graphs:, name: "hive__cacheControl", args: {...})`. NOTE(port): not in upstream.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct JoinCacheControlAst {
-    pub graphs: Vec<String>,
-    pub hint: crate::specifications::cache_control::CacheControl,
-}
-
-/// `@join__directive(graphs:, name: "federation__cacheTag", args: { format: })`, as Apollo
-/// composes `@cacheTag`. NOTE(port): not in upstream.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct JoinCacheTagAst {
-    pub graphs: Vec<String>,
-    pub format: String,
+    pub cache_control: super::common::CacheControls,
 }
 
 /// `SchemaAST`: the argument of `createSchemaNode`.
@@ -826,48 +811,37 @@ fn create_join_field_directive_node(join: impl AstArg<JoinFieldAst>) -> ConstDir
     ConstDirective::new("join__field", arguments)
 }
 
+/// `@join__directive(graphs:, name:, args:)`, how `@cacheTag` and `@cacheControl` compose.
 /// NOTE(port): not in upstream.
-fn create_join_cache_tag_directive_node(join: JoinCacheTagAst) -> ConstDirective {
+fn create_join_directive_node(graphs: Vec<Atom>, name: &str, args: Vec<ConstObjectField>) -> ConstDirective {
     ConstDirective::new(
         "join__directive",
         vec![
             ConstArgument::new(
                 "graphs",
-                ConstValue::list(join.graphs.into_iter().map(ConstValue::enum_value).collect()),
+                ConstValue::list(graphs.into_iter().map(ConstValue::enum_value).collect()),
             ),
-            ConstArgument::new("name", ConstValue::string("federation__cacheTag".to_string())),
-            ConstArgument::new(
-                "args",
-                ConstValue::object(vec![create_string_object_field_node("format", join.format)]),
-            ),
+            ConstArgument::new("name", ConstValue::string(name.to_string())),
+            ConstArgument::new("args", ConstValue::object(args)),
         ],
     )
 }
 
 /// NOTE(port): not in upstream.
-fn create_join_cache_control_directive_node(join: JoinCacheControlAst) -> ConstDirective {
-    use crate::specifications::cache_control::JOIN_DIRECTIVE_NAME;
+fn create_join_cache_control_directive_node(
+    (hint, graphs): (crate::specifications::cache_control::CacheControl, Vec<Atom>),
+) -> ConstDirective {
     let mut args = Vec::new();
-    if let Some(max_age) = join.hint.max_age {
+    if let Some(max_age) = hint.max_age {
         args.push(ConstObjectField::new("maxAge", ConstValue::int(max_age.to_string())));
     }
-    if join.hint.private {
+    if hint.private {
         args.push(ConstObjectField::new("scope", ConstValue::enum_value("PRIVATE")));
     }
-    if join.hint.inherit_max_age {
+    if hint.inherit_max_age {
         args.push(ConstObjectField::new("inheritMaxAge", ConstValue::boolean(true)));
     }
-    ConstDirective::new(
-        "join__directive",
-        vec![
-            ConstArgument::new(
-                "graphs",
-                ConstValue::list(join.graphs.into_iter().map(ConstValue::enum_value).collect()),
-            ),
-            ConstArgument::new("name", ConstValue::string(JOIN_DIRECTIVE_NAME.to_string())),
-            ConstArgument::new("args", ConstValue::object(args)),
-        ],
-    )
+    create_join_directive_node(graphs, crate::specifications::cache_control::JOIN_DIRECTIVE_NAME, args)
 }
 
 fn create_string_object_field_node(name: &str, value: String) -> ConstObjectField {
@@ -1090,7 +1064,10 @@ fn apply_directives(common: CommonDirectivesAst<'_>) -> Vec<ConstDirective> {
                 .map(create_join_union_member_directive_node),
         );
         directives.extend(join.enum_value.into_iter().map(create_join_enum_value_directive_node));
-        directives.extend(join.cache_tag.into_iter().map(create_join_cache_tag_directive_node));
+        directives.extend(join.cache_tag.into_iter().map(|(format, graphs)| {
+            let args = vec![create_string_object_field_node("format", format.to_string())];
+            create_join_directive_node(graphs, "federation__cacheTag", args)
+        }));
         directives.extend(
             join.cache_control
                 .into_iter()

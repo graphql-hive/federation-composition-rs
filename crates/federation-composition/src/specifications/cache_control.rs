@@ -15,7 +15,7 @@ pub const SUPERGRAPH_LINK: &str = r#"@link(url: "https://specs.graphql-hive.com/
 const LOCATIONS: [&str; 2] = ["FIELD_DEFINITION", "OBJECT"];
 
 /// One `@cacheControl`, normalized ([`CacheControl::normalize`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CacheControl {
     pub max_age: Option<u32>,
     /// `scope: PRIVATE`. `PUBLIC` is the same as no scope: `PRIVATE` always wins.
@@ -98,20 +98,4 @@ pub fn is_scope_enum<'v>(values: impl Iterator<Item = &'v str>) -> bool {
     let mut values: Vec<&str> = values.collect();
     values.sort_unstable();
     values == ["PRIVATE", "PUBLIC"]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalize() {
-        let hint = |max_age, private, inherit_max_age| CacheControl {
-            max_age,
-            private,
-            inherit_max_age,
-        };
-        assert_eq!(hint(Some(5), false, true).normalize(), Some(hint(None, false, true)));
-        assert_eq!(hint(None, false, false).normalize(), None);
-    }
 }

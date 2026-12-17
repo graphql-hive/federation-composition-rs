@@ -284,7 +284,8 @@ fn apply_blocks(
                 .state_builder
                 .cache_control
                 .as_ref()
-                .map_or_else(|| "cacheControl".into(), |names| names.directive.clone());
+                .map(|n| n.directive.clone());
+            let directive = directive.unwrap_or_default();
             context.report_error(GraphQLError::with_code(
                 format!(
                     "@{directive} on \"{type_name}\" has different arguments on its definition and extensions, and one of them declares no fields: move it onto the fields, or give each one the same arguments"

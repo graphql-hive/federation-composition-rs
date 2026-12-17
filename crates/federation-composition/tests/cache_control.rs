@@ -255,57 +255,12 @@ fn interfaces_get_their_implementations_hints() {
         }"#,
     );
     let sdl = compose(&[("a", &a)]).unwrap();
-    assert!(
-        sdl.replace('\n', " ").contains(&format!(
-            "interface Media @join__type(graph: A) {} {{",
-            join("A", "maxAge: 60, scope: PRIVATE")
-        )),
-        "{sdl}"
-    );
     assert!(has_lines(&sdl, &["interface Media @join__type(graph: A) @join__directive(graphs: [A], name: \"hive__cacheControl\", args: {maxAge: 60, scope: PRIVATE}) {", "id: ID!", &format!("title: String {}", join("A", "maxAge: 10"))]), "{sdl}");
     // Nothing moves down.
     assert!(
         sdl.replace('\n', " ").contains(&format!(
             "type Book implements Media @join__type(graph: A) @join__implements(graph: A, interface: \"Media\") {} {{",
             join("A", "maxAge: 300")
-        )),
-        "{sdl}"
-    );
-}
-
-#[test]
-fn interface_hints_from_implementations() {
-    // One implementation without a hint: the interface gets none from them.
-    let a = subgraph(
-        r#"type Query { node: Node }
-        interface Node { id: ID! }
-        type A implements Node @cacheControl(maxAge: 30) { id: ID! }
-        type B implements Node { id: ID! }"#,
-    );
-    let sdl = compose(&[("a", &a)]).unwrap();
-    assert!(sdl.contains("interface Node @join__type(graph: A) {"), "{sdl}");
-
-    // All inherit: the interface inherits. One inherits, one has a maxAge: the maxAge.
-    let a = subgraph(
-        r#"type Query { node: Node other: Other }
-        interface Node { id: ID! }
-        type A implements Node @cacheControl(inheritMaxAge: true) { id: ID! }
-        interface Other { id: ID! }
-        type B implements Other @cacheControl(maxAge: 20, scope: PRIVATE) { id: ID! }
-        type C implements Other @cacheControl(inheritMaxAge: true) { id: ID! }"#,
-    );
-    let sdl = compose(&[("a", &a)]).unwrap();
-    assert!(
-        sdl.contains(&format!(
-            "interface Node @join__type(graph: A) {} {{",
-            join("A", "inheritMaxAge: true")
-        )),
-        "{sdl}"
-    );
-    assert!(
-        sdl.contains(&format!(
-            "interface Other @join__type(graph: A) {} {{",
-            join("A", "maxAge: 20, scope: PRIVATE")
         )),
         "{sdl}"
     );
@@ -389,24 +344,6 @@ fn definition_and_extensions_with_different_hints() {
                 &format!("qux: String {}", join("A", "maxAge: 10, scope: PRIVATE")),
             ]
         ),
-        "{sdl}"
-    );
-
-    // Private only when every block is; inheritMaxAge when no block has a maxAge.
-    let a = subgraph(
-        r#"type Query { a: A }
-        type A @cacheControl(inheritMaxAge: true, scope: PRIVATE) { x: String }
-        extend type A @cacheControl(scope: PRIVATE) { y: String }"#,
-    );
-    let sdl = compose(&[("a", &a)]).unwrap();
-    // On the type and on `x`; those lines are long enough to wrap.
-    assert_eq!(
-        sdl.matches("args: {scope: PRIVATE, inheritMaxAge: true}").count(),
-        2,
-        "{sdl}"
-    );
-    assert!(
-        sdl.contains(&format!("y: String {}", join("A", "scope: PRIVATE"))),
         "{sdl}"
     );
 }

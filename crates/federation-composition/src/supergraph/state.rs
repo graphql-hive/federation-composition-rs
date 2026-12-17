@@ -302,12 +302,8 @@ impl SupergraphStateBuilder {
             specs.policy = true;
         }
 
-        if subgraph_specs.cache_tag {
-            specs.cache_tag = true;
-        }
-        if subgraph_specs.cache_control {
-            specs.cache_control = true;
-        }
+        specs.cache_tag |= subgraph_specs.cache_tag;
+        specs.cache_control |= subgraph_specs.cache_control;
 
         if subgraph_specs.cost.used {
             specs.cost.used = true;

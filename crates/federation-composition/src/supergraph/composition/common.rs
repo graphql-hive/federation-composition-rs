@@ -329,25 +329,3 @@ pub(crate) fn add_cache_control(
         None => cache_controls.push((hint, vec![graph_id.clone()])),
     }
 }
-
-/// One `@join__directive` per distinct hint. NOTE(port): not in upstream.
-pub(crate) fn join_cache_controls(cache_controls: &CacheControls) -> Vec<super::ast::JoinCacheControlAst> {
-    cache_controls
-        .iter()
-        .map(|(hint, graphs)| super::ast::JoinCacheControlAst {
-            graphs: graphs.iter().map(|g| g.to_string()).collect(),
-            hint: *hint,
-        })
-        .collect()
-}
-
-/// One `@join__directive` per format. NOTE(port): not in upstream.
-pub(crate) fn join_cache_tags(cache_tags: &CacheTags) -> Vec<super::ast::JoinCacheTagAst> {
-    cache_tags
-        .iter()
-        .map(|(format, graphs)| super::ast::JoinCacheTagAst {
-            graphs: graphs.iter().map(|g| g.to_string()).collect(),
-            format: format.to_string(),
-        })
-        .collect()
-}

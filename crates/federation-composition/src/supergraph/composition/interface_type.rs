@@ -10,8 +10,8 @@ use super::ast::{
     JoinImplementsAst, JoinTypeAst, ListSizeAst,
 };
 use super::common::{
-    add_cache_control, add_cache_tags, convert_to_const, get_or_insert_with, join_cache_controls, join_cache_tags,
-    CacheControls, CacheTags, ComposeHelpers, Graph, Key, MapByGraph, TypeBuilder,
+    add_cache_control, add_cache_tags, convert_to_const, get_or_insert_with, CacheControls, CacheTags, ComposeHelpers,
+    Graph, Key, MapByGraph, TypeBuilder,
 };
 use super::object_type::ObjectTypeState;
 use crate::specifications::federation::FederationVersion;
@@ -391,7 +391,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                 arguments,
                 join: JoinAst {
                     field: join_fields,
-                    cache_control: join_cache_controls(&field.cache_controls),
+                    cache_control: field.cache_controls.clone(),
                     ..Default::default()
                 },
             });
@@ -445,8 +445,8 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
             join: JoinAst {
                 r#type: join_types,
                 implements,
-                cache_tag: join_cache_tags(&interface_type.cache_tags),
-                cache_control: join_cache_controls(&interface_type.cache_controls),
+                cache_tag: interface_type.cache_tags.clone(),
+                cache_control: interface_type.cache_controls.clone(),
                 ..Default::default()
             },
         })
