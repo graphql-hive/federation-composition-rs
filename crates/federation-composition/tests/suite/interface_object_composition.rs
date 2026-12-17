@@ -629,7 +629,59 @@ mod interface_object_composition {
                     hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
 
                     assert_errors_contain(result.errors(), &[ErrorMatcher::new()
-                        .message(r#"Type "MyInterface" is declared with @interfaceObject in all the subgraphs in which is is defined"#)
+                        .message(r#"Type "MyInterface" is declared with @interfaceObject in all the subgraphs in which it is defined (it is defined in subgraph "b" but should be defined as an interface in at least one subgraph)"#)
+                        .code("INTERFACE_OBJECT_USAGE_ERROR")]);
+                }
+
+                fn interface_type_is_not_present_on_any_subgraph_interface_object_in_several_subgraphs_should_fail(api) {
+                    let result = api.compose_services(&[
+                        service("c", parse(r#"
+                extend schema
+                  @link(
+                    url: "https://specs.apollo.dev/federation/v2.3"
+                    import: ["@key", "@interfaceObject"]
+                  )
+
+                type Query {
+                  fromC: MyInterface
+                }
+
+                type MyInterface @key(fields: "id") @interfaceObject {
+                  id: ID!
+                }
+              "#).unwrap()),
+                        service("a", parse(r#"
+                extend schema
+                  @link(
+                    url: "https://specs.apollo.dev/federation/v2.3"
+                    import: ["@key", "@interfaceObject"]
+                  )
+
+                type Query {
+                  fromA: MyInterface
+                }
+
+                type MyInterface @key(fields: "id") @interfaceObject {
+                  id: ID!
+                }
+              "#).unwrap()),
+                        service("b", parse(r#"
+                extend schema
+                  @link(
+                    url: "https://specs.apollo.dev/federation/v2.3"
+                    import: ["@key", "@interfaceObject"]
+                  )
+
+                type MyInterface @key(fields: "id") @interfaceObject {
+                  id: ID!
+                }
+              "#).unwrap()),
+                    ]);
+
+                    hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+
+                    assert_errors_contain(result.errors(), &[ErrorMatcher::new()
+                        .message(r#"Type "MyInterface" is declared with @interfaceObject in all the subgraphs in which it is defined (it is defined in subgraphs "a", "b" and "c" but should be defined as an interface in at least one subgraph)"#)
                         .code("INTERFACE_OBJECT_USAGE_ERROR")]);
                 }
 
@@ -1533,6 +1585,435 @@ mod interface_object_composition {
                     .message_containing(r#"but type "Item", which implements "Node" only in subgraph "a" does not have field "createdAt"."#)
                     .code("INTERFACE_FIELD_NO_IMPLEM")],
             );
+        }
+    }
+
+    mod interface_object_alongside_federation_1_subgraphs {
+        use super::*;
+
+        test_implementations! {
+            fn interface_object_composes_when_a_federation_1_subgraph_does_not_define_the_interface(api) {
+                let result = api.compose_services(&[
+                service("fed1", parse(r#"
+              type Query {
+                users: [User]
+              }
+
+              type User @key(fields: "id") {
+                id: ID!
+                name: String
+              }
+            "#).unwrap()),
+                service("iface", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key"]
+                )
+
+              type Query {
+                items: [Item]
+              }
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("fed2", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key", "@interfaceObject"]
+                )
+
+              type Item @key(fields: "id") @interfaceObject {
+                id: ID!
+                name: String
+              }
+            "#).unwrap()),
+                ]);
+
+                hive_federation_composition::__internal::compose::assert_composition_success(&result, None).unwrap();
+
+                to_contain_graphql(result.public_sdl(), r#"
+          interface Item {
+            id: ID!
+            name: String
+          }
+        "#);
+                to_contain_graphql(result.public_sdl(), r#"
+          type Book implements Item {
+            id: ID!
+            name: String
+          }
+        "#);
+                to_contain_graphql(result.public_sdl(), r#"
+          type User {
+            id: ID!
+            name: String
+          }
+        "#);
+            }
+
+            fn interface_object_composes_when_a_federation_1_subgraph_defines_the_interface_without_key(api) {
+                let result = api.compose_services(&[
+                service("fed1", parse(r#"
+              type Query {
+                node: Item
+              }
+
+              interface Item {
+                id: ID!
+              }
+
+              type Book implements Item {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("iface", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key"]
+                )
+
+              type Query {
+                items: [Item]
+              }
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("fed2", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key", "@interfaceObject"]
+                )
+
+              type Item @key(fields: "id") @interfaceObject {
+                id: ID!
+                name: String
+              }
+            "#).unwrap()),
+                ]);
+
+                hive_federation_composition::__internal::compose::assert_composition_success(&result, None).unwrap();
+            }
+
+            fn interface_object_composes_when_a_federation_1_subgraph_has_key_on_a_different_interface(api) {
+                let result = api.compose_services(&[
+                service("fed1", parse(r#"
+              type Query {
+                nodes: [Node]
+              }
+
+              interface Node @key(fields: "id") {
+                id: ID!
+              }
+
+              type Thing implements Node @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("iface", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key"]
+                )
+
+              type Query {
+                items: [Item]
+              }
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("fed2", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key", "@interfaceObject"]
+                )
+
+              type Item @key(fields: "id") @interfaceObject {
+                id: ID!
+                name: String
+              }
+            "#).unwrap()),
+                ]);
+
+                hive_federation_composition::__internal::compose::assert_composition_success(&result, None).unwrap();
+            }
+
+            fn interface_object_fails_when_a_federation_1_subgraph_defines_key_on_the_interface_with_the_same_name(api) {
+                let result = api.compose_services(&[
+                service("fed1", parse(r#"
+              type Query {
+                items: [Item]
+              }
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("fed2", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key", "@interfaceObject"]
+                )
+
+              type Item @key(fields: "id") @interfaceObject {
+                id: ID!
+                name: String
+              }
+            "#).unwrap()),
+                ]);
+
+                hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+                assert_errors_equal(
+                    result.errors(),
+                    &[ErrorMatcher::new()
+                        .message(r#"The @interfaceObject directive is used on type "Item" in subgraph "fed2", which requires other subgraphs to resolve its type name via an interface @key. However, @key on an interface in a federation 1 subgraph does not mean it can fulfill the __typename-resolution requirement that @interfaceObject depends on. For subgraph "fed1", either upgrade them to federation 2 subgraphs or remove @key from the type."#)
+                        .code("INTERFACE_OBJECT_USAGE_ERROR")],
+                );
+            }
+
+            fn interface_object_fails_when_a_federation_1_subgraph_defines_key_on_the_interface_even_if_a_federation_2_subgraph_does_too(api) {
+                let result = api.compose_services(&[
+                service("fed1", parse(r#"
+              type Query {
+                items: [Item]
+              }
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("iface", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key"]
+                )
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("fed2", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key", "@interfaceObject"]
+                )
+
+              type Item @key(fields: "id") @interfaceObject {
+                id: ID!
+                name: String
+              }
+            "#).unwrap()),
+                ]);
+
+                hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+                assert_errors_equal(
+                    result.errors(),
+                    &[ErrorMatcher::new()
+                        .message(r#"The @interfaceObject directive is used on type "Item" in subgraph "fed2", which requires other subgraphs to resolve its type name via an interface @key. However, @key on an interface in a federation 1 subgraph does not mean it can fulfill the __typename-resolution requirement that @interfaceObject depends on. For subgraph "fed1", either upgrade them to federation 2 subgraphs or remove @key from the type."#)
+                        .code("INTERFACE_OBJECT_USAGE_ERROR")],
+                );
+            }
+
+            fn interface_object_fails_once_listing_every_federation_1_subgraph_with_key_on_the_interface(api) {
+                let result = api.compose_services(&[
+                service("fed1a", parse(r#"
+              type Query {
+                items: [Item]
+              }
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("fed1b", parse(r#"
+              type Query {
+                moreItems: [Item]
+              }
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("fed2", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key", "@interfaceObject"]
+                )
+
+              type Item @key(fields: "id") @interfaceObject {
+                id: ID!
+                name: String
+              }
+            "#).unwrap()),
+                ]);
+
+                hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+                assert_errors_equal(
+                    result.errors(),
+                    &[ErrorMatcher::new()
+                        .message(r#"The @interfaceObject directive is used on type "Item" in subgraph "fed2", which requires other subgraphs to resolve its type name via an interface @key. However, @key on an interface in a federation 1 subgraph does not mean it can fulfill the __typename-resolution requirement that @interfaceObject depends on. For subgraphs "fed1a" and "fed1b", either upgrade them to federation 2 subgraphs or remove @key from the type."#)
+                        .code("INTERFACE_OBJECT_USAGE_ERROR")],
+                );
+            }
+
+            fn interface_object_fails_once_listing_every_subgraph_that_uses_interface_object_on_the_type(api) {
+                let result = api.compose_services(&[
+                service("fed1", parse(r#"
+              type Query {
+                items: [Item]
+              }
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("zeta", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key", "@interfaceObject"]
+                )
+
+              type Item @key(fields: "id") @interfaceObject {
+                id: ID!
+                x: String
+              }
+            "#).unwrap()),
+                service("alpha", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key", "@interfaceObject"]
+                )
+
+              type Item @key(fields: "id") @interfaceObject {
+                id: ID!
+                y: String
+              }
+            "#).unwrap()),
+                ]);
+
+                hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+                assert_errors_equal(
+                    result.errors(),
+                    &[ErrorMatcher::new()
+                        .message(r#"The @interfaceObject directive is used on type "Item" in subgraphs "alpha" and "zeta", which requires other subgraphs to resolve its type name via an interface @key. However, @key on an interface in a federation 1 subgraph does not mean it can fulfill the __typename-resolution requirement that @interfaceObject depends on. For subgraph "fed1", either upgrade them to federation 2 subgraphs or remove @key from the type."#)
+                        .code("INTERFACE_OBJECT_USAGE_ERROR")],
+                );
+            }
+
+            fn only_the_conflicting_interface_object_type_is_reported_when_a_subgraph_has_several_interface_object_types(api) {
+                let result = api.compose_services(&[
+                service("fed1", parse(r#"
+              type Query {
+                items: [Item]
+              }
+
+              interface Item @key(fields: "id") {
+                id: ID!
+              }
+
+              type Book implements Item @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("iface", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key"]
+                )
+
+              type Query {
+                nodes: [Node]
+              }
+
+              interface Node @key(fields: "id") {
+                id: ID!
+              }
+
+              type Thing implements Node @key(fields: "id") {
+                id: ID!
+              }
+            "#).unwrap()),
+                service("fed2", parse(r#"
+              extend schema
+                @link(
+                  url: "https://specs.apollo.dev/federation/v2.3"
+                  import: ["@key", "@interfaceObject"]
+                )
+
+              type Item @key(fields: "id") @interfaceObject {
+                id: ID!
+                name: String
+              }
+
+              type Node @key(fields: "id") @interfaceObject {
+                id: ID!
+                label: String
+              }
+            "#).unwrap()),
+                ]);
+
+                hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
+                assert_errors_equal(
+                    result.errors(),
+                    &[ErrorMatcher::new()
+                        .message(r#"The @interfaceObject directive is used on type "Item" in subgraph "fed2", which requires other subgraphs to resolve its type name via an interface @key. However, @key on an interface in a federation 1 subgraph does not mean it can fulfill the __typename-resolution requirement that @interfaceObject depends on. For subgraph "fed1", either upgrade them to federation 2 subgraphs or remove @key from the type."#)
+                        .code("INTERFACE_OBJECT_USAGE_ERROR")],
+                );
+            }
         }
     }
 }

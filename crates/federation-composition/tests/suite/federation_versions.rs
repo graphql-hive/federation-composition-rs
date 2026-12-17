@@ -1,10 +1,10 @@
-//! Federation versions: v2.10 to v2.13 compose like v2.9, later versions are rejected.
+//! Federation versions: v2.10 to v2.14 compose like v2.9, later versions are rejected.
 
 use crate::shared::*;
 
 #[test]
-fn composes_with_v2_10_to_v2_13() {
-    for version in ["v2.10", "v2.11", "v2.12", "v2.13"] {
+fn composes_with_v2_10_to_v2_14() {
+    for version in ["v2.10", "v2.11", "v2.12", "v2.13", "v2.14"] {
         let result = compose_services(&[users_subgraph(version, "", r#""@key""#, "")], None);
         let success = assert_composition_success(&result);
         to_contain_graphql(
@@ -48,11 +48,11 @@ fn v2_10_is_above_v2_9() {
 }
 
 #[test]
-fn rejects_versions_above_v2_13() {
+fn rejects_versions_above_v2_14() {
     assert_errors_contain(
-        compose_services(&[users_subgraph("v2.14", "", r#""@key""#, "")], None),
+        compose_services(&[users_subgraph("v2.15", "", r#""@key""#, "")], None),
         &[ErrorMatcher::new()
-            .message_containing("[users] Invalid version v2.14 for the federation feature in @link directive on schema")
+            .message_containing("[users] Invalid version v2.15 for the federation feature in @link directive on schema")
             .code("UNKNOWN_FEDERATION_LINK_VERSION")],
     );
 }

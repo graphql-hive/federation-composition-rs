@@ -4,6 +4,7 @@ use crate::graphql_core::GraphQLError;
 
 use super::rules::auth_on_context_rule::AuthOnContextRule;
 use super::rules::auth_on_requires_rule::AuthOnRequiresRule;
+use super::rules::composed_directive_definition_rule::ComposedDirectiveDefinitionRule;
 use super::rules::contextual_argument_rule::ContextualArgumentRule;
 use super::rules::default_value_uses_inaccessible_rule::DefaultValueUsesInaccessibleRule;
 use super::rules::deprecated_interface_field_implementation_rule::DeprecatedInterfaceFieldImplementationRule;
@@ -104,6 +105,7 @@ pub fn validate_supergraph(
             supergraph_rule::<OnlyInaccessibleChildrenRule>(skip, cx, supergraph)?,
             supergraph_rule::<ReferencedInaccessibleRule>(skip, cx, supergraph)?,
             supergraph_rule::<DirectiveCompositionRule>(skip, cx, supergraph)?,
+            supergraph_rule::<ComposedDirectiveDefinitionRule>(skip, cx, supergraph)?,
             supergraph_rule::<InterfaceObjectUsageErrorRule>(skip, cx, supergraph)?,
             supergraph_rule::<InterfaceKeyMissingImplementationTypeRule>(skip, cx, supergraph)?,
             supergraph_rule::<ExternalTypeMismatchRule>(skip, cx, supergraph)?,

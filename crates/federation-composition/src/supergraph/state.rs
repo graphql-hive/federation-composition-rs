@@ -24,7 +24,7 @@ use super::composition::object_type::{object_type_builder, ObjectTypeBuilder, Ob
 use super::composition::scalar_type::{scalar_type_builder, ScalarTypeBuilder, ScalarTypeState};
 use super::composition::union_type::{union_type_builder, UnionTypeBuilder, UnionTypeState};
 use crate::graphql::printer::print;
-use crate::specifications::link::{Link, LinkImportKind};
+use crate::specifications::link::{Link, LinkImport, LinkImportKind};
 use crate::subgraph::helpers::parse_fields;
 use crate::subgraph::state::{is_executable_directive_location, CostSpec, CostSpecNames, SubgraphState, SubgraphType};
 use crate::utils::js::{JsError, JsResult};
@@ -401,9 +401,36 @@ impl SupergraphStateBuilder {
         self.subgraph_states.get(graph_id)
     }
 
-    /// `links()`: `mergeLinks(state.links)`.
+    /// `links()`: `mergeLinks` of the links, with only their composed directive imports.
     pub fn links(&self) -> Vec<Link> {
-        crate::specifications::link::merge_links(self.state.links.iter().map(|l| &l.link))
+        // the supergraph only links features of directives merged with @composeDirective.
+        let composed_links: Vec<LinkWithGraph> = self
+            .state
+            .links
+            .iter()
+            .map(|link| {
+                let subgraph = self.state.subgraphs.get(link.graph.as_str());
+                link_with_graph(
+                    &Link {
+                        imports: link
+                            .link
+                            .imports
+                            .iter()
+                            .filter(|im| {
+                                im.kind == LinkImportKind::Directive
+                                    && subgraph.is_some_and(|subgraph| is_composed_directive(subgraph, im))
+                            })
+                            .cloned()
+                            .collect(),
+                        ..link.link.clone()
+                    },
+                    &link.graph,
+                )
+            })
+            .filter(|link| !link.link.imports.is_empty())
+            .collect();
+
+        crate::specifications::link::merge_links(composed_links.iter().map(|l| &l.link))
     }
 
     /// `build()`: the supergraph type and directive definitions.
@@ -614,6 +641,17 @@ impl SupergraphStateBuilder {
 
         Ok(())
     }
+}
+
+/// Whether the directive a link import names locally (`(im.alias ?? im.name).replace(/^@/, "")`)
+/// is marked with `@composeDirective` in the subgraph.
+pub(crate) fn is_composed_directive(subgraph: &SubgraphState, im: &LinkImport) -> bool {
+    let applied_name = im.alias.as_deref().unwrap_or(&im.name);
+    let name = applied_name.strip_prefix('@').unwrap_or(applied_name);
+    subgraph
+        .directives
+        .get(name)
+        .is_some_and(|directive| directive.composed)
 }
 
 /// `linkWithGraph(link, graph)`.

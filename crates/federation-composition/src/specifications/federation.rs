@@ -48,11 +48,13 @@ pub enum FederationVersion {
     V2_12,
     /// `"v2.13"`. same directives and types as v2.12.
     V2_13,
+    /// `"v2.14"`. same directives and types as v2.12.
+    V2_14,
 }
 
 impl FederationVersion {
     /// The keys of `federationSpecFactory`, in object order.
-    pub const ALL: [FederationVersion; 15] = [
+    pub const ALL: [FederationVersion; 16] = [
         FederationVersion::V1_0,
         FederationVersion::V2_0,
         FederationVersion::V2_1,
@@ -68,6 +70,7 @@ impl FederationVersion {
         FederationVersion::V2_11,
         FederationVersion::V2_12,
         FederationVersion::V2_13,
+        FederationVersion::V2_14,
     ];
 
     /// `(major, minor)`, e.g. `(2, 10)` for `"v2.10"`.
@@ -94,6 +97,7 @@ impl FederationVersion {
             FederationVersion::V2_11 => "v2.11",
             FederationVersion::V2_12 => "v2.12",
             FederationVersion::V2_13 => "v2.13",
+            FederationVersion::V2_14 => "v2.14",
         }
     }
 }
@@ -213,7 +217,7 @@ fn federation_spec_sdl(version: FederationVersion) -> &'static str {
         FederationVersion::V2_7 => FEDERATION_V2_7_SDL,
         FederationVersion::V2_8 => FEDERATION_V2_8_SDL,
         FederationVersion::V2_9 | FederationVersion::V2_10 | FederationVersion::V2_11 => FEDERATION_V2_9_SDL,
-        FederationVersion::V2_12 | FederationVersion::V2_13 => FEDERATION_V2_12_SDL,
+        FederationVersion::V2_12 | FederationVersion::V2_13 | FederationVersion::V2_14 => FEDERATION_V2_12_SDL,
     }
 }
 
@@ -547,6 +551,37 @@ const FEDERATION_V2_12_SDL: &str = r#"
         scalar federation__ContextFieldValue
       "#;
 
+/// `parseFederationVersion(version)`: `"vX.Y"` as `[X, Y]` (`Number`s; a missing minor is 0).
+pub fn parse_federation_version(version: &str) -> (f64, f64) {
+    let version = version.strip_prefix('v').unwrap_or(version);
+    let mut parts = version.split('.');
+    let major = parts.next().unwrap_or_default();
+    let minor = parts.next().unwrap_or("0");
+    (version_number(major), version_number(minor))
+}
+
+/// `Number(part)` of a version part: `NaN` unless it is decimal digits (versions are validated
+/// as `vX.Y` before they are compared).
+fn version_number(part: &str) -> f64 {
+    if !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()) {
+        part.parse().unwrap_or(f64::NAN)
+    } else {
+        f64::NAN
+    }
+}
+
+/// `compareFederationVersions(a, b)`: compares two `"vX.Y"` versions by major, then minor number
+/// (so that v2.10 is above v2.9). Returns a negative number, zero or a positive number.
+pub fn compare_federation_versions(a: &str, b: &str) -> f64 {
+    let (a_major, a_minor) = parse_federation_version(a);
+    let (b_major, b_minor) = parse_federation_version(b);
+    if a_major != b_major {
+        a_major - b_major
+    } else {
+        a_minor - b_minor
+    }
+}
+
 /// `getLatestFederationVersion()`: the highest known federation version.
 pub fn get_latest_federation_version() -> FederationVersion {
     *FederationVersion::ALL.iter().max().expect("non-empty")
@@ -757,6 +792,11 @@ pub fn detect_federation_version(type_defs: &Document) -> JsResult<DetectedFeder
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latest_federation_version_is_v2_14() {
+        assert_eq!(get_latest_federation_version().as_str(), "v2.14");
+    }
 
     fn names(spec: &SpecSchema) -> (Vec<String>, Vec<String>) {
         (

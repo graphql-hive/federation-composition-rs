@@ -7,7 +7,7 @@ use crate::utils::collections::{IndexMap, IndexSet};
 use crate::specifications::link::LinkImportKind;
 use crate::supergraph::composition::directive::DirectiveState;
 use crate::supergraph::composition::visitor::SupergraphVisitor;
-use crate::supergraph::state::SupergraphState;
+use crate::supergraph::state::{is_composed_directive, SupergraphState};
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
 use crate::utils::js::{parse_int, JsResult};
 
@@ -72,6 +72,16 @@ impl<'s> SupergraphRule<'s> for DirectiveCompositionRule {
                 if im.kind == LinkImportKind::Directive {
                     let applied_name = im.alias.clone().unwrap_or_else(|| im.name.clone());
                     let original_name = im.name.clone();
+
+                    // Only directives merged into the supergraph with @composeDirective have to match across subgraphs.
+                    let is_composed = supergraph
+                        .subgraphs
+                        .get(link_with_graph.graph.as_str())
+                        .is_some_and(|subgraph| is_composed_directive(subgraph, im));
+
+                    if !is_composed {
+                        continue;
+                    }
 
                     // Look for directives, their aliases and graphs.
                     applied_directive_to_graphs
