@@ -1,7 +1,7 @@
 //! Port of `src/supergraph/validation/rules/composed-directive-definition-rule.ts`.
 
 use crate::graphql_core::{Atom, GraphQLError};
-use crate::specifications::federation::compare_federation_versions;
+use crate::specifications::federation::{compare_federation_versions, parse_federation_version};
 use crate::specifications::link::LinkImportKind;
 use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::{is_composed_directive, SupergraphState};
@@ -36,12 +36,19 @@ impl<'s> SupergraphRule<'s> for ComposedDirectiveDefinitionRule {
     fn new(context: &mut SupergraphValidationContext, supergraph: &'s SupergraphState) -> JsResult<Self> {
         // Map<linkIdentity, Feature>
         let mut features: IndexMap<&'s str, Feature<'s>> = IndexMap::default();
+        // Map<linkIdentity, Set<majorVersion>> over every subgraph linking the feature.
+        let mut major_versions: IndexMap<&'s str, IndexSet<u64>> = IndexMap::default();
 
         for subgraph in supergraph.subgraphs.values() {
             for link in &subgraph.links {
                 let Some(version) = link.version.as_deref().filter(|v| !v.is_empty()) else {
                     continue;
                 };
+
+                major_versions
+                    .entry(link.identity.as_str())
+                    .or_default()
+                    .insert(parse_federation_version(version).0.to_bits());
 
                 let composed_directives: Vec<&'s str> = link
                     .imports
@@ -71,6 +78,12 @@ impl<'s> SupergraphRule<'s> for ComposedDirectiveDefinitionRule {
         }
 
         for (identity, feature) in &features {
+            // A feature linked with different major versions has no latest version to take
+            // definitions from: DirectiveCompositionRule reports the mismatch.
+            if major_versions.get(identity).is_some_and(|majors| majors.len() > 1) {
+                continue;
+            }
+
             let latest_version = feature
                 .subgraphs
                 .iter()
@@ -84,7 +97,6 @@ impl<'s> SupergraphRule<'s> for ComposedDirectiveDefinitionRule {
                 })
                 .expect("a feature has at least one subgraph");
 
-            // Major version mismatches are reported by DirectiveCompositionRule.
             let subgraphs_on_latest_version: Vec<&SubgraphUsingFeature<'_>> = feature
                 .subgraphs
                 .iter()
