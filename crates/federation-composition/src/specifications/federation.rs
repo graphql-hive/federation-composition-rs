@@ -547,6 +547,37 @@ const FEDERATION_V2_12_SDL: &str = r#"
         scalar federation__ContextFieldValue
       "#;
 
+/// `parseFederationVersion(version)`: `"vX.Y"` as `[X, Y]` (`Number`s; a missing minor is 0).
+pub fn parse_federation_version(version: &str) -> (f64, f64) {
+    let version = version.strip_prefix('v').unwrap_or(version);
+    let mut parts = version.split('.');
+    let major = parts.next().unwrap_or_default();
+    let minor = parts.next().unwrap_or("0");
+    (version_number(major), version_number(minor))
+}
+
+/// `Number(part)` of a version part: `NaN` unless it is decimal digits (versions are validated
+/// as `vX.Y` before they are compared).
+fn version_number(part: &str) -> f64 {
+    if !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()) {
+        part.parse().unwrap_or(f64::NAN)
+    } else {
+        f64::NAN
+    }
+}
+
+/// `compareFederationVersions(a, b)`: compares two `"vX.Y"` versions by major, then minor number
+/// (so that v2.10 is above v2.9). Returns a negative number, zero or a positive number.
+pub fn compare_federation_versions(a: &str, b: &str) -> f64 {
+    let (a_major, a_minor) = parse_federation_version(a);
+    let (b_major, b_minor) = parse_federation_version(b);
+    if a_major != b_major {
+        a_major - b_major
+    } else {
+        a_minor - b_minor
+    }
+}
+
 /// `getLatestFederationVersion()`: the highest known federation version.
 pub fn get_latest_federation_version() -> FederationVersion {
     *FederationVersion::ALL.iter().max().expect("non-empty")

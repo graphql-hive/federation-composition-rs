@@ -24,7 +24,7 @@ use super::composition::object_type::{object_type_builder, ObjectTypeBuilder, Ob
 use super::composition::scalar_type::{scalar_type_builder, ScalarTypeBuilder, ScalarTypeState};
 use super::composition::union_type::{union_type_builder, UnionTypeBuilder, UnionTypeState};
 use crate::graphql::printer::print;
-use crate::specifications::link::{Link, LinkImportKind};
+use crate::specifications::link::{Link, LinkImport, LinkImportKind};
 use crate::subgraph::helpers::parse_fields;
 use crate::subgraph::state::{is_executable_directive_location, CostSpec, CostSpecNames, SubgraphState, SubgraphType};
 use crate::utils::js::{JsError, JsResult};
@@ -614,6 +614,17 @@ impl SupergraphStateBuilder {
 
         Ok(())
     }
+}
+
+/// Whether the directive a link import names locally (`(im.alias ?? im.name).replace(/^@/, "")`)
+/// is marked with `@composeDirective` in the subgraph.
+pub(crate) fn is_composed_directive(subgraph: &SubgraphState, im: &LinkImport) -> bool {
+    let applied_name = im.alias.as_deref().unwrap_or(&im.name);
+    let name = applied_name.strip_prefix('@').unwrap_or(applied_name);
+    subgraph
+        .directives
+        .get(name)
+        .is_some_and(|directive| directive.composed)
 }
 
 /// `linkWithGraph(link, graph)`.
