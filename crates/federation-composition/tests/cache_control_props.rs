@@ -162,7 +162,7 @@ impl Subgraph {
         let mut sdl = String::from(
             r#"extend schema
               @link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@key", "@shareable"])
-              @link(url: "https://specs.graphql-hive.com/cache/v0.1", import: ["@cacheControl"])
+              @link(url: "https://specs.graphql-hive.com/cache/v0.1", import: ["@cacheControl", "CacheControlScope"])
             "#,
         );
         let interface = format!("I_{name}");

@@ -3,7 +3,8 @@
 use hive_federation_composition::{compose_services, ServiceDefinition};
 
 const FEDERATION: &str = r#"@link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@key", "@shareable", "@interfaceObject", "@composeDirective"])"#;
-const HIVE: &str = r#"@link(url: "https://specs.graphql-hive.com/cache/v0.1", import: ["@cacheControl"])"#;
+const HIVE: &str =
+    r#"@link(url: "https://specs.graphql-hive.com/cache/v0.1", import: ["@cacheControl", "CacheControlScope"])"#;
 const SUPERGRAPH_LINK: &str = r#"@link(url: "https://specs.graphql-hive.com/cache/v0.1", for: EXECUTION)"#;
 
 fn compose(subgraphs: &[(&str, &str)]) -> Result<String, Vec<String>> {
@@ -136,7 +137,7 @@ fn arguments_are_normalized() {
 #[test]
 fn renamed_and_namespaced_imports() {
     let renamed = format!(
-        r#"extend schema {FEDERATION} @link(url: "https://specs.graphql-hive.com/cache/v0.1", import: [{{ name: "@cacheControl", as: "@cache" }}])
+        r#"extend schema {FEDERATION} @link(url: "https://specs.graphql-hive.com/cache/v0.1", import: [{{ name: "@cacheControl", as: "@cache" }}, "CacheControlScope"])
         type Query {{ a: String @cache(maxAge: 5) }}"#
     );
     let sdl = compose(&[("a", &renamed)]).unwrap();
@@ -165,24 +166,53 @@ fn own_definitions_must_match() {
         directive @cacheControl(maxAge: Int, scope: CacheControlScope!, inheritMaxAge: Boolean) on FIELD_DEFINITION | OBJECT
         type Query { a: String @cacheControl(maxAge: 5, scope: PUBLIC) }"#,
     );
-    let matching = matching.replace(
-        r#"import: ["@cacheControl"]"#,
-        r#"import: ["@cacheControl", "CacheControlScope"]"#,
-    );
     let sdl = compose(&[("a", &matching)]).unwrap();
     assert!(sdl.contains(&format!("a: String {}", join("A", "maxAge: 5"))), "{sdl}");
     assert!(!sdl.contains("CacheControlScope"), "{sdl}");
 
-    let different = subgraph(
-        r#"directive @cacheControl(maxAge: Int, seconds: Int) on FIELD_DEFINITION
-        type Query { a: String @cacheControl(maxAge: 5) }"#,
+    // Each error says what differs and what the definition must be.
+    let expected = "It must be: enum CacheControlScope { PUBLIC PRIVATE } directive @cacheControl(maxAge: Int, scope: CacheControlScope, inheritMaxAge: Boolean) on FIELD_DEFINITION | OBJECT";
+    for (definitions, problem) in [
+        // What Apollo Server's docs recommend.
+        (
+            "enum CacheControlScope { PUBLIC PRIVATE }
+            directive @cacheControl(maxAge: Int, scope: CacheControlScope, inheritMaxAge: Boolean) on FIELD_DEFINITION | OBJECT | INTERFACE | UNION",
+            r#""@cacheControl": it can also go on INTERFACE | UNION"#,
+        ),
+        (
+            "directive @cacheControl(maxAge: Int, seconds: Int) on FIELD_DEFINITION",
+            r#""@cacheControl": it has an argument "seconds""#,
+        ),
+        (
+            "enum Scope { PUBLIC PRIVATE }
+            directive @cacheControl(maxAge: Int, scope: Scope, inheritMaxAge: Boolean) on FIELD_DEFINITION | OBJECT",
+            r#""@cacheControl": its "scope" argument isn't of type CacheControlScope"#,
+        ),
+        (
+            "enum CacheControlScope { PUBLIC PRIVATE SHARED }",
+            r#""CacheControlScope": its values aren't exactly PUBLIC and PRIVATE"#,
+        ),
+    ] {
+        let a = subgraph(&format!("{definitions}\ntype Query {{ a: String @cacheControl(maxAge: 5) }}"));
+        assert_eq!(
+            compose(&[("a", &a)]).unwrap_err(),
+            vec![format!("[a] Invalid definition for {problem}. {expected}")],
+            "{definitions}"
+        );
+    }
+}
+
+#[test]
+fn the_scope_enum_must_be_imported() {
+    let a = format!(
+        r#"extend schema {FEDERATION} @link(url: "https://specs.graphql-hive.com/cache/v0.1", import: ["@cacheControl"])
+        type Query {{ a: String @cacheControl(maxAge: 5) }}"#
     );
-    let errors = compose(&[("a", &different)]).unwrap_err();
-    assert!(
-        errors
-            .iter()
-            .any(|e| e.contains(r#"Invalid definition for "@cacheControl""#)),
-        "{errors:?}"
+    assert_eq!(
+        compose(&[("a", &a)]).unwrap_err(),
+        vec![
+            r#"[a] The https://specs.graphql-hive.com/cache/v0.1 @link imports @cacheControl without CacheControlScope: import both, as in import: ["@cacheControl", "CacheControlScope"]"#
+        ]
     );
 }
 
@@ -220,7 +250,7 @@ fn compose_directive_with_another_definition_stays_a_composed_directive() {
 fn needs_federation_v2_8() {
     let a = r#"extend schema
           @link(url: "https://specs.apollo.dev/federation/v2.7", import: ["@key"])
-          @link(url: "https://specs.graphql-hive.com/cache/v0.1", import: ["@cacheControl"])
+          @link(url: "https://specs.graphql-hive.com/cache/v0.1", import: ["@cacheControl", "CacheControlScope"])
         type Query { a: String @cacheControl(maxAge: 5) b: String @cacheControl(maxAge: 5) }"#;
     let errors = compose(&[("a", a)]).unwrap_err();
     assert_eq!(

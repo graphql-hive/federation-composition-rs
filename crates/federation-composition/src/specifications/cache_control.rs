@@ -3,7 +3,7 @@
 //! Subgraphs import `@cacheControl` from the cache link. Composition keeps each hint tied to the subgraph that wrote it:
 //! `@join__directive(graphs: [...], name: "hive__cacheControl", args: {...})`.
 
-use crate::graphql_core::{Atom, Definition, DirectiveDefinition, Document, Type};
+use crate::graphql_core::{Atom, DirectiveDefinition, Type};
 
 /// The identity of the link subgraphs import `@cacheControl` from, and the supergraph links.
 pub const CACHE_LINK_IDENTITY: &str = "https://specs.graphql-hive.com/cache";
@@ -51,46 +51,40 @@ pub fn definitions_sdl(names: &CacheControlNames) -> String {
     )
 }
 
-/// The scope enum's name, when `definition` is this spec's directive: same arguments and types,
-/// a scope enum with exactly `PUBLIC` and `PRIVATE`, locations within the spec's. A scope enum
-/// the document doesn't define counts only when it's `supplied_scope`, the one composition adds.
-pub fn matching_scope(definition: &DirectiveDefinition, document: &Document, supplied_scope: &str) -> Option<Atom> {
-    if definition.repeatable
-        || definition.arguments.len() != 3
-        || !definition
-            .locations
-            .iter()
-            .all(|l| LOCATIONS.contains(&l.value.as_str()))
-    {
-        return None;
+/// What makes `definition` differ from this spec's directive, whose scope enum is `scope`. The
+/// enum's own values are checked on the enum.
+pub fn definition_problem(definition: &DirectiveDefinition, scope: &str) -> Option<String> {
+    if definition.repeatable {
+        return Some("it's repeatable".into());
     }
-    let named = |ty: &Type| match ty {
-        Type::Named(n) => Some(n.name.value.clone()),
-        _ => None,
-    };
-    let mut scope = None;
+    let extra: Vec<&str> = definition
+        .locations
+        .iter()
+        .map(|l| l.value.as_str())
+        .filter(|l| !LOCATIONS.contains(l))
+        .collect();
+    if !extra.is_empty() {
+        return Some(format!("it can also go on {}", extra.join(" | ")));
+    }
     for argument in &definition.arguments {
-        match argument.name.value.as_str() {
-            "maxAge" if named(&argument.ty).as_deref() == Some("Int") => {}
-            "inheritMaxAge" if named(&argument.ty).as_deref() == Some("Boolean") => {}
-            "scope" => {
-                scope = match &argument.ty {
-                    Type::NonNull(n) => named(&n.ty),
-                    ty => named(ty),
-                };
-            }
-            _ => return None,
+        let name = argument.name.value.as_str();
+        let expected = match name {
+            "maxAge" => "Int",
+            "scope" => scope,
+            "inheritMaxAge" => "Boolean",
+            _ => return Some(format!("it has an argument \"{name}\"")),
+        };
+        // `scope: CacheControlScope!` is fine too: some servers ask for it.
+        let ty = match (&argument.ty, name) {
+            (Type::NonNull(n), "scope") => &n.ty,
+            (ty, _) => ty,
+        };
+        if !matches!(ty, Type::Named(n) if n.name.value == expected) {
+            return Some(format!("its \"{name}\" argument isn't of type {expected}"));
         }
     }
-    let scope = scope?;
-    let defined = document.definitions.iter().find_map(|d| match d {
-        Definition::EnumTypeDefinition(e) if e.name.value == scope => Some(e),
-        _ => None,
-    });
-    match defined {
-        Some(e) => is_scope_enum(e.values.iter().map(|v| v.name.value.as_str())).then_some(scope),
-        None => (supplied_scope == scope.as_str()).then_some(scope),
-    }
+    // Duplicate arguments are reported by the graphql rules.
+    (definition.arguments.len() != 3).then(|| "it doesn't have all of maxAge, scope and inheritMaxAge".into())
 }
 
 /// Exactly `PUBLIC` and `PRIVATE`.

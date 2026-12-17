@@ -4,7 +4,7 @@ use crate::graphql_core::{
     Atom, Definition, Directive, GraphQLError, Kind, NodeRef, Value, VisitAction, VisitInfo, Visitor,
 };
 use crate::specifications::cache_control::{
-    is_scope_enum, matching_scope, CacheControl, CacheControlNames, CACHE_LINK_IDENTITY,
+    definition_problem, definitions_sdl, is_scope_enum, CacheControl, CacheControlNames, CACHE_LINK_IDENTITY,
 };
 use crate::specifications::link::parse_link_directive;
 use crate::subgraph::state::{SpecName, SubgraphState, SubgraphType};
@@ -27,10 +27,18 @@ impl<'a> SubgraphRule<'a> for CacheControlRule<'a> {
 
     fn new(context: &mut SubgraphValidationContext<'a>) -> Self {
         let names = resolve_names(context);
-        if let Some(names) = &names {
+        if let Some((names, scope_imported)) = &names {
+            if !scope_imported {
+                context.report_error(GraphQLError::with_code(
+                    format!(
+                        "The {CACHE_LINK_IDENTITY}/v0.1 @link imports @cacheControl without CacheControlScope: import both, as in import: [\"@cacheControl\", \"CacheControlScope\"]"
+                    ),
+                    "INVALID_LINK_DIRECTIVE_USAGE",
+                ));
+            }
             check_own_definitions(context, names);
         }
-        context.state_builder.cache_control = names;
+        context.state_builder.cache_control = names.map(|(names, _)| names);
         CacheControlRule {
             version_reported: false,
             blocks: Vec::new(),
@@ -67,10 +75,10 @@ impl<'a> Visitor<'a, SubgraphValidationContext<'a>> for CacheControlRule<'a> {
     }
 }
 
-/// The names `@cacheControl` goes by: imported from the cache link, renamed or not. Linking
-/// without the import doesn't opt in, and a subgraph's own `@cacheControl` is an ordinary
-/// directive.
-fn resolve_names(context: &SubgraphValidationContext<'_>) -> Option<CacheControlNames> {
+/// The names `@cacheControl` and its scope enum go by: imported from the cache link, renamed or
+/// not, and whether the enum is imported. Linking without importing `@cacheControl` doesn't opt
+/// in, and a subgraph's own `@cacheControl` is an ordinary directive.
+fn resolve_names(context: &SubgraphValidationContext<'_>) -> Option<(CacheControlNames, bool)> {
     let document = context.get_document();
     let link = document
         .definitions
@@ -92,37 +100,39 @@ fn resolve_names(context: &SubgraphValidationContext<'_>) -> Option<CacheControl
                 .into()
         })
     };
-    Some(CacheControlNames {
-        directive: imported("cacheControl")?,
-        scope: imported("CacheControlScope").unwrap_or_else(|| "cache__CacheControlScope".into()),
-    })
+    let directive = imported("cacheControl")?;
+    let scope = imported("CacheControlScope");
+    let scope_imported = scope.is_some();
+    let scope = scope.unwrap_or_else(|| "CacheControlScope".into());
+    Some((CacheControlNames { directive, scope }, scope_imported))
 }
 
-/// A subgraph may declare the definitions itself, but they must match.
+/// The subgraph's own definitions must be the spec's (what its server needs to accept
+/// `@cacheControl`). Missing ones are supplied.
 fn check_own_definitions(context: &mut SubgraphValidationContext<'_>, names: &CacheControlNames) {
     let document = context.get_document();
-    let mut mismatch = None;
-    for definition in &document.definitions {
-        match definition {
-            Definition::DirectiveDefinition(d)
-                if d.name.value == names.directive
-                    && matching_scope(d, document, &names.scope).as_ref() != Some(&names.scope) =>
-            {
-                mismatch = Some(format!("@{}", names.directive));
+    let problems: Vec<(String, String)> = document
+        .definitions
+        .iter()
+        .filter_map(|definition| match definition {
+            Definition::DirectiveDefinition(d) if d.name.value == names.directive => {
+                Some((format!("@{}", names.directive), definition_problem(d, &names.scope)?))
             }
             Definition::EnumTypeDefinition(e)
                 if e.name.value == names.scope && !is_scope_enum(e.values.iter().map(|v| v.name.value.as_str())) =>
             {
-                mismatch = Some(names.scope.to_string());
+                Some((
+                    names.scope.to_string(),
+                    "its values aren't exactly PUBLIC and PRIVATE".into(),
+                ))
             }
-            _ => {}
-        }
-    }
-    if let Some(name) = mismatch {
+            _ => None,
+        })
+        .collect();
+    let expected = definitions_sdl(names).replace('\n', " ");
+    for (name, problem) in problems {
         context.report_error(GraphQLError::with_code(
-            format!(
-                "Invalid definition for \"{name}\": it must match the definition of {CACHE_LINK_IDENTITY}/v0.1, or be left out"
-            ),
+            format!("Invalid definition for \"{name}\": {problem}. It must be: {expected}"),
             "DIRECTIVE_DEFINITION_INVALID",
         ));
     }
@@ -362,16 +372,14 @@ pub(crate) fn after_visit(
             d => !directive && d.name().is_some_and(|n| n.value == name),
         })
     };
-    Ok(
-        crate::graphql_core::parse(&crate::specifications::cache_control::definitions_sdl(&names))?
-            .definitions
-            .into_iter()
-            .filter(|d| match d {
-                Definition::DirectiveDefinition(_) => !declared(&names.directive, true),
-                _ => !declared(&names.scope, false),
-            })
-            .collect(),
-    )
+    Ok(crate::graphql_core::parse(&definitions_sdl(&names))?
+        .definitions
+        .into_iter()
+        .filter(|d| match d {
+            Definition::DirectiveDefinition(_) => !declared(&names.directive, true),
+            _ => !declared(&names.scope, false),
+        })
+        .collect())
 }
 
 /// 2.3: an interface gets its implementations' hints in the subgraph. Its type: the lowest
