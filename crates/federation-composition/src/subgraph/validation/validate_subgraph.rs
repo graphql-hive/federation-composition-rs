@@ -570,7 +570,10 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
 
             if identities.contains(link.identity.as_str()) && !reported_as_duplicate.contains(link.identity.as_str()) {
                 errors.push(GraphQLError::with_code(
-                    format!("Duplicate inclusion of feature {}", link.identity),
+                    format!(
+                        "Cannot link feature \"{}\" since it has already been linked in the schema.",
+                        link.identity
+                    ),
                     "INVALID_LINK_DIRECTIVE_USAGE",
                 ));
                 reported_as_duplicate.insert(link.identity.clone().into());

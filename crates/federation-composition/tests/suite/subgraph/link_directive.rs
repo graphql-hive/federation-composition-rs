@@ -96,7 +96,7 @@ test_versions! {
         );
     }
 
-    fn invalid_link_directive_usage_duplicate_inclusion_of_feature(api, version) {
+    fn invalid_link_directive_usage_feature_linked_twice(api, version) {
         assert_errors_contain(
             api.compose_services(&[
                 service("billing", graphql!(r#"
@@ -139,7 +139,7 @@ test_versions! {
             "#, version)),
             ]),
             &[ErrorMatcher::new()
-                .message_containing("[billing] Duplicate inclusion of feature https://specs.apollo.dev/federation")
+                .message_containing(r#"[billing] Cannot link feature "https://specs.apollo.dev/federation" since it has already been linked in the schema."#)
                 .code("INVALID_LINK_DIRECTIVE_USAGE")],
         );
     }
