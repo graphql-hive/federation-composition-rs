@@ -63,7 +63,7 @@ use super::validation_context::{
 };
 use crate::graphql::type_node_info::visit_with_type_node_info;
 use crate::specifications::federation::{known_spec_schema, DetectedFederation, FederationVersion};
-use crate::specifications::link::{parse_link_directive, Link};
+use crate::specifications::link::{parse_link_directive, Link, LinkImport};
 use crate::subgraph::state::SubgraphStateBuilder;
 use crate::utils::js::{JsError, JsResult};
 
@@ -558,6 +558,8 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
 
     let mut errors: Vec<GraphQLError> = Vec::new();
     let mut links: Vec<Link> = Vec::new();
+    // Namespace of each link (the `as` argument or the name from the url), in the order of `links`
+    let mut namespaces: Vec<Option<String>> = Vec::new();
     let mut identities: IndexSet<Atom> = IndexSet::default();
     let mut reported_as_duplicate: IndexSet<Atom> = IndexSet::default();
 
@@ -676,12 +678,28 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
                 }
             }
 
+            namespaces.push(get_link_alias(link_directive).or_else(|| link.name.clone()));
             links.push(link);
             Ok(())
         })();
 
         if let Err(error) = result {
             errors.push(error.into_graphql_error());
+        }
+    }
+
+    if errors.is_empty() {
+        let linked_features: Vec<LinkedFeature<'_>> = links
+            .iter()
+            .zip(&namespaces)
+            .map(|(link, namespace)| LinkedFeature {
+                identity: &link.identity,
+                namespace: namespace.as_deref(),
+                imports: &link.imports,
+            })
+            .collect();
+        if let Some(conflict_error) = find_link_name_conflict(&linked_features) {
+            errors.push(conflict_error);
         }
     }
 
@@ -702,6 +720,147 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
         links: Some(links),
         errors: None,
     }
+}
+
+/// `getLinkAlias(linkDirective)`: the `as` argument, if it is a string.
+fn get_link_alias(link_directive: &crate::graphql_core::ConstDirective) -> Option<String> {
+    let as_arg = link_directive.arguments.iter().find(|arg| arg.name.value == "as")?;
+
+    match &as_arg.value {
+        crate::graphql_core::Value::String(s) => Some(s.value.to_string()),
+        _ => None,
+    }
+}
+
+const LINK_SPEC_IDENTITY: &str = "https://specs.apollo.dev/link";
+const FEDERATION_SPEC_IDENTITY: &str = "https://specs.apollo.dev/federation";
+/// Standalone specs whose directive should be imported from the federation spec instead.
+/// `[identity, directive name]`
+const SPECS_PROVIDED_BY_FEDERATION: [(&str, &str); 2] = [
+    ("https://specs.apollo.dev/tag", "@tag"),
+    ("https://specs.apollo.dev/inaccessible", "@inaccessible"),
+];
+
+struct LinkedFeature<'a> {
+    identity: &'a str,
+    /// Prefix of the feature's namespaced names (`namespace__Name`, `@namespace__name`),
+    /// its root directive is `@namespace`.
+    namespace: Option<&'a str>,
+    imports: &'a [LinkImport],
+}
+
+/// `findLinkNameConflict(linkedFeatures)`: finds the first name conflict between linked features
+/// and their imports. Like Apollo composition, only the first conflict of a subgraph is reported.
+fn find_link_name_conflict(linked_features: &[LinkedFeature<'_>]) -> Option<GraphQLError> {
+    // The link spec is always linked (implicitly or explicitly) and comes first.
+    let implicit_link_spec = LinkedFeature {
+        identity: LINK_SPEC_IDENTITY,
+        namespace: Some("link"),
+        imports: &[],
+    };
+    let mut features: Vec<&LinkedFeature<'_>> = vec![linked_features
+        .iter()
+        .find(|f| f.identity == LINK_SPEC_IDENTITY)
+        .unwrap_or(&implicit_link_spec)];
+    features.extend(linked_features.iter().filter(|f| f.identity != LINK_SPEC_IDENTITY));
+
+    fn local_name(im: &LinkImport) -> &str {
+        im.alias.as_deref().unwrap_or(&im.name)
+    }
+    fn print_import(im: &LinkImport) -> String {
+        match im.alias.as_deref().filter(|alias| !alias.is_empty()) {
+            Some(alias) => format!("\"{}\" as \"{}\"", im.name, alias),
+            None => format!("\"{}\"", im.name),
+        }
+    }
+
+    let federation = features.iter().find(|f| f.identity == FEDERATION_SPEC_IDENTITY);
+
+    // A standalone tag or inaccessible spec clashing with the same directive imported from the federation spec.
+    if let Some(federation) = federation {
+        for feature in &features {
+            let directive_name = SPECS_PROVIDED_BY_FEDERATION
+                .iter()
+                .find(|(identity, _)| *identity == feature.identity)
+                .map(|(_, directive_name)| *directive_name);
+
+            if let Some(directive_name) = directive_name {
+                if federation.imports.iter().any(|im| local_name(im) == directive_name)
+                    && (feature.namespace == Some(&directive_name[1..])
+                        || feature.imports.iter().any(|im| local_name(im) == directive_name))
+                {
+                    return Some(GraphQLError::with_code(
+                        format!(
+                            "Please import \"{directive_name}\" from the feature \"{FEDERATION_SPEC_IDENTITY}\" instead of using \"{}\" to avoid potential unexpected behavior in the future.",
+                            feature.identity
+                        ),
+                        "INVALID_LINK_DIRECTIVE_USAGE",
+                    ));
+                }
+            }
+        }
+    }
+
+    for (i, feature) in features.iter().enumerate() {
+        let previous_features = &features[..i];
+
+        if let Some(namespace) = feature.namespace.filter(|namespace| !namespace.is_empty()) {
+            let same_namespace = previous_features.iter().find(|f| f.namespace == Some(namespace));
+
+            if let Some(same_namespace) = same_namespace {
+                return Some(GraphQLError::with_code(
+                    format!(
+                        "Cannot link feature {} as \"{namespace}\" since another feature \"{}\" already uses that alias. Please rename the feature to avoid conflicts via \"as\".",
+                        feature.identity, same_namespace.identity
+                    ),
+                    "INVALID_LINK_DIRECTIVE_USAGE",
+                ));
+            }
+        }
+
+        for im in feature.imports {
+            let name = local_name(im);
+            let name_without_at = name.strip_prefix('@').unwrap_or(name);
+
+            let confused_with = features.iter().enumerate().find_map(|(j, f)| {
+                let namespace = f.namespace?;
+                (j != i
+                    && (name.strip_prefix('@') == Some(namespace)
+                        || name_without_at.starts_with(&format!("{namespace}__"))))
+                .then_some(f)
+            });
+
+            if let Some(confused_with) = confused_with {
+                return Some(GraphQLError::with_code(
+                    format!(
+                        "Cannot import {} from feature \"{}\" since it can be confused with a namespaced name from another linked feature \"{}\". Please rename the import or feature to avoid conflicts via \"as\".",
+                        print_import(im),
+                        feature.identity,
+                        confused_with.identity
+                    ),
+                    "INVALID_LINK_DIRECTIVE_USAGE",
+                ));
+            }
+
+            let previously_imported_from = previous_features
+                .iter()
+                .find(|f| f.imports.iter().any(|other| local_name(other) == name));
+
+            if let Some(previously_imported_from) = previously_imported_from {
+                return Some(GraphQLError::with_code(
+                    format!(
+                        "Cannot import {} from feature \"{}\" since it was previously imported from feature \"{}\". Please rename the import to avoid conflicts via \"as\".",
+                        print_import(im),
+                        feature.identity,
+                        previously_imported_from.identity
+                    ),
+                    "INVALID_LINK_DIRECTIVE_USAGE",
+                ));
+            }
+        }
+    }
+
+    None
 }
 
 /// Apollo Connectors (`@link` to `https://specs.apollo.dev/connect`, federation

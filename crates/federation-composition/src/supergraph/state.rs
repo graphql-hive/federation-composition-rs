@@ -401,9 +401,36 @@ impl SupergraphStateBuilder {
         self.subgraph_states.get(graph_id)
     }
 
-    /// `links()`: `mergeLinks(state.links)`.
+    /// `links()`: `mergeLinks` of the links, with only their composed directive imports.
     pub fn links(&self) -> Vec<Link> {
-        crate::specifications::link::merge_links(self.state.links.iter().map(|l| &l.link))
+        // the supergraph only links features of directives merged with @composeDirective.
+        let composed_links: Vec<LinkWithGraph> = self
+            .state
+            .links
+            .iter()
+            .map(|link| {
+                let subgraph = self.state.subgraphs.get(link.graph.as_str());
+                link_with_graph(
+                    &Link {
+                        imports: link
+                            .link
+                            .imports
+                            .iter()
+                            .filter(|im| {
+                                im.kind == LinkImportKind::Directive
+                                    && subgraph.is_some_and(|subgraph| is_composed_directive(subgraph, im))
+                            })
+                            .cloned()
+                            .collect(),
+                        ..link.link.clone()
+                    },
+                    &link.graph,
+                )
+            })
+            .filter(|link| !link.link.imports.is_empty())
+            .collect();
+
+        crate::specifications::link::merge_links(composed_links.iter().map(|l| &l.link))
     }
 
     /// `build()`: the supergraph type and directive definitions.
