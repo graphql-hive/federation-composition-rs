@@ -5,6 +5,7 @@ use crate::supergraph::composition::interface_type::InterfaceTypeState;
 use crate::supergraph::composition::visitor::SupergraphVisitor;
 use crate::supergraph::state::SupergraphState;
 use crate::supergraph::validation::validation_context::{SupergraphRule, SupergraphValidationContext};
+use crate::utils::format::and_list;
 use crate::utils::js::JsResult;
 
 /// `InterfaceObjectUsageErrorRule(context, supergraph)`.
@@ -35,10 +36,15 @@ impl<'s> SupergraphVisitor<'s> for InterfaceObjectUsageErrorRule {
             }
         }
 
+        let mut subgraph_names = cx.graph_ids_to_names(interface_state.by_graph.keys())?;
+        subgraph_names.sort();
+
         cx.report_error(GraphQLError::with_code(
             format!(
-                "Type \"{}\" is declared with @interfaceObject in all the subgraphs in which is is defined",
-                interface_state.name
+                "Type \"{}\" is declared with @interfaceObject in all the subgraphs in which it is defined (it is defined in {} {} but should be defined as an interface in at least one subgraph)",
+                interface_state.name,
+                if subgraph_names.len() == 1 { "subgraph" } else { "subgraphs" },
+                and_list(&subgraph_names, false, Some("\""))
             ),
             "INTERFACE_OBJECT_USAGE_ERROR",
         ));

@@ -629,7 +629,7 @@ mod interface_object_composition {
                     hive_federation_composition::__internal::compose::assert_composition_failure(&result, None).unwrap();
 
                     assert_errors_contain(result.errors(), &[ErrorMatcher::new()
-                        .message(r#"Type "MyInterface" is declared with @interfaceObject in all the subgraphs in which is is defined"#)
+                        .message(r#"Type "MyInterface" is declared with @interfaceObject in all the subgraphs in which it is defined (it is defined in subgraph "b" but should be defined as an interface in at least one subgraph)"#)
                         .code("INTERFACE_OBJECT_USAGE_ERROR")]);
                 }
 
