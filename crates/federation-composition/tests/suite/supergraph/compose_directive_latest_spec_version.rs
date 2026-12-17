@@ -465,4 +465,47 @@ test_implementations! {
                 .code("DIRECTIVE_COMPOSITION_ERROR")],
         );
     }
+
+    fn only_the_major_version_mismatch_is_reported_when_a_feature_is_linked_with_different_major_versions(api) {
+        let result = api.compose_services(&[
+            service("a", graphql!(r#"
+          extend schema
+            @link(
+              url: "https://specs.apollo.dev/federation/v2.3"
+              import: ["@key", "@composeDirective"]
+            )
+            @link(url: "https://myspecs.dev/casing/v1.1", import: ["@lowercase"])
+            @composeDirective(name: "@lowercase")
+
+          directive @lowercase on FIELD_DEFINITION
+
+          type Query {
+            a: String @lowercase
+          }
+        "#)),
+            service("b", graphql!(r#"
+          extend schema
+            @link(
+              url: "https://specs.apollo.dev/federation/v2.3"
+              import: ["@key", "@composeDirective"]
+            )
+            @link(url: "https://myspecs.dev/casing/v2.3", import: ["@uppercase"])
+            @composeDirective(name: "@uppercase")
+
+          directive @uppercase on FIELD_DEFINITION
+
+          type Query {
+            b: String @uppercase
+          }
+        "#)),
+        ]);
+
+        assert_composition_failure(&result);
+        assert_errors_equal(
+            result.errors(),
+            &[ErrorMatcher::new()
+                .message(r#"Core feature "https://myspecs.dev/casing" requested to be merged has major version mismatch across subgraphs"#)
+                .code("DIRECTIVE_COMPOSITION_ERROR")],
+        );
+    }
 }
