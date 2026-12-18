@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use http::{uri::PathAndQuery, Uri};
 use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use serde_json::Value;
@@ -74,6 +76,18 @@ pub struct RenderError {
     pub reason: &'static str,
 }
 
+// shortcut: limit each subscription to 100 channels, make configurable when providers need different limits
+const MAX_CHANNELS: usize = 100;
+
+/// A channel template exceeded a subscription fan-out limit.
+#[derive(Debug, PartialEq)]
+pub enum ChannelError {
+    /// More than one expression evaluated to a list in a single template.
+    MultipleLists,
+    /// The subscription rendered more than 100 distinct channels.
+    TooMany,
+}
+
 impl StringTemplate {
     /// Parses the template and each embedded selection for the specified Connect version.
     pub fn parse(source: &str, version: ConnectVersion) -> Result<Self, ParseError> {
@@ -135,7 +149,7 @@ impl StringTemplate {
     }
 
     /// Iterates over the embedded selections in order of appearance.
-    pub(crate) fn expressions(&self) -> impl Iterator<Item = &Selection> {
+    pub fn expressions(&self) -> impl Iterator<Item = &Selection> {
         self.expressions_with_offsets().map(|(_, selection)| selection)
     }
 
@@ -144,6 +158,57 @@ impl StringTemplate {
             Part::Expression { start, selection } => Some((*start, selection)),
             Part::Text(_) => None,
         })
+    }
+
+    /// Renders a channel for each item of a single list expression. Missing or invalid
+    /// expressions suppress the channel instead of substituting an empty string.
+    /// Pass the same set for all templates in a subscription. Discard it on error.
+    pub fn render_channels(
+        &self,
+        variables: &Variables<'_>,
+        channels: &mut BTreeSet<String>,
+    ) -> Result<(), ChannelError> {
+        let mut add = |channel| {
+            channels.insert(channel);
+            if channels.len() > MAX_CHANNELS {
+                return Err(ChannelError::TooMany);
+            }
+            Ok(())
+        };
+        let mut text = String::new();
+        let mut list = None;
+        for part in &self.parts {
+            match part {
+                Part::Text(literal) => text.push_str(literal),
+                Part::Expression { selection, .. } => {
+                    let Some(value) = selection.apply_event(&Value::Null, variables) else {
+                        return Ok(());
+                    };
+                    if value.is_array() {
+                        if list.is_some() {
+                            return Err(ChannelError::MultipleLists);
+                        }
+                        list = Some((std::mem::take(&mut text), value));
+                    } else if value.is_null() {
+                        return Ok(());
+                    } else if let Ok(value) = scalar_string(&value) {
+                        text.push_str(&value);
+                    } else {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        if let Some((prefix, items)) = list {
+            for item in items.as_array().unwrap().iter().filter(|item| !item.is_null()) {
+                if let Ok(item) = scalar_string(item) {
+                    add(format!("{prefix}{item}{text}"))?;
+                }
+            }
+            Ok(())
+        } else {
+            add(text)
+        }
     }
 
     /// Returns whether the scheme and authority are independent of template variables.
