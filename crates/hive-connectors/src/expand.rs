@@ -481,7 +481,8 @@ impl Connector {
     }
 }
 
-pub(crate) fn output_items<'a>(shape: &'a OutputShape, items: &mut Vec<&'a OutputShape>) {
+/// Appends the non-null, non-missing item shapes across arrays and alternatives.
+pub fn output_items<'a>(shape: &'a OutputShape, items: &mut Vec<&'a OutputShape>) {
     match shape {
         OutputShape::Array(item) => output_items(item, items),
         OutputShape::OneOf(alternatives) => {

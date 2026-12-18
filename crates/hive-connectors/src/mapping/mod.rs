@@ -11,7 +11,7 @@ mod tests;
 
 use serde_json::Value;
 
-pub use super::expand::FieldSet;
+pub use super::expand::{output_items, FieldSet};
 use super::ConnectVersion;
 pub use eval::Variables;
 pub use methods::scalar_string;
@@ -19,7 +19,8 @@ pub use parser::ParseError;
 pub(crate) use parser::MAX_DEPTH;
 pub use shape::{OutputShape, VariablePath};
 pub use template::{
-    has_dot_segments, validate_http_origin, RenderError, StringTemplate, TemplateMode, UrlKind, URL_COMPONENT,
+    has_dot_segments, validate_http_origin, ChannelError, RenderError, StringTemplate, TemplateMode, UrlKind,
+    URL_COMPONENT,
 };
 
 /// A connector mapping parsed for its declared Connect specification version.

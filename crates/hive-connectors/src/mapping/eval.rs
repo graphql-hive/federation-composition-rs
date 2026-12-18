@@ -58,12 +58,33 @@ impl Selection {
         variables: &Variables<'_>,
         problems: &mut usize,
     ) -> Result<Option<Value>, &'static str> {
+        self.evaluate(input, variables, problems, false)
+    }
+
+    /// Events may omit object fields, but other mapping failures invalidate the message.
+    pub fn apply_event<'a>(&self, input: &'a Value, variables: &Variables<'_>) -> Option<Cow<'a, Value>> {
+        if matches!(&self.0, Expr::Path(Head::Dollar, steps, None) if steps.is_empty()) {
+            return Some(Cow::Borrowed(input));
+        }
+        let mut problems = 0;
+        let value = self.evaluate(input, variables, &mut problems, true).ok()??;
+        (problems == 0).then_some(Cow::Owned(value))
+    }
+
+    fn evaluate(
+        &self,
+        input: &Value,
+        variables: &Variables<'_>,
+        problems: &mut usize,
+        partial_objects: bool,
+    ) -> Result<Option<Value>, &'static str> {
         let mut eval = Eval {
             variables,
             locals: Vec::new(),
             remaining: 64 * 1024 * 1024,
             depth: 0,
             problems: 0,
+            partial_objects,
         };
         let value = eval.expr(&self.0, Scope::root(input));
         *problems += eval.problems;
@@ -100,6 +121,7 @@ pub(super) struct Eval<'a> {
     pub(super) remaining: usize,
     depth: usize,
     pub(super) problems: usize,
+    partial_objects: bool,
 }
 
 impl Eval<'_> {
@@ -280,7 +302,7 @@ impl Eval<'_> {
                 })
                 .map(Cow::Owned);
         }
-        let report_missing = !optional || !input.is_object();
+        let report_missing = !(optional || self.partial_objects) || !input.is_object();
         let result = match input {
             Cow::Borrowed(input) => input.get(key).map(Cow::Borrowed),
             Cow::Owned(Value::Object(mut fields)) => fields.swap_remove(key).map(Cow::Owned),
@@ -293,6 +315,9 @@ impl Eval<'_> {
     }
 
     fn selection(&mut self, fields: &[Member], scope: Scope<'_>) -> Option<Value> {
+        if self.partial_objects && scope.at.is_null() {
+            return self.copy(scope.at);
+        }
         if let Value::Array(values) = scope.at {
             return self.array(values, |eval, value| eval.selection(fields, scope.at(value)));
         }
