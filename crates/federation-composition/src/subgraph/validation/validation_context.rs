@@ -71,6 +71,8 @@ pub struct KnownTypeDefinition<'a> {
 #[derive(Debug)]
 pub struct SimpleValidationContext<'a> {
     type_defs: &'a Document,
+    /// The Connect definitions used to validate this subgraph, including local redefinitions.
+    pub(super) connect_definitions: &'a [Definition],
     reported_errors: Vec<GraphQLError>,
     directive_definition_map: IndexMap<Atom, &'a DirectiveDefinition>,
     type_definition_map: IndexMap<Atom, KnownTypeDefinition<'a>>,
@@ -102,6 +104,7 @@ pub fn create_simple_validation_context(type_defs: &Document) -> SimpleValidatio
 
     SimpleValidationContext {
         type_defs,
+        connect_definitions: &[],
         reported_errors: Vec::new(),
         directive_definition_map,
         type_definition_map,

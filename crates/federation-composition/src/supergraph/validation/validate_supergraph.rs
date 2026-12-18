@@ -1,6 +1,9 @@
 //! Port of `src/supergraph/validation/validate-supergraph.ts`.
 
+use std::rc::Rc;
+
 use crate::graphql_core::GraphQLError;
+use crate::subgraph::state::SubgraphState;
 
 use super::rules::auth_on_context_rule::AuthOnContextRule;
 use super::rules::auth_on_requires_rule::AuthOnRequiresRule;
@@ -29,12 +32,13 @@ use super::rules::list_size_slicing_arguments_rule::ListSizeSlicingArgumentsRule
 use super::rules::no_inaccessible_on_implemented_interface_fields_rule::NoInaccessibleOnImplementedInterfaceFieldsRule;
 use super::rules::only_inaccessible_children_rule::OnlyInaccessibleChildrenRule;
 use super::rules::override_label_with_requires::OverrideLabelWithRequiresRule;
-use super::rules::override_source_has_override::OverrideSourceHasOverrideRule;
+use super::rules::override_source_has_override::{validate_connector_overrides, OverrideSourceHasOverrideRule};
 use super::rules::referenced_inaccessible_rule::ReferencedInaccessibleRule;
 use super::rules::required_argument_missing_in_some_subgraph_rule::RequiredArgumentMissingInSomeSubgraph;
 use super::rules::required_argument_or_field_is_not_inaccessible_rule::RequiredArgumentOrFieldIsNotInaccessibleRule;
 use super::rules::required_input_field_missing_in_some_subgraph_rule::RequiredInputFieldMissingInSomeSubgraphRule;
 use super::rules::required_query_rule::required_query_rule;
+use super::rules::satisfiablity::connectors::expand_subgraphs;
 use super::rules::satisfiablity_rule::SatisfiabilityRule;
 use super::rules::subgraph_name_rule::SubgraphNameRule;
 use super::rules::types_of_the_same_kind_rule::types_of_the_same_kind_rule;
@@ -42,7 +46,7 @@ use super::validation_context::{create_supergraph_validation_context, Supergraph
 use crate::subgraph::validation::validate_subgraph::InternalOptions;
 use crate::supergraph::composition::visitor::{visit_supergraph_state, SupergraphVisitor};
 use crate::supergraph::state::{SubgraphStates, SupergraphState, SupergraphStateBuilder};
-use crate::utils::js::JsResult;
+use crate::utils::js::{JsError, JsResult};
 
 /// A pre-supergraph rule: `(context) => void`.
 pub type PreSupergraphRule = fn(&mut SupergraphValidationContext);
@@ -61,6 +65,7 @@ pub const PRE_SUPERGRAPH_RULES: [(&str, PreSupergraphRule); 3] = [
 pub fn validate_supergraph(
     subgraph_states: SubgraphStates,
     state: &mut SupergraphStateBuilder,
+    expansion_inputs: Vec<Rc<SubgraphState>>,
     internal: Option<&InternalOptions>,
 ) -> JsResult<Vec<GraphQLError>> {
     // The subgraphs are already merged into `state` (`SupergraphStateBuilder::merge_subgraph`),
@@ -130,6 +135,14 @@ pub fn validate_supergraph(
         return Ok(errors);
     }
 
+    if state.connect_version.is_some() {
+        validate_connector_overrides(state.get_supergraph_state(), &mut context)?;
+        let errors = context.collect_reported_errors();
+        if !errors.is_empty() {
+            return Ok(errors);
+        }
+    }
+
     // These resolve @key/@requires/@provides/@fromContext selection sets against the merged
     // supergraph state. A selection set is written against a single subgraph, so when subgraphs
     // disagree on a field's type (FIELD_TYPE_MISMATCH, EXTERNAL_TYPE_MISMATCH, TYPE_KIND_MISMATCH...)
@@ -140,16 +153,32 @@ pub fn validate_supergraph(
         let supergraph = state.get_supergraph_state();
         let skip = rules_to_skip.as_slice();
         let cx = &mut context;
-        let mut visitors: Vec<Box<dyn SupergraphVisitor<'_> + '_>> = vec![
-            supergraph_rule::<SatisfiabilityRule>(skip, cx, supergraph)?,
-            supergraph_rule::<AuthOnRequiresRule>(skip, cx, supergraph)?,
-            supergraph_rule::<AuthOnContextRule>(skip, cx, supergraph)?,
-        ];
+        let mut visitors = Vec::with_capacity(3);
+        if expansion_inputs.is_empty() {
+            visitors.push(supergraph_rule::<SatisfiabilityRule>(skip, cx, supergraph)?);
+        } else if !skip.iter().any(|s| s == SatisfiabilityRule::NAME) {
+            match expand_subgraphs(supergraph, expansion_inputs) {
+                Ok(expanded) => {
+                    let expanded = expanded.get_supergraph_state();
+                    let rule = supergraph_rule::<SatisfiabilityRule>(skip, cx, expanded)?;
+                    visit_supergraph_state(expanded, cx, &mut [rule])?;
+                }
+                Err(JsError::GraphQL(error)) => cx.report_error(error),
+                Err(error) => return Err(error),
+            }
+        }
+        visitors.push(supergraph_rule::<AuthOnRequiresRule>(skip, cx, supergraph)?);
+        visitors.push(supergraph_rule::<AuthOnContextRule>(skip, cx, supergraph)?);
         visit_supergraph_state(supergraph, cx, &mut visitors)?;
     }
     apply_state_updates(&mut context, state);
 
-    Ok(context.collect_reported_errors())
+    let mut errors = context.collect_reported_errors();
+    if state.connect_version.is_some() {
+        let mut seen = crate::utils::collections::IndexSet::default();
+        errors.retain(|e| e.code() != Some("SATISFIABILITY_ERROR") || seen.insert(e.message.clone()));
+    }
+    Ok(errors)
 }
 
 /// Applies the supergraph state writes the rules recorded during a visit, in order.

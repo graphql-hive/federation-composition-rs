@@ -317,6 +317,25 @@ fn long_chain_of_unions_composes() {
 }
 
 #[test]
+fn connector_expansion_handles_a_long_input_chain() {
+    on_small_stack(|| {
+        let mut sdl = String::from(
+            r#"
+            extend schema @link(url: "https://specs.apollo.dev/federation/v2.13")
+                          @link(url: "https://specs.apollo.dev/connect/v0.4")
+            type Query { t(a: I1): Int @connect(selection: "$(1)") }
+        "#,
+        );
+        for i in 1..CHAIN {
+            sdl += &format!("input I{i} {{ next: I{} }}\n", i + 1);
+        }
+        sdl += &format!("input I{CHAIN} {{ id: ID }}");
+        let result = compose(&[&sdl]).expect("a composition result");
+        assert!(result.is_success(), "{:?}", messages(&result));
+    });
+}
+
+#[test]
 fn long_chain_of_non_null_input_fields_composes() {
     on_small_stack(|| {
         let sdl = chain(

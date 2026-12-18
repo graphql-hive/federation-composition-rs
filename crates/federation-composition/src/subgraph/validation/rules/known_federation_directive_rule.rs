@@ -31,6 +31,11 @@ impl<'a> SubgraphRule<'a> for KnownFederationDirectivesRule {
             available_directives_set.insert(directive.name.value.clone());
         }
 
+        if let Some(connect) = &context.state_builder.state.connect {
+            available_directives_set.insert(connect.name.as_str().into());
+            available_directives_set.insert(connect.source_name.as_str().into());
+        }
+
         let ast_definitions = &context.get_document().definitions;
         for def in ast_definitions {
             if let Definition::DirectiveDefinition(def) = def {

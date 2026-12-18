@@ -1,0 +1,29 @@
+[package]
+name = "hive-connectors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Apollo Connectors declarations and JSONSelection mappings for GraphQL federation"
+readme = "README.md"
+include = ["/src/**/*.rs", "/benches/*.rs", "/README.md", "/LICENSE"]
+
+[dependencies]
+base64 = "0.23"
+heck = "0.5"
+http = "1.5.0"
+indexmap.workspace = true
+percent-encoding = "2.3.2"
+serde.workspace = true
+serde_json.workspace = true
+strum = { version = "0.28.0", features = ["derive"] }
+thiserror = "2.0.14"
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false }
+
+[[bench]]
+name = "pruning"
+harness = false

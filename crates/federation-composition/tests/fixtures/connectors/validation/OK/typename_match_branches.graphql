@@ -1,0 +1,26 @@
+# rover 2.14.1: []
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+interface Node {
+  id: ID!
+}
+type A implements Node @key(fields: "id") {
+  id: ID!
+}
+type B implements Node @key(fields: "id") {
+  id: ID!
+}
+type Query {
+  list: [Node]
+    @connect(
+      http: { GET: "https://e.com" }
+      selection: "$->match([1, {__typename: \"A\", id: 1}], [@, {__typename: \"B\", id: 2}])"
+    )
+  node(id: ID!): Node
+    @connect(
+      entity: true
+      http: { GET: "https://e.com/{$args.id}" }
+      selection: "$->match([1, {__typename: \"A\", id: 1}], [@, {__typename: \"B\", id: 2}])"
+    )
+}

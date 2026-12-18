@@ -1,3 +1,32 @@
 {
-  "compositions": []
+  "compositions": [
+    {
+      "id": "c410356c7224",
+      "reason": "We validate missing field and entity connectors instead of rejecting the Connect link."
+    },
+    {
+      "id": "a3f4400e7829",
+      "reason": "We validate missing field and entity connectors instead of rejecting the Connect link."
+    },
+    {
+      "id": "090294b525f2",
+      "reason": "We validate missing field and entity connectors instead of rejecting the Connect link."
+    },
+    {
+      "id": "64a07538cb9c",
+      "reason": "We validate missing field and entity connectors instead of rejecting the Connect link."
+    },
+    {
+      "id": "fe125fb09fcc",
+      "reason": "We validate missing field and entity connectors instead of rejecting the Connect link."
+    },
+    {
+      "id": "674f411a6c1b",
+      "reason": "Connect v0.1 requires Federation v2.10 or later. Upstream ignores the link on v2.9."
+    },
+    {
+      "id": "8985d9707ef1",
+      "reason": "We compose the connector subgraph instead of rejecting the Connect link."
+    }
+  ]
 }

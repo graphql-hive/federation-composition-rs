@@ -23,6 +23,7 @@ use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
 
 use crate::graphql::printer::print;
 use crate::graphql::type_node_info::TypeNodeInfo;
+use crate::specifications::connect;
 use crate::specifications::federation::{is_federation_link, FederationVersion};
 use crate::specifications::link::{Link, LinkImport, LinkImportKind};
 use crate::subgraph::helpers::print_output_type;
@@ -677,7 +678,7 @@ pub struct SubgraphFederation {
 }
 
 /// `SubgraphState`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct SubgraphState {
     pub graph: SubgraphGraph,
     /// `[typeName, Type]`.
@@ -690,6 +691,8 @@ pub struct SubgraphState {
     /// If an operation type is defined, the subgraph provides that type.
     pub schema: SubgraphSchema,
     pub links: Vec<Link>,
+    /// The subgraph's connector applications until they are merged into the supergraph.
+    pub connect: Option<Box<connect::Connect>>,
     pub specs: SubgraphSpecs,
     pub federation: SubgraphFederation,
     /// Every type's name, kind and whether it is an `@interfaceObject`, in `types` order: what
@@ -731,6 +734,7 @@ impl SubgraphState {
             directives: self.directives.clone(),
             schema: self.schema.clone(),
             links: self.links.clone(),
+            connect: None,
             specs: self.specs.clone(),
             federation: self.federation.clone(),
             type_kinds: self
@@ -897,7 +901,10 @@ pub fn create_subgraph_state_builder(
     let links_with_directive: Vec<Link> = links
         .iter()
         // Reject federation links and links without directives
-        .filter(|link| !is_federation_link(link) && link.imports.iter().any(|im| im.kind == LinkImportKind::Directive))
+        .filter(|link| {
+            link.identity == connect::IDENTITY
+                || (!is_federation_link(link) && link.imports.iter().any(|im| im.kind == LinkImportKind::Directive))
+        })
         .cloned()
         .collect();
     let is_link_spec_manually_provided = type_defs.definitions.iter().any(|def| match def {
@@ -920,6 +927,7 @@ pub fn create_subgraph_state_builder(
         directives: IndexMap::default(),
         schema: SubgraphSchema::default(),
         links: links_with_directive,
+        connect: None,
         specs: SubgraphSpecs {
             tag: false,
             context: false,
@@ -1189,7 +1197,7 @@ fn asserted_field_name<'a>(field_def: Option<NodeRef<'a>>) -> JsResult<&'a str> 
 }
 
 /// `node.arguments?.find((arg) => arg.name.value === name)?.value` when it is a `StringValue`.
-fn find_string_argument<'a>(node: &'a DirectiveNode, name: &str) -> Option<&'a str> {
+pub(crate) fn find_string_argument<'a>(node: &'a DirectiveNode, name: &str) -> Option<&'a str> {
     match node.arguments.iter().find(|arg| arg.name.value == name) {
         Some(arg) => match &arg.value {
             Value::String(s) => Some(s.value.as_str()),
@@ -1550,6 +1558,22 @@ fn scalar_type_definition(node: &ScalarTypeDefinition, b: &mut SubgraphStateBuil
 
 /// `Directive(node)`.
 fn directive(node: &DirectiveNode, b: &mut SubgraphStateBuilder, type_node_info: &TypeNodeInfo<'_>) -> JsResult<()> {
+    if let Some(connect) = &mut b.state.connect {
+        if node.name.value == connect.name {
+            if let Some(ty) = type_node_info.get_type_def() {
+                let field = match type_node_info.get_field_def() {
+                    Some(NodeRef::FieldDefinition(f)) if type_node_info.get_argument_def().is_none() => {
+                        Some(f.name.value.clone())
+                    }
+                    None if matches!(ty, NodeRef::ObjectTypeDefinition(_) | NodeRef::ObjectTypeExtension(_)) => None,
+                    _ => return Ok(()),
+                };
+                let name = b.root_type_names.rename_object_type(node_name(ty));
+                connect.applications.push((name.into(), field, node.clone()));
+            }
+            return Ok(());
+        }
+    }
     if b.composed_directives.contains(node.name.value.as_str()) {
         let type_def = type_node_info.get_type_def();
         let field_def = type_node_info.get_field_def();

@@ -1,0 +1,7 @@
+# rover 2.14.1: ["INVALID_URL"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  item(id: ID!): String @connect(http: { GET: "https://e.com/{$this.id}" }, selection: "$")
+}

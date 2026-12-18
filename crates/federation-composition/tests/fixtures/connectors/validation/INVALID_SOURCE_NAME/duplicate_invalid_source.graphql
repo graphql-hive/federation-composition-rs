@@ -1,0 +1,9 @@
+# rover 2.14.1: ["INVALID_SOURCE_NAME","INVALID_SOURCE_NAME","DUPLICATE_SOURCE_NAME"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+  @source(name: "1", http: { baseURL: "https://e.com" })
+  @source(name: "1", http: { baseURL: "https://e.com" })
+type Query {
+  a: String @connect(source: "1", http: { GET: "/x" }, selection: "$")
+}

@@ -1,0 +1,10 @@
+# rover 2.14.1: ["CONNECTORS_CANNOT_RESOLVE_KEY"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  items: [Item] @connect(http: { GET: "https://e.com" }, selection: "id")
+}
+type Item @key(fields: "id") @connect(http: { GET: "https://e.com/{$this.id->first}" }, selection: "id") {
+  id: ID
+}

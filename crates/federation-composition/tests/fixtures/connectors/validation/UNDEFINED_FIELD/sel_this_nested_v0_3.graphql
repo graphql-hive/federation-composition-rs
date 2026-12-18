@@ -1,0 +1,15 @@
+# rover 2.14.1: ["UNDEFINED_FIELD"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.3", import: ["@connect", "@source"])
+type Query {
+  items: [Item] @connect(http: { GET: "https://e.com" }, selection: "id sub { id }")
+}
+type Item {
+  id: ID
+  sub: Sub
+  x: String @connect(http: { GET: "https://e.com" }, selection: "$this.sub.nope")
+}
+type Sub {
+  id: ID
+}

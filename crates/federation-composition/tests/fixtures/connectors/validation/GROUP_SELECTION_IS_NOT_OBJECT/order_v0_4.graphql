@@ -1,0 +1,12 @@
+# rover 2.14.1: ["GROUP_SELECTION_IS_NOT_OBJECT"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  item: Item @connect(http: { GET: "https://e.com" }, selection: "zz { x } aa")
+}
+type Item {
+  aa: String
+  f(x: Int): String
+  zz: String
+}

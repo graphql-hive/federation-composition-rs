@@ -1,0 +1,18 @@
+# rover 2.14.1: ["SELECTED_FIELD_NOT_FOUND"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+interface Node {
+  id: ID
+}
+type A implements Node {
+  id: ID
+  a: String
+}
+type B implements Node {
+  id: ID
+  b: String
+}
+type Query {
+  n: Node @connect(http: { GET: "https://e.com" }, selection: "id a b")
+}

@@ -88,17 +88,20 @@ impl<'s> WalkTracker<'s> {
     /// `listErrors()`: deduplicated by message. Throws if building a lazy error throws.
     /// `supergraph` resolves `super_path`, `merged_graph` the errors.
     pub fn list_errors(&self, supergraph: &Graph<'s>, merged_graph: &Graph<'s>) -> JsResult<Vec<SatisfiabilityError>> {
-        let all = self.errors.to_array(merged_graph)?;
+        let mut all = self.errors.to_array(merged_graph)?;
+        if merged_graph.has_connectors() {
+            // rover lists unsuccessful key moves before destinations with no key
+            all.sort_by_key(|e| e.kind == SatisfiabilityErrorKind::NoKey);
+        }
 
-        let unique: Vec<&SatisfiabilityError> = all
-            .iter()
-            .enumerate()
-            .filter(|(i, error)| all.iter().position(|e| e.to_string() == error.to_string()) == Some(*i))
-            .map(|(_, error)| error)
-            .collect();
+        // rover groups reasons by original subgraph, even if two subgraphs lack the same field
+        let mut seen = crate::utils::collections::IndexSet::default();
+        let unique = all.iter().filter(|error| {
+            let source = merged_graph.has_connectors().then_some(&error.source_graph_name);
+            seen.insert((source, &error.message))
+        });
 
         Ok(unique
-            .into_iter()
             .filter(|error| {
                 if error.kind != SatisfiabilityErrorKind::Key {
                     return true;
@@ -348,6 +351,7 @@ impl<'s> Walker<'s> {
             let combo = GraphCombo {
                 graph: merged_graph.node(tail).graph_name_id(),
                 has_provides,
+                landing: merged_graph.node(tail).path_local.then_some(tail),
                 contexts: (!p.contexts().is_zero()).then(|| Box::new(p.contexts().clone())),
             };
             if !graphs_leading_to_node.contains(&combo) {
