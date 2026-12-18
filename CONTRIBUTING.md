@@ -69,6 +69,9 @@ generators, then `cargo test --workspace`.
 
 ### Connector validation corpus
 
+The [`hive-connectors`](crates/hive-connectors) crate lives in this workspace. Hive Router depends
+on it for planning and execution. Run its tests with `cargo test -p hive-connectors`.
+
 The [278 connector validation cases](crates/federation-composition/tests/fixtures/connectors/validation)
 are checked in. You only need Rover on `PATH` to regenerate them. To add a case, put a single
 `.graphql` file in that directory and run from the repository root:
@@ -142,8 +145,8 @@ releases are made by [knope](https://knope.tech) and its GitHub App, Knope Bot
 Every crate and npm package has one version, released together: knope has a single package
 (knope.toml), with one changelog ([CHANGELOG.md](CHANGELOG.md)) and one tag, `vX.Y.Z`. The version
 is `version` in `[workspace.package]` of the root [Cargo.toml](Cargo.toml), which the crates inherit
-(`version.workspace = true`); knope bumps it, the workspace dependency on `hive-federation-composition`,
-`Cargo.lock` and every `packages/*/package.json` together. CI
+(`version.workspace = true`); knope bumps it, the workspace dependencies on `hive-connectors` and
+`hive-federation-composition`, `Cargo.lock` and every `packages/*/package.json` together. CI
 ([`.github/scripts/check-versions.sh`](.github/scripts/check-versions.sh)) fails if any of them
 differs, or if a `packages/*/package.json` is missing from the `versioned_files` of knope.toml, so
 a new crate must use `version.workspace = true` and a new npm package must be added there.
@@ -151,6 +154,7 @@ a new crate must use `version.workspace = true` and a new npm package must be ad
 | Package                                                                         | Where                             |
 | ------------------------------------------------------------------------------- | --------------------------------- |
 | `hive-federation-composition`                                                   | crates.io                         |
+| `hive-connectors`                                                               | crates.io                         |
 | `hive-federation-composition-wasm`, `hive-federation-composition-napi` (crates) | not published (`publish = false`) |
 | `@graphql-hive/federation-composition-wasm` (npm)                               | npm, with provenance              |
 | `@graphql-hive/federation-composition-napi` and its platform packages (npm)     | npm, with provenance              |
@@ -169,7 +173,7 @@ How a release goes:
    `major`, `minor` or `patch`), updates `CHANGELOG.md` from the change files and deletes them.
 3. Merging that pull request makes Knope Bot create the GitHub release, tagged `vX.Y.Z`. On the
    same push, release.yml publishes every crate of the workspace whose version is not on crates.io
-   yet, so `hive-federation-composition` goes out.
+   yet. Cargo publishes `hive-connectors` before `hive-federation-composition`, which depends on it.
 4. The release `vX.Y.Z` runs npm-publish.yml: it checks the tag against the version in
    `Cargo.toml`, sets the package versions (and pins the `workspace:*` dependencies between them), builds the WebAssembly package, runs its
    tests and the packed-tarball smoke test, and publishes it with `npm publish --provenance`
@@ -216,7 +220,8 @@ npm packages (`@graphql-hive/federation-composition-wasm`, `@graphql-hive/federa
 releases on, the owner:
 
 1.  Publishes the first versions by hand, from a clean checkout of `main`:
-    - the crate: `cargo publish -p hive-federation-composition`;
+    - the crates: `cargo publish -p hive-connectors` and `cargo publish -p hive-federation-composition`,
+      skipping any crate already published;
     - a placeholder `0.0.0` of each npm package, so that every real version is built and
       published by CI with provenance. From an empty directory, with a `package.json` that has the
       package's name, version `0.0.0`, its license and repository, and a README saying it is a

@@ -19,3 +19,5 @@ type Query {
 ```
 
 Connect v0.1, v0.2, v0.3 and v0.4 require at least federation v2.10, v2.11, v2.12 and v2.13, respectively. Composition validates the connectors and checks that Hive Router can plan queries against them. It rejects declarations that Hive Router cannot load, even when Rover accepts them, including URL paths with dot segments, reserved transport headers, nonpositive batch sizes and unknown sources on requestless connectors. The supergraph carries the connector directives for execution; the public schema exposes only the API.
+
+The new `hive-connectors` crate provides the connector validation, expansion and JSONSelection mappings used by composition and Hive Router.
