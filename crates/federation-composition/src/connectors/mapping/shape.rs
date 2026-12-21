@@ -47,7 +47,7 @@ pub struct VariablePath {
 
 impl VariablePath {
     /// Identifies reads of all request or response headers without a specific header name.
-    pub(crate) fn unnamed_header_namespace(&self) -> Option<&'static str> {
+    pub fn unnamed_header_namespace(&self) -> Option<&'static str> {
         match (self.variable.as_str(), self.path.as_slice()) {
             ("request", [key]) if key == "headers" => Some("request"),
             ("response", [key]) if key == "headers" => Some("response"),
