@@ -2,7 +2,8 @@
 //!
 //! Composition and [Hive Router](https://github.com/graphql-hive/router) use this module to
 //! validate and expand Apollo Connectors. Hive Router evaluates the parsed JSONSelection
-//! mappings itself, walking the syntax tree that [`mapping::Selection`] exposes.
+//! mappings itself, walking their syntax tree through the hidden `mapping::__internal` module,
+//! which is not a stable API.
 //!
 //! `Source::compile` and `Connector::compile` take directive arguments as JSON objects and return
 //! typed declarations or a diagnostic with a validation code, message, and argument location when

@@ -552,7 +552,7 @@ impl TypeDefinition {
 /// A tree of output field names, independent of aliases and type conditions. An empty child
 /// selects the whole value.
 #[derive(Default)]
-pub struct FieldSet(pub BTreeMap<String, FieldSet>);
+pub struct FieldSet(#[doc(hidden)] pub BTreeMap<String, FieldSet>);
 
 impl FieldSet {
     pub(crate) fn from_paths<'a>(paths: impl Iterator<Item = &'a VariablePath>) -> Result<Self, String> {

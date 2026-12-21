@@ -121,6 +121,7 @@ impl StringTemplate {
     }
 
     /// Returns the literal and expression parts in order of appearance.
+    #[doc(hidden)]
     pub fn parts(&self) -> &[Part] {
         &self.parts
     }
