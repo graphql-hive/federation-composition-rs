@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::{
+use crate::connectors::{
     schema::{split_type_ref, TypeKind},
     Connector, Diagnostic, SubgraphSchema,
 };

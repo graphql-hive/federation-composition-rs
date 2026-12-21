@@ -15,7 +15,12 @@ categories = ["web-programming", "development-tools"]
 include = ["/src/**/*.rs", "/src/graphql_core/README.md", "/README.md", "/LICENSE"]
 
 [dependencies]
-hive-connectors.workspace = true
+# Apollo Connectors (src/connectors/), an extension to upstream.
+heck = "0.5"
+http = "1.5.0"
+percent-encoding = "2.3.2"
+strum = { version = "0.28.0", features = ["derive"] }
+thiserror = "2.0.14"
 indexmap = { workspace = true, features = ["serde"] }
 ahash.workspace = true
 arcstr.workspace = true

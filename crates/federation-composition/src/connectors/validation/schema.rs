@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::Location;
-use crate::{
+use crate::connectors::{
     expand::{output_items, FieldSet},
     mapping::{OutputShape, Selection},
     schema::{split_type_ref, Field, TypeKind},

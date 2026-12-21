@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{
+use crate::connectors::{
     mapping::{OutputShape, Selection, StringTemplate, VariablePath},
     schema::{split_type_ref, TypeKind, TypeWrapper},
     ConnectVersion, Connector, Diagnostic, Errors, Header, HeaderValue, Source, SubgraphSchema,
@@ -242,7 +242,7 @@ impl Context<'_> {
                     };
                     let (target, wrappers) = split_type_ref(reference);
                     depth += 1 + wrappers.count();
-                    if depth > crate::mapping::MAX_DEPTH {
+                    if depth > crate::connectors::mapping::MAX_DEPTH {
                         return Err(Diagnostic::new(code, argument, "input path exceeds the depth limit"));
                     }
                     ty = target;

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::{
+use crate::connectors::{
     mapping::{OutputShape, Selection, VariablePath},
     schema::{split_type_ref, Field, Key, TypeDefinition, TypeKind},
     ConnectVersion, Connector, SubgraphSchema,
@@ -563,7 +563,7 @@ impl FieldSet {
                     path.variable
                 ));
             }
-            if path.path.len() > crate::mapping::MAX_DEPTH {
+            if path.path.len() > crate::connectors::mapping::MAX_DEPTH {
                 return Err("entity key path exceeds the depth limit".into());
             }
             fields.insert(&path.path);

@@ -1,4 +1,4 @@
-use crate::{
+use crate::connectors::{
     mapping::OutputShape,
     schema::{split_type_ref, TypeKind},
     ConnectVersion, Connector, Diagnostic, SubgraphSchema,

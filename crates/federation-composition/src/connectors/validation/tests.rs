@@ -1,5 +1,5 @@
 use super::*;
-use crate::{
+use crate::connectors::{
     schema::{Argument, Field, TypeDefinition, TypeKind},
     ConnectVersion::*,
 };
@@ -78,7 +78,7 @@ fn composition_models_expand_without_runtime_compilation() {
         schema.sources.insert(source.name.clone(), Arc::new(source));
     }
     schema.connectors = result.connectors.into_iter().map(Arc::new).collect();
-    let mut expansion = crate::Expansion::new(
+    let mut expansion = crate::connectors::Expansion::new(
         HashSet::from([schema.graph.clone()]),
         HashSet::from([schema.name.clone()]),
     );
@@ -517,10 +517,15 @@ fn schema_rules_run_only_after_connector_checks() {
 #[test]
 fn resolvable_keys_require_a_covering_connector() {
     let mut schema = items();
-    schema.types.get_mut("Item").unwrap().keys.push(crate::schema::Key {
-        fields: "id".into(),
-        resolvable: true,
-    });
+    schema
+        .types
+        .get_mut("Item")
+        .unwrap()
+        .keys
+        .push(crate::connectors::schema::Key {
+            fields: "id".into(),
+            resolvable: true,
+        });
     let input = || directives(json!({"http":{"GET":"https://a"},"selection":"name"}));
     assert_eq!(codes(&schema, input()), ["MISSING_ENTITY_CONNECTOR"]);
     let mut resolved = input();
@@ -545,10 +550,15 @@ fn resolvable_keys_require_a_covering_connector() {
 fn key_spelling_and_field_set_syntax() {
     let mut schema = items();
     let all = || directives(json!({"http":{"GET":"https://a"},"selection":"id name"}));
-    schema.types.get_mut("Item").unwrap().keys.push(crate::schema::Key {
-        fields: "id".into(),
-        resolvable: true,
-    });
+    schema
+        .types
+        .get_mut("Item")
+        .unwrap()
+        .keys
+        .push(crate::connectors::schema::Key {
+            fields: "id".into(),
+            resolvable: true,
+        });
     let mut wrapped = all();
     wrapped.connectors.push(connect(
         "Item",
@@ -629,7 +639,7 @@ fn typename_alternatives_cover_concrete_keys() {
     for member in ["Book", "Film"] {
         let mut ty = object(&[("id", "ID"), ("name", "String")]);
         ty.implements.push("Item".into());
-        ty.keys.push(crate::schema::Key {
+        ty.keys.push(crate::connectors::schema::Key {
             fields: "id".into(),
             resolvable: true,
         });
@@ -641,7 +651,7 @@ fn typename_alternatives_cover_concrete_keys() {
     let result = validate(&schema, input);
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     schema.connectors = result.connectors.into_iter().map(std::sync::Arc::new).collect();
-    let expanded = crate::Expansion::new(HashSet::new(), HashSet::new())
+    let expanded = crate::connectors::Expansion::new(HashSet::new(), HashSet::new())
         .expand(&schema)
         .unwrap();
     for member in ["Book", "Film"] {
@@ -684,10 +694,15 @@ fn arrays_and_nested_alternatives_cover_object_fields() {
 #[test]
 fn batch_keys_are_read_from_each_response() {
     let mut schema = items();
-    schema.types.get_mut("Item").unwrap().keys.push(crate::schema::Key {
-        fields: "id".into(),
-        resolvable: true,
-    });
+    schema
+        .types
+        .get_mut("Item")
+        .unwrap()
+        .keys
+        .push(crate::connectors::schema::Key {
+            fields: "id".into(),
+            resolvable: true,
+        });
     let batch = |selection| {
         let mut input = directives(json!({"http":{"GET":"https://a"},"selection":"id"}));
         input.connectors.push(connect(
@@ -799,9 +814,9 @@ fn runtime_checks_the_same_declarations_as_the_router() {
 fn composition_urls_are_not_runtime_urls() {
     for url in ["https://e.com/a/../b", "https://e.com/a/%2e%2e/b"] {
         assert!(codes(&schema(), directives(json!({"http":{"GET":url},"selection":"$"}))).is_empty());
-        assert!(crate::mapping::StringTemplate::parse(url, V0_4)
+        assert!(crate::connectors::mapping::StringTemplate::parse(url, V0_4)
             .unwrap()
-            .validate_url(crate::mapping::UrlKind::SourcelessConnect)
+            .validate_url(crate::connectors::mapping::UrlKind::SourcelessConnect)
             .is_err());
     }
     for (base, relative) in [

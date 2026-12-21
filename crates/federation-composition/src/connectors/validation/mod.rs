@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::{Connector, ConnectorPosition, Diagnostic, Header, Source, SubgraphSchema};
+use crate::connectors::{Connector, ConnectorPosition, Diagnostic, Header, Source, SubgraphSchema};
 
 mod entity;
 mod mappings;
@@ -165,7 +165,7 @@ pub fn check_runtime(schema: &SubgraphSchema, directives: &Directives) -> Vec<Di
 }
 
 /// Validates the original directives against the local types and operation roots of a subgraph.
-/// On success, use the returned declarations to populate the schema for [`crate::Expansion`].
+/// On success, use the returned declarations to populate the schema for [`crate::connectors::Expansion`].
 /// For Hive Router compatibility, also run [`check_runtime`] before expansion.
 ///
 /// Use the declared Connect version and include all user types, field arguments, external flags
@@ -225,7 +225,7 @@ pub fn validate(schema: &SubgraphSchema, directives: Directives) -> ValidationRe
                 if let Err((code, reason)) = source
                     .http
                     .base_url
-                    .validate_composition_url(crate::mapping::UrlKind::Source)
+                    .validate_composition_url(crate::connectors::mapping::UrlKind::Source)
                 {
                     errors.push(Diagnostic::new(code, "http.baseURL", reason));
                 }

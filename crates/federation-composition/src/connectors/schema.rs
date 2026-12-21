@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::{ConnectVersion, Connector, Source};
+use crate::connectors::{ConnectVersion, Connector, Source};
 
 /// The schema visible to connectors in one subgraph, before or after expansion.
 /// Type references use GraphQL type syntax, such as `[Book!]!`. Default values are GraphQL

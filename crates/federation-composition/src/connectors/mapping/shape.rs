@@ -520,7 +520,8 @@ fn camel_shape(shape: OutputShape, deep: bool) -> OutputShape {
 }
 
 impl Method {
-    pub(super) fn accepts(self, args: Option<&[Expr]>) -> bool {
+    /// Returns whether the method accepts these arguments. `None` means no parentheses.
+    pub fn accepts(self, args: Option<&[Expr]>) -> bool {
         use Method::*;
         let n = args.map_or(0, <[Expr]>::len);
         match self {

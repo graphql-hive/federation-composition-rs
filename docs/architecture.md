@@ -13,13 +13,12 @@ release recorded in [`UPSTREAM`](../UPSTREAM).
 ## The crates and how they depend on each other
 
 ```
-hive-connectors  <--  hive-federation-composition (with graphql_core)  <--  hive-federation-composition-wasm  <--  packages/federation-composition-wasm/ (index.js)
+hive-federation-composition (with graphql_core)  <--  hive-federation-composition-wasm  <--  packages/federation-composition-wasm/ (index.js)
 ```
 
 | Crate or package                                                                   | Ports                                                                                    | Notes                                                                                                                                                                       |
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`crates/federation-composition`](../crates/federation-composition)                | upstream's `src/`, and in `src/graphql_core` graphql-js 17.0.2 (the parts upstream uses) | The product. Nothing in it exists only to serve the bindings. `graphql_core` uses nothing else in the crate.                                                                |
-| [`crates/hive-connectors`](../crates/hive-connectors)                              | nothing; Apollo Connectors are an extension to upstream                                  | Composition and Hive Router use this crate to validate and expand connectors. Hive Router also evaluates its JSONSelection mappings.                                        |
 | [`crates/federation-composition-wasm`](../crates/federation-composition-wasm)      | nothing; it is glue                                                                      | wasm-bindgen exports, JSON arguments, the talc allocator.                                                                                                                   |
 | [`packages/federation-composition-wasm/`](../packages/federation-composition-wasm) | nothing; it is glue                                                                      | `index.js` and `index.d.ts`: the API of the Node-API addon in [`packages/federation-composition-napi/`](../packages/federation-composition-napi), on the WebAssembly build. |
 
@@ -69,6 +68,7 @@ The top-level modules:
 | `graphql`        | `src/graphql/`        | The library's own supergraph printer, `sort_sdl`, the public-schema transform. Not graphql-js.               |
 | `utils`          | `src/utils/`          | Helpers, plus `utils::js` and `utils::collections` (below), which have no upstream file.                     |
 | `types`          | `src/types.ts`        | `ServiceDefinition` and the other public input types.                                                        |
+| `connectors`     | none                  | Public. Apollo Connectors models, JSONSelection parsing, validation and expansion, shared with Hive Router.  |
 
 ## graphql_core mirrors graphql-js
 
@@ -157,7 +157,8 @@ satisfiability sees one subgraph per `@connect`.
 1. **Subgraph validation.** [`specifications/connect.rs`](../crates/federation-composition/src/specifications/connect.rs)
    checks the connect `@link` and minimum federation version, resolves local names and supplies
    the spec definitions. After the subgraph visit, `Connect::validate` passes the local schema
-   and directive arguments to the workspace crate `hive-connectors`. After `validate`
+   and directive arguments to the [`connectors`](../crates/federation-composition/src/connectors)
+   module, which Hive Router also uses to load and plan connectors. After `validate`
    succeeds, `check_runtime` checks the original arguments against the router's load rules.
    The subgraph state keeps the compiled sources and connectors for expansion and the directive
    applications for output. Connector errors take precedence over ordinary subgraph errors
@@ -172,7 +173,7 @@ satisfiability sees one subgraph per `@connect`.
    `OVERRIDE_ON_CONNECTOR` if the `from` argument of `@override` names a connector subgraph.
    For satisfiability,
    [`expand_subgraphs`](../crates/federation-composition/src/supergraph/validation/rules/satisfiablity/connectors.rs)
-   uses the same `hive_connectors::Expansion` as Hive Router's query planner. It merges the
+   uses the same `connectors::Expansion` as Hive Router's query planner. It merges the
    synthetic subgraphs and the regular subgraphs into a second state for the ordinary
    satisfiability rule. This keeps each connector's fields and keys separate. Errors use the
    original subgraph names, and the auth rules still run on the original state.

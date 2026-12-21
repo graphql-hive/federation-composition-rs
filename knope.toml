@@ -21,7 +21,7 @@ repo = "federation-composition-rs"
 
 # One package: every crate and npm package of the repository has the same version, bumped
 # together, with one changelog and one GitHub release (tag vX.Y.Z), which triggers
-# .github/workflows/npm-publish.yml; release.yml publishes the crates to crates.io on the same push.
+# .github/workflows/npm-publish.yml; release.yml publishes the crate to crates.io on the same push.
 # The crates inherit the version from [workspace.package] of the root Cargo.toml.
 # .github/scripts/check-versions.sh (ci.yml) fails CI if a file listed here, or a new crate or npm
 # package, has another version: list new packages/*/package.json files here.
@@ -29,8 +29,6 @@ repo = "federation-composition-rs"
 versioned_files = [
   "Cargo.toml",
   { path = "Cargo.toml", dependency = "hive-federation-composition" },
-  { path = "Cargo.toml", dependency = "hive-connectors" },
-  { path = "Cargo.lock", dependency = "hive-connectors" },
   { path = "Cargo.lock", dependency = "hive-federation-composition" },
   { path = "Cargo.lock", dependency = "hive-federation-composition-wasm" },
   { path = "Cargo.lock", dependency = "hive-federation-composition-napi" },

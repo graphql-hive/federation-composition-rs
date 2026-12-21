@@ -1,0 +1,224 @@
+use super::*;
+use ConnectVersion::*;
+
+#[test]
+fn telemetry_path_template_omits_the_entire_origin() {
+    for (url, absolute, expected) in [
+        (
+            "https://example.test:8443/items/{$args.id}?secret=yes#hidden",
+            true,
+            "/items/{}",
+        ),
+        (
+            "https://prefix-{$config.host}.test:{$config.port}/items/{$args.id}?secret=yes",
+            true,
+            "/items/{}",
+        ),
+        ("https://{$config.host}:8443?secret=/hidden", true, ""),
+        ("https://{$config.host}:8443", true, ""),
+        ("https://{$config.host}#hidden/path", true, ""),
+        ("/items/{$args.id}?secret=yes", false, "/items/{}"),
+    ] {
+        assert_eq!(
+            StringTemplate::parse(url, V0_4)
+                .unwrap()
+                .telemetry_path_template(absolute),
+            expected,
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn versioned_grammar() {
+    for (version, text, valid) in [
+        (V0_1, "id name", true),
+        (V0_2, "$.items { id label: 'product-name' }", true),
+        (V0_2, "$(false)", true),
+        (V0_2, "$(name)", false),
+        (V0_3, "$(name)", true),
+        (V0_3, "$({name})", false),
+        (V0_3, "out: { name }", true),
+        (V0_2, "name?", false),
+        (V0_2, "$(name ?? 'unknown')", false),
+        (V0_2, "{ id name }", false),
+        (V0_3, "out: $.name? # upstream can return null", true),
+        (V0_3, "out: $(name ?? 'unknown' ?? 'missing')", true),
+        (V0_3, "out: $(name ?? 'unknown' ?! 'missing')", false),
+        (V0_3, "...$.inner", false),
+        (V0_3, "id, name", false),
+        (V0_4, "{ id, label: 'seedling', }", true),
+        (V0_4, "{ id, label: 'seedling' height }", false),
+        (V0_4, "...{ id: 123 label: 'seedling' }", false),
+        (V0_4, "...a ?? b", false),
+        (V0_4, "...[1]", false),
+        (V0_4, "...$({ id: 123 label: 'seedling' })", true),
+        (V0_4, "x: { a: 1 }.a", false),
+        (V0_4, "x: { a: 1 }->echo(@)", false),
+        (V0_4, "x: { a: 1 } ?? 2", false),
+        (V0_4, "x: $({ a: 1 }).a", true),
+        (V0_4, "[1, 2, 3,]", true),
+        (V0_4, "[1 2 3]", false),
+        (V0_4, "[1, 2 3]", false),
+        (V0_4, "out: 1name", false),
+        (V0_4, "{\"seedling\": 0.000001}", true),
+        (V0_4, "name: $.type->match(['a', {name: 'A'}], [@, null])", true),
+        (V0_4, "$args.ids[0]", false),
+        (V0_4, "$.a | $.b", false),
+        (V0_4, "$.a --- 1", false),
+        (V0_4, "$.a > b", false),
+        (V0_4, "$.a->default(1)", true),
+        (V0_4, "$.a->default(1", false),
+        (V0_4, "$.a->match('a': 1)", false),
+        (V0_4, "names: $.id $.label", false),
+    ] {
+        let result = Selection::parse(text, version);
+        assert_eq!(result.is_ok(), valid, "{version:?} {text:?}: {result:?}");
+    }
+}
+
+#[test]
+fn literal_and_key_contexts() {
+    assert!(matches!(Selection::parse(r#""id""#, V0_3).unwrap().0, Expr::Fields(_),));
+    assert!(matches!(Selection::parse(r#""id""#, V0_4).unwrap().0, Expr::Literal(_),));
+    assert!(matches!(
+        Selection::parse("id { nested }", V0_4).unwrap().0,
+        Expr::Fields(_),
+    ));
+}
+
+#[test]
+fn bounded_parser_nesting() {
+    let text = format!("{}null{}", "[".repeat(200), "]".repeat(200));
+    assert!(Selection::parse(&text, V0_4).is_err());
+}
+
+#[test]
+fn selection_shapes_keep_known_fields_and_alternatives() {
+    use OutputShape::*;
+    let id = Object([("id".into(), Unknown)].into());
+    for (text, expected) in [
+        ("$->encode('json')", Text),
+        ("$->decode('base64')", Text),
+        ("$->decode('json')", Unknown),
+        ("$->decode($args.codec)", Unknown),
+        ("$->decode('bogus')", Missing),
+        ("id ...$.inner", id.clone()),
+        ("...$.inner id", id.clone()),
+        ("id ...inner?", id.clone()),
+        ("$.a { id ...$.b }", id.clone()),
+        ("id gone: $(null)?", id),
+        (
+            "null ?? { fallback: true }",
+            Object([("fallback".into(), Boolean)].into()),
+        ),
+        ("@ ?? 1", OneOf(vec![Unknown, Integer])),
+        ("[@, null]", Array(Box::new(OneOf(vec![Unknown, Null])))),
+    ] {
+        assert_eq!(Selection::parse(text, V0_4).unwrap().output_shape(), expected, "{text}");
+    }
+}
+
+#[test]
+fn selection_shapes_keep_abstract_branches_separate() {
+    use OutputShape::*;
+    let selection = Selection::parse(
+        "$.items->map(@ { id ... medium->match(['audio', {__typename: 'Recording' minutes}], ['paper', {__typename: 'Book' author { name }}], [@, null]) })",
+        V0_4,
+    ).unwrap();
+    let Array(item) = selection.output_shape() else {
+        panic!("expected an array shape");
+    };
+    let OneOf(variants) = *item else {
+        panic!("expected separate abstract branches: {item:?}");
+    };
+    let mut fields = std::collections::BTreeMap::new();
+    for variant in variants {
+        if let Object(object) = variant {
+            let StringLiteral(name) = &object["__typename"] else {
+                panic!("typename must be statically known");
+            };
+            assert!(object.contains_key("id"));
+            fields.insert(name.clone(), object);
+        } else {
+            assert_eq!(variant, Null);
+        }
+    }
+    assert!(fields["Recording"].contains_key("minutes"));
+    assert!(!fields["Recording"].contains_key("author"));
+    assert_eq!(fields["Book"]["author"], Object([("name".into(), Unknown)].into()));
+}
+
+#[test]
+fn consumed_variables_are_reported_even_if_their_values_are_discarded() {
+    let selection = Selection::parse(
+        "const: $this.id->echo('constant') other: $args.input->as($x, @.sku)->echo(@.name) direct: $args.input",
+        V0_4,
+    )
+    .unwrap();
+    let paths = selection.variable_paths();
+    for expected in [
+        VariablePath {
+            variable: "this".into(),
+            path: vec!["id".into()],
+        },
+        VariablePath {
+            variable: "args".into(),
+            path: vec!["input".into(), "sku".into()],
+        },
+        VariablePath {
+            variable: "args".into(),
+            path: vec!["input".into(), "name".into()],
+        },
+        VariablePath {
+            variable: "args".into(),
+            path: vec!["input".into()],
+        },
+    ] {
+        assert!(paths.contains(&expected), "missing {expected:?} from {paths:?}");
+    }
+}
+
+#[test]
+fn input_dependencies_follow_selections_and_local_bindings() {
+    let selection = Selection::parse(
+        "id: $this.product?.id product: $this.product { sku region: location.region } params: $batch->map(@.name) alt: $args.input->as($key)->echo($key.'offer-id') configured: $env.TOKEN",
+        V0_4,
+    ).unwrap();
+    let paths = selection.variable_paths();
+    assert_eq!(
+        paths
+            .iter()
+            .map(|p| (
+                p.variable.as_str(),
+                p.path.iter().map(String::as_str).collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            ("args", vec!["input", "offer-id"]),
+            ("batch", vec!["name"]),
+            ("env", vec!["TOKEN"]),
+            ("this", vec!["product", "id"]),
+            ("this", vec!["product", "location", "region"]),
+            ("this", vec!["product", "sku"]),
+        ]
+    );
+}
+
+#[test]
+fn variable_paths_flag_header_lookups_without_literal_names() {
+    for namespace in ["request", "response"] {
+        for (key, expected) in [("$('x-tag')", Some(namespace)), ("'x-tag'", None)] {
+            let expression = format!("${namespace}.headers->get({key})");
+            let selection = Selection::parse(&expression, V0_4).unwrap();
+            assert_eq!(
+                selection
+                    .variable_paths()
+                    .iter()
+                    .find_map(VariablePath::unnamed_header_namespace),
+                expected,
+                "{expression}"
+            );
+        }
+    }
+}

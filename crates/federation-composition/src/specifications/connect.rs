@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use hive_connectors::validation::{self, Directives, Location, Severity};
-use hive_connectors::{ConnectVersion, Connector, ConnectorPosition, Source};
+use crate::connectors::validation::{self, Directives, Location, Severity};
+use crate::connectors::{ConnectVersion, Connector, ConnectorPosition, Source};
 use serde_json::Value as Json;
 
 use super::federation::{known_spec_schema, FederationVersion};
@@ -104,7 +104,6 @@ fn versions(version: &str) -> Result<(ConnectVersion, FederationVersion), GraphQ
         ConnectVersion::V0_2 => FederationVersion::V2_11,
         ConnectVersion::V0_3 => FederationVersion::V2_12,
         ConnectVersion::V0_4 => FederationVersion::V2_13,
-        _ => return Err(unsupported()),
     };
     Ok((declared, minimum))
 }

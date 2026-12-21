@@ -2,8 +2,8 @@
 
 use std::rc::Rc;
 
-use hive_connectors::schema::{Argument, Field, Key, TypeDefinition, TypeKind};
-use hive_connectors::{ConnectorPosition, Expansion, SubgraphSchema};
+use crate::connectors::schema::{Argument, Field, Key, TypeDefinition, TypeKind};
+use crate::connectors::{ConnectorPosition, Expansion, SubgraphSchema};
 
 use crate::graphql_core::{strip_ignored_characters, Atom, GraphQLError, Selection};
 use crate::specifications::connect::Connect;

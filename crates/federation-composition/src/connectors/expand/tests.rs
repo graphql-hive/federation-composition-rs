@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::*;
-use crate::ConnectorPosition;
+use crate::connectors::ConnectorPosition;
 
 fn object(fields: &[(&str, &str)]) -> TypeDefinition {
     let mut ty = TypeDefinition::new(TypeKind::Object);
@@ -64,7 +64,7 @@ fn input_object_chains_do_not_recurse() {
         .arguments
         .insert(
             "input".into(),
-            crate::schema::Argument {
+            crate::connectors::schema::Argument {
                 ty: "Input0".into(),
                 default_value: None,
             },

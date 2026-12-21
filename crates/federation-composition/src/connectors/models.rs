@@ -4,7 +4,7 @@ use http::HeaderName;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
 
-use crate::{
+use crate::connectors::{
     mapping::{ParseError, Selection, StringTemplate, UrlKind},
     ConnectVersion,
 };
@@ -44,7 +44,7 @@ pub struct Diagnostic {
     /// The zero-based byte offset in the decoded argument string, when known.
     pub offset: Option<usize>,
     /// The affected declaration, available during subgraph validation.
-    pub location: Option<Box<crate::validation::Location>>,
+    pub location: Option<Box<crate::connectors::validation::Location>>,
 }
 
 impl Diagnostic {
@@ -116,7 +116,7 @@ impl Connector {
         source_exists: impl FnOnce(&str) -> bool,
     ) -> Result<Self, Diagnostic> {
         if let Some(id) = arguments.get("id") {
-            crate::validation::check_connector_id(id.as_str().unwrap_or_default())?;
+            crate::connectors::validation::check_connector_id(id.as_str().unwrap_or_default())?;
         }
         let args: ConnectArguments = decode_args(arguments)?;
         let http = args.http.map(ConnectHttpArguments::validate).transpose()?;
