@@ -156,6 +156,25 @@ fn selection_shapes_keep_known_fields_and_alternatives() {
 }
 
 #[test]
+fn calls_with_too_many_arguments_have_no_shape() {
+    for method in [
+        "jsonParse",
+        "jsonStringify",
+        "eq",
+        "ne",
+        "in",
+        "contains",
+        "gt",
+        "gte",
+        "lt",
+        "lte",
+    ] {
+        let selection = Selection::parse(&format!("$->{method}(true, false)"), V0_4).unwrap();
+        assert_eq!(selection.output_shape(), OutputShape::Missing, "{method}");
+    }
+}
+
+#[test]
 fn selection_shapes_keep_abstract_branches_separate() {
     use OutputShape::*;
     let selection = Selection::parse(

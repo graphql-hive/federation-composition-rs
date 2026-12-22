@@ -12,8 +12,8 @@
 //! `pnpm napi:build` builds the addon; packages/federation-composition-napi/ is the npm package @graphql-hive/federation-composition-napi.
 #![cfg(not(target_family = "wasm"))]
 
-use hive_federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
 use hive_federation_composition::CompositionResult as CoreResult;
+use hive_federation_composition::__internal::subgraph::validation::validate_subgraph::InternalOptions as CoreInternalOptions;
 use hive_federation_composition::{SchemaContract as CoreSchemaContract, SchemaContractFilter, ServiceDefinition};
 use napi::bindgen_prelude::BufferSlice;
 use napi::Env;
