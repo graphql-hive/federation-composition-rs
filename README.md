@@ -96,6 +96,8 @@ cannot load, even when Rover accepts them:
 - Every named source must exist, even on a connector that makes no HTTP request.
 - `batch.maxSize` must be positive. Connectors cannot set transport headers such as
   `proxy-connection` or `accept-encoding`.
+- Mappings can be nested at most 64 levels deep. Each step of a path counts as a level, so a path
+  such as `$.a.b.c` can have at most 64 steps.
 
 The router checks dynamic origins again after substituting configuration and environment values.
 Satisfiability follows what the router can plan. These cases can fail with `SATISFIABILITY_ERROR`
