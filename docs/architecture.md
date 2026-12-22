@@ -68,7 +68,7 @@ The top-level modules:
 | `graphql`        | `src/graphql/`        | The library's own supergraph printer, `sort_sdl`, the public-schema transform. Not graphql-js.               |
 | `utils`          | `src/utils/`          | Helpers, plus `utils::js` and `utils::collections` (below), which have no upstream file.                     |
 | `types`          | `src/types.ts`        | `ServiceDefinition` and the other public input types.                                                        |
-| `connectors`     | none                  | Public. Apollo Connectors models, JSONSelection parsing, validation and expansion, shared with Hive Router.  |
+| `connectors`     | none                  | Public. Apollo Connectors models, JSONSelection parsing and expansion, shared with Hive Router. Private validation. |
 
 ## graphql_core mirrors graphql-js
 
