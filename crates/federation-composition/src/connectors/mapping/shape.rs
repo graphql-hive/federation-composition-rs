@@ -43,17 +43,6 @@ pub struct VariablePath {
     pub path: Vec<String>,
 }
 
-impl VariablePath {
-    /// Identifies reads of all request or response headers without a specific header name.
-    pub fn unnamed_header_namespace(&self) -> Option<&'static str> {
-        match (self.variable.as_str(), self.path.as_slice()) {
-            ("request", [key]) if key == "headers" => Some("request"),
-            ("response", [key]) if key == "headers" => Some("response"),
-            _ => None,
-        }
-    }
-}
-
 impl Selection {
     /// Analyzes selected output fields, list methods, and distinct `->match` branches.
     /// Returns [`OutputShape::Unknown`] if the analysis exceeds its node or depth budget.

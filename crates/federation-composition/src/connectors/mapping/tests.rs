@@ -2,34 +2,6 @@ use super::*;
 use ConnectVersion::*;
 
 #[test]
-fn telemetry_path_template_omits_the_entire_origin() {
-    for (url, absolute, expected) in [
-        (
-            "https://example.test:8443/items/{$args.id}?secret=yes#hidden",
-            true,
-            "/items/{}",
-        ),
-        (
-            "https://prefix-{$config.host}.test:{$config.port}/items/{$args.id}?secret=yes",
-            true,
-            "/items/{}",
-        ),
-        ("https://{$config.host}:8443?secret=/hidden", true, ""),
-        ("https://{$config.host}:8443", true, ""),
-        ("https://{$config.host}#hidden/path", true, ""),
-        ("/items/{$args.id}?secret=yes", false, "/items/{}"),
-    ] {
-        assert_eq!(
-            StringTemplate::parse(url, V0_4)
-                .unwrap()
-                .telemetry_path_template(absolute),
-            expected,
-            "{url}"
-        );
-    }
-}
-
-#[test]
 fn versioned_grammar() {
     for (version, text, valid) in [
         (V0_1, "id name", true),
@@ -112,6 +84,49 @@ fn number_literals() {
 fn bounded_parser_nesting() {
     let text = format!("{}null{}", "[".repeat(200), "]".repeat(200));
     assert!(Selection::parse(&text, V0_4).is_err());
+    for step in [".x", "->map(@)"] {
+        assert!(Selection::parse(&format!("${}", step.repeat(5000)), V0_4).is_err());
+    }
+}
+
+#[test]
+fn shapes_beyond_the_analysis_budget_are_unknown() {
+    let echo = "->echo([@])".repeat(40);
+    let array = format!("{}1{}", "[".repeat(20), "]".repeat(20));
+    for text in [
+        format!("$(${echo}){echo}"),
+        format!(
+            "$->as($a, {array}) {{ {} x: 1 {} }}",
+            "x: $a { ".repeat(20),
+            "}".repeat(20)
+        ),
+    ] {
+        let selection = Selection::parse(&text, V0_4).unwrap();
+        assert_eq!(selection.output_shape(), OutputShape::Unknown, "{text}");
+    }
+}
+
+#[test]
+fn template_expressions_end_at_the_first_brace_outside_strings_and_comments() {
+    for (source, expected) in [
+        (r#"/q?s={$("}")}"#, vec!["}"]),
+        ("{$({ value: '}' }).value}", vec!["}"]),
+        (r#"{$('\'{')}{$("\"}")}"#, vec!["'{", "\"}"]),
+        (r#"{$('é\\')}{$('{')}"#, vec!["é\\", "{"]),
+        ("{$('x') # don't quote}/{$('y')}", vec!["x", "y"]),
+        ("{$( # ' \n 'a}b')}", vec!["a}b"]),
+    ] {
+        let template = StringTemplate::parse(source, V0_4).unwrap();
+        let shapes: Vec<_> = template.expressions().map(Selection::output_shape).collect();
+        let expected: Vec<_> = expected
+            .into_iter()
+            .map(|text| OutputShape::StringLiteral(text.into()))
+            .collect();
+        assert_eq!(shapes, expected, "{source}");
+    }
+    for source in ["{$('unterminated)}", "{$args.parts", "x{$args.parts | 0}"] {
+        assert!(StringTemplate::parse(source, V0_4).is_err(), "{source}");
+    }
 }
 
 #[test]
@@ -224,22 +239,4 @@ fn input_dependencies_follow_selections_and_local_bindings() {
             ("this", vec!["product", "sku"]),
         ]
     );
-}
-
-#[test]
-fn variable_paths_flag_header_lookups_without_literal_names() {
-    for namespace in ["request", "response"] {
-        for (key, expected) in [("$('x-tag')", Some(namespace)), ("'x-tag'", None)] {
-            let expression = format!("${namespace}.headers->get({key})");
-            let selection = Selection::parse(&expression, V0_4).unwrap();
-            assert_eq!(
-                selection
-                    .variable_paths()
-                    .iter()
-                    .find_map(VariablePath::unnamed_header_namespace),
-                expected,
-                "{expression}"
-            );
-        }
-    }
 }

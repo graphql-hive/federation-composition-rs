@@ -143,48 +143,6 @@ impl StringTemplate {
         self.static_url_origin
     }
 
-    /// Returns whether the template has a fixed HTTPS origin.
-    pub fn has_static_https_origin(&self) -> bool {
-        self.has_static_url_origin()
-            && matches!(self.parts.first(), Some(Part::Text(prefix)) if prefix
-                .split_once("://")
-                .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("https")))
-    }
-
-    /// Replaces expressions with `{}` and omits the origin, query and fragment for telemetry.
-    pub fn telemetry_path_template(&self, absolute: bool) -> String {
-        let mut path = String::new();
-        let mut in_scheme = absolute;
-        let mut in_authority = absolute;
-        for part in &self.parts {
-            let mut text = match part {
-                Part::Text(text) => text.as_str(),
-                Part::Expression { .. } if in_authority => continue,
-                Part::Expression { .. } => "{}",
-            };
-            if in_scheme {
-                let Some((_, rest)) = text.split_once("://") else {
-                    continue;
-                };
-                text = rest;
-                in_scheme = false;
-            }
-            if in_authority {
-                let Some(end) = text.find(['/', '?', '#']) else {
-                    continue;
-                };
-                text = &text[end..];
-                in_authority = false;
-            }
-            if let Some(end) = text.find(['?', '#']) {
-                path.push_str(&text[..end]);
-                break;
-            }
-            path.push_str(text);
-        }
-        path
-    }
-
     /// Returns whether this template contains any embedded selections.
     pub fn has_expressions(&self) -> bool {
         !matches!(self.parts.as_slice(), [] | [Part::Text(_)])
