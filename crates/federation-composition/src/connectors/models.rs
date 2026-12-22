@@ -10,7 +10,6 @@ use crate::connectors::{
 };
 
 /// A problem compiling a connector directive, independent of its location in a schema.
-/// Subgraph validation also supplies the affected declaration.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 #[non_exhaustive]
@@ -39,12 +38,12 @@ pub struct Diagnostic {
     pub code: &'static str,
     /// The directive argument path, such as `http.headers[0].value`, when known.
     pub argument: Option<String>,
-    /// A human-readable explanation. Use `argument` and `location` for structured context.
+    /// A human-readable explanation. Use `argument` for structured context.
     pub message: String,
     /// The zero-based byte offset in the decoded argument string, when known.
     pub offset: Option<usize>,
     /// The affected declaration, available during subgraph validation.
-    pub location: Option<Box<crate::connectors::validation::Location>>,
+    pub(crate) location: Option<Box<crate::connectors::validation::Location>>,
 }
 
 impl Diagnostic {
@@ -102,18 +101,10 @@ pub struct Connector {
 }
 
 impl Connector {
-    /// Compiles the object of `@connect` arguments without resolving schema references.
-    pub fn compile(
-        version: ConnectVersion,
-        position: ConnectorPosition,
-        arguments: Argument,
-    ) -> Result<Self, Diagnostic> {
-        Self::compile_with(version, position, arguments, |_| true)
-    }
-
-    /// Applies Hive Router's additional header restrictions and resolves source names before parsing mappings.
+    /// Compiles the object of `@connect` arguments. Applies Hive Router's additional header
+    /// restrictions and resolves source names before parsing mappings.
     /// The callback must return true for names declared by `@source` in this subgraph, including for requestless connectors.
-    pub fn compile_with(
+    pub fn compile(
         version: ConnectVersion,
         position: ConnectorPosition,
         arguments: Argument,
@@ -882,6 +873,7 @@ mod tests {
                     field_name: Some("item".into()),
                 },
                 Argument(args),
+                |_| true,
             )
         };
         let connector = compile(json!({"id": "itemById", "selection": "$"})).unwrap();
@@ -982,6 +974,7 @@ mod tests {
                     field_name: Some("item".into()),
                 },
                 Argument(args),
+                |_| true,
             )
             .unwrap_err();
             assert_eq!(error.code, code, "{error}");

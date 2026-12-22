@@ -37,6 +37,7 @@ fn schema(parent: &str, field: Option<&str>, args: serde_json::Value) -> Subgrap
                 field_name: field.map(str::to_owned),
             },
             Argument(args),
+            |_| true,
         )
         .unwrap(),
     ));

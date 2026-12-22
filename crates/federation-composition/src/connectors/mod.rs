@@ -5,25 +5,16 @@
 //! mappings itself, walking their syntax tree through the hidden `mapping::__internal` module,
 //! which is not a stable API.
 //!
-//! `Source::compile` and `Connector::compile` take directive arguments as an [`Argument`] object and
-//! return typed declarations or a diagnostic with a validation code, message, and argument
-//! location when available. The `mapping` module parses selections and URL and header templates.
+//! [`Source::compile`] and [`Connector::compile`] take directive arguments as an [`Argument`]
+//! object and return typed declarations, or a [`Diagnostic`] with a validation code, message and
+//! argument. The [`mapping`] module parses selections and URL and header templates.
 //!
-//! For composition, call `validate(&schema, directives.clone())` with the local `SubgraphSchema`
-//! and `validation::Directives` containing the original directive arguments in declaration order.
-//! The returned `ValidationResult` contains diagnostics and, unless there are errors, compiled
-//! sources and connectors in declaration order. Warnings do not prevent expansion.
+//! To expand the connectors of a subgraph, describe it as a [`SubgraphSchema`] with its compiled
+//! sources and connectors, and pass it to [`Expansion::expand`]. Report expansion errors before
+//! using the synthetic subgraphs.
 //!
-//! After validation succeeds, call `validation::check_runtime(&schema, &directives)`. Each
-//! returned diagnostic prevents composition. Hive Router and Hive composition with Apollo
-//! Connectors support reject URLs that are not valid absolute HTTP(S) URLs after resolution or
-//! contain dot segments, reserved headers such as `accept-encoding`, `proxy-connection` and other
-//! hop-by-hop headers, a `batch.maxSize` that is not positive, and unknown sources even on
-//! requestless connectors. The router checks dynamic origins after rendering.
-//!
-//! For `Expansion`, insert each source returned by `validate` into `schema.sources` by name and
-//! assign the connectors to `schema.connectors` in order, wrapping each model in `Arc`. Report
-//! expansion errors before composing the synthetic subgraphs.
+//! Composition additionally validates each connector subgraph the way Apollo does and rejects
+//! what Hive Router cannot load. That validation is not public.
 //!
 //! The module does not require a GraphQL parser or an HTTP client, and supports
 //! `wasm32-unknown-unknown`.
@@ -33,7 +24,7 @@ mod expand;
 pub mod mapping;
 mod models;
 pub mod schema;
-pub mod validation;
+pub(crate) mod validation;
 
 pub use argument::Argument;
 pub use expand::{Expansion, ExpansionError, SyntheticSubgraph};
@@ -42,7 +33,6 @@ pub use models::{
     Diagnostic, Errors, Header, HeaderValue, Source, SourceHttp, HOP_BY_HOP_HEADERS,
 };
 pub use schema::SubgraphSchema;
-pub use validation::{validate, ValidationResult};
 
 /// The Connect specification version linked by a subgraph. Parse the version suffix,
 /// such as `v0.4`, with [`str::parse`].

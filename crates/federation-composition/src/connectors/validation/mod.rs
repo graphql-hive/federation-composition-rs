@@ -66,7 +66,7 @@ pub enum Severity {
 
 impl Diagnostic {
     /// Returns the severity of this diagnostic.
-    pub fn severity(&self) -> Severity {
+    pub(crate) fn severity(&self) -> Severity {
         match self.code {
             "NO_SOURCE_IMPORT" => Severity::Warning,
             _ => Severity::Error,
@@ -148,7 +148,7 @@ pub fn check_runtime(schema: &SubgraphSchema, directives: &Directives) -> Vec<Di
         }
     }
     for (index, (position, args)) in directives.connectors.iter().enumerate() {
-        let result = Connector::compile_with(schema.version, position.clone(), args.clone(), |name| {
+        let result = Connector::compile(schema.version, position.clone(), args.clone(), |name| {
             names.contains(name)
         })
         .and_then(|_| {
