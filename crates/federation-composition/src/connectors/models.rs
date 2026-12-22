@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::connectors::{
     mapping::{ParseError, Selection, StringTemplate, UrlKind},
-    ConnectVersion,
+    Argument, ConnectVersion,
 };
 
 /// A problem compiling a connector directive, independent of its location in a schema.
@@ -102,8 +102,12 @@ pub struct Connector {
 }
 
 impl Connector {
-    /// Compiles the JSON object of `@connect` arguments without resolving schema references.
-    pub fn compile(version: ConnectVersion, position: ConnectorPosition, arguments: Value) -> Result<Self, Diagnostic> {
+    /// Compiles the object of `@connect` arguments without resolving schema references.
+    pub fn compile(
+        version: ConnectVersion,
+        position: ConnectorPosition,
+        arguments: Argument,
+    ) -> Result<Self, Diagnostic> {
         Self::compile_with(version, position, arguments, |_| true)
     }
 
@@ -112,13 +116,13 @@ impl Connector {
     pub fn compile_with(
         version: ConnectVersion,
         position: ConnectorPosition,
-        arguments: Value,
+        arguments: Argument,
         source_exists: impl FnOnce(&str) -> bool,
     ) -> Result<Self, Diagnostic> {
-        if let Some(id) = arguments.get("id") {
+        if let Some(id) = arguments.0.get("id") {
             crate::connectors::validation::check_connector_id(id.as_str().unwrap_or_default())?;
         }
-        let args: ConnectArguments = decode_args(arguments)?;
+        let args: ConnectArguments = decode_args(arguments.0)?;
         let http = args.http.map(ConnectHttpArguments::validate).transpose()?;
         if http.is_none() && version != ConnectVersion::V0_4 {
             return Err(Diagnostic::new(
@@ -659,10 +663,10 @@ impl Source {
         })
     }
 
-    /// Compiles the JSON object of `@source` arguments for a subgraph's Connect version.
+    /// Compiles the object of `@source` arguments for a subgraph's Connect version.
     /// Applies Hive Router's additional header restrictions before parsing source templates.
-    pub fn compile(version: ConnectVersion, arguments: Value) -> Result<Self, Diagnostic> {
-        let args: SourceArguments = decode_args(arguments)?;
+    pub fn compile(version: ConnectVersion, arguments: Argument) -> Result<Self, Diagnostic> {
+        let args: SourceArguments = decode_args(arguments.0)?;
         let headers = validate_headers(args.http.headers, true)?;
         Ok(Source {
             name: args.name,
@@ -877,7 +881,7 @@ mod tests {
                     type_name: "Query".into(),
                     field_name: Some("item".into()),
                 },
-                args,
+                Argument(args),
             )
         };
         let connector = compile(json!({"id": "itemById", "selection": "$"})).unwrap();
@@ -977,13 +981,13 @@ mod tests {
                     type_name: "Query".into(),
                     field_name: Some("item".into()),
                 },
-                args,
+                Argument(args),
             )
             .unwrap_err();
             assert_eq!(error.code, code, "{error}");
             assert_eq!(error.argument.as_deref(), Some(argument), "{error}");
         }
-        let error = Source::compile(ConnectVersion::V0_4, json!(null)).unwrap_err();
+        let error = Source::compile(ConnectVersion::V0_4, Argument::null()).unwrap_err();
         assert_eq!(error.code, "GRAPHQL_ERROR");
         assert_eq!(error.argument, None);
     }
@@ -993,9 +997,9 @@ mod tests {
         let compile = |header| {
             Source::compile(
                 ConnectVersion::V0_4,
-                json!({
+                Argument(json!({
                     "name": "api", "http": {"baseURL": "https://example.com", "headers": header}
-                }),
+                })),
             )
         };
         for header in [

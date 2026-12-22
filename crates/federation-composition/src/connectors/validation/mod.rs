@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::connectors::{Connector, ConnectorPosition, Diagnostic, Header, Source, SubgraphSchema};
+use crate::connectors::{Argument, Connector, ConnectorPosition, Diagnostic, Header, Source, SubgraphSchema};
 
 mod entity;
 mod mappings;
@@ -14,15 +14,15 @@ mod selection;
 mod tests;
 
 /// Directive applications in the original subgraph, before GraphQL defaults are applied.
-/// Each argument object uses the JSON representation accepted by [`Connector::compile`].
+/// Each [`Argument`] is the object of arguments accepted by [`Connector::compile`].
 /// Preserve explicit nulls. Reject enum literals where strings are expected rather than
-/// converting enum names to JSON strings.
+/// converting enum names to strings.
 #[derive(Clone, Debug, Default)]
 pub struct Directives {
     /// All `@source` arguments in declaration order, including duplicate names.
-    pub sources: Vec<Value>,
+    pub sources: Vec<Argument>,
     /// All `@connect` positions and arguments in declaration order.
-    pub connectors: Vec<(ConnectorPosition, Value)>,
+    pub connectors: Vec<(ConnectorPosition, Argument)>,
     /// Set this for an explicit `@source` import, including an aliased import, or when the
     /// Connect link has an `as:` alias. Neither case produces `NO_SOURCE_IMPORT`.
     pub source_imported: bool,
@@ -140,7 +140,7 @@ pub fn check_runtime(schema: &SubgraphSchema, directives: &Directives) -> Vec<Di
     let mut diagnostics = Vec::new();
     let mut names = HashSet::new();
     for (index, args) in directives.sources.iter().enumerate() {
-        if let Some(name) = args["name"].as_str() {
+        if let Some(name) = args.0["name"].as_str() {
             names.insert(name);
         }
         if let Err(error) = Source::compile(schema.version, args.clone()) {
@@ -182,7 +182,7 @@ pub fn validate(schema: &SubgraphSchema, directives: Directives) -> ValidationRe
     let mut diagnostics = Vec::new();
     let mut sources = Vec::new();
     let mut source_counts = HashMap::new();
-    for (index, args) in directives.sources.into_iter().enumerate() {
+    for (index, Argument(args)) in directives.sources.into_iter().enumerate() {
         let location = Location::Source(index);
         let Some(name) = args.get("name").and_then(Value::as_str) else {
             let code = if args.get("name").is_some() {
@@ -247,7 +247,7 @@ pub fn validate(schema: &SubgraphSchema, directives: Directives) -> ValidationRe
     let mut connectors = Vec::new();
     let mut ids = HashMap::new();
     let mut seen = Vec::new();
-    for (index, (position, args)) in directives.connectors.into_iter().enumerate() {
+    for (index, (position, Argument(args))) in directives.connectors.into_iter().enumerate() {
         let location = Location::Connector(index, position.clone());
         if position.field_name.is_none()
             && [&schema.query, &schema.mutation]

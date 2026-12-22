@@ -88,6 +88,27 @@ fn literal_and_key_contexts() {
 }
 
 #[test]
+fn number_literals() {
+    use Literal::{Float, Negative, Unsigned};
+    for (text, expected) in [
+        ("007", Unsigned(7)),
+        ("- 1", Negative(-1)),
+        ("-0", Float(-0.0)),
+        ("1.", Float(1.0)),
+        ("-.5", Float(-0.5)),
+        ("18446744073709551615", Unsigned(u64::MAX)),
+        ("18446744073709551616", Float(18446744073709551616.0)),
+        ("-9223372036854775808", Negative(i64::MIN)),
+        ("-9223372036854775809", Float(-9223372036854775808.0)),
+    ] {
+        let actual = format!("{:?}", Selection::parse(text, V0_4).unwrap().0);
+        // `==` can't tell -0 from 0
+        assert_eq!(actual, format!("{:?}", Expr::Literal(expected)), "{text}");
+    }
+    assert!(Selection::parse(&"9".repeat(309), V0_4).is_err());
+}
+
+#[test]
 fn bounded_parser_nesting() {
     let text = format!("{}null{}", "[".repeat(200), "]".repeat(200));
     assert!(Selection::parse(&text, V0_4).is_err());

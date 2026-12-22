@@ -1,13 +1,11 @@
 //! The syntax tree of a parsed mapping. Hidden: only Hive Router walks it, through
 //! `mapping::__internal`.
 
-use serde_json::Value;
-
 /// A JSONSelection expression.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expr {
-    /// A JSON literal, such as `'text'`, `1` or `null`.
-    Literal(Value),
+    /// A scalar literal, such as `'text'`, `1` or `null`.
+    Literal(Literal),
     /// An array literal, such as `[a, b]`.
     Array(Vec<Expr>),
     /// A selection set that reads from the current value, binds `$` to it, and maps over lists.
@@ -21,6 +19,26 @@ pub enum Expr {
     /// Operands joined by one coalescing operator, such as `a ?? b ?? c`.
     Coalesce(Coalesce, Vec<Expr>),
 }
+
+/// A scalar literal.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Literal {
+    /// `null`.
+    Null,
+    /// `true` or `false`.
+    Bool(bool),
+    /// An integer that isn't negative.
+    Unsigned(u64),
+    /// An integer below zero.
+    Negative(i64),
+    /// Any other number: with a fraction, `-0`, or an integer that is too large. Always finite.
+    Float(f64),
+    /// A quoted string, unescaped.
+    String(String),
+}
+
+// floats are never NaN
+impl Eq for Literal {}
 
 /// A member of a selection set or object literal.
 #[derive(Clone, Debug, PartialEq, Eq)]

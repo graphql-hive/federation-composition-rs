@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::connectors::validation::{self, Directives, Location, Severity};
-use crate::connectors::{ConnectVersion, Connector, ConnectorPosition, Source};
+use crate::connectors::{Argument, ConnectVersion, Connector, ConnectorPosition, Source};
 use serde_json::Value as Json;
 
 use super::federation::{known_spec_schema, FederationVersion};
@@ -426,7 +426,7 @@ impl Connect {
     }
 }
 
-fn arguments(directive: &Directive, definitions: &[Definition]) -> Result<Json, GraphQLError> {
+fn arguments(directive: &Directive, definitions: &[Definition]) -> Result<Argument, GraphQLError> {
     fn json(value: &Value, code: &'static str) -> Result<Json, GraphQLError> {
         let invalid = || GraphQLError::with_code("Invalid connector argument.", code);
         Ok(match value {
@@ -470,7 +470,7 @@ fn arguments(directive: &Directive, definitions: &[Definition]) -> Result<Json, 
             Ok((a.name.value.to_string(), json(&a.value, code)?))
         })
         .collect::<Result<_, _>>()
-        .map(Json::Object)
+        .map(|fields| Argument(Json::Object(fields)))
 }
 
 // move local definitions alongside injected ones before KnownTypeNamesRule runs.

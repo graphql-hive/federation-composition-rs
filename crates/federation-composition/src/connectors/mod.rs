@@ -5,9 +5,9 @@
 //! mappings itself, walking their syntax tree through the hidden `mapping::__internal` module,
 //! which is not a stable API.
 //!
-//! `Source::compile` and `Connector::compile` take directive arguments as JSON objects and return
-//! typed declarations or a diagnostic with a validation code, message, and argument location when
-//! available. The `mapping` module parses selections and URL and header templates.
+//! `Source::compile` and `Connector::compile` take directive arguments as an [`Argument`] object and
+//! return typed declarations or a diagnostic with a validation code, message, and argument
+//! location when available. The `mapping` module parses selections and URL and header templates.
 //!
 //! For composition, call `validate(&schema, directives.clone())` with the local `SubgraphSchema`
 //! and `validation::Directives` containing the original directive arguments in declaration order.
@@ -28,12 +28,14 @@
 //! The module does not require a GraphQL parser or an HTTP client, and supports
 //! `wasm32-unknown-unknown`.
 
+mod argument;
 mod expand;
 pub mod mapping;
 mod models;
 pub mod schema;
 pub mod validation;
 
+pub use argument::Argument;
 pub use expand::{Expansion, ExpansionError, SyntheticSubgraph};
 pub use models::{
     is_static_header, is_transport_header, Batch, ConnectHttp, Connector, ConnectorHttpMethod, ConnectorPosition,

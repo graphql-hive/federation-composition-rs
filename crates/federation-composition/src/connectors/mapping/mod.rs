@@ -12,7 +12,7 @@ use super::ConnectVersion;
 pub use parser::ParseError;
 pub(crate) use parser::MAX_DEPTH;
 pub use shape::{OutputShape, VariablePath};
-use syntax::{Coalesce, Expr, Head, Member, Method, Step};
+use syntax::{Coalesce, Expr, Head, Literal, Member, Method, Step};
 pub use template::{has_dot_segments, validate_http_origin, StringTemplate, UrlKind, URL_COMPONENT};
 
 /// A connector mapping parsed for its declared Connect specification version.
@@ -23,6 +23,6 @@ pub struct Selection(#[doc(hidden)] pub Expr);
 /// API**: anything here can change or disappear in any release, so pin an exact version.
 #[doc(hidden)]
 pub mod __internal {
-    pub use super::syntax::{Coalesce, Expr, Head, Member, Method, Step};
+    pub use super::syntax::{Coalesce, Expr, Head, Literal, Member, Method, Step};
     pub use super::template::{Part, URL_TEXT};
 }

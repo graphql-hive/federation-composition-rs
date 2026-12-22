@@ -1,6 +1,7 @@
 use super::*;
 use crate::connectors::{
     schema::{Argument, Field, TypeDefinition, TypeKind},
+    Argument as Args,
     ConnectVersion::*,
 };
 use serde_json::json;
@@ -34,13 +35,13 @@ fn schema() -> SubgraphSchema {
     schema
 }
 
-fn connect(parent: &str, field: Option<&str>, args: Value) -> (ConnectorPosition, Value) {
+fn connect(parent: &str, field: Option<&str>, args: Value) -> (ConnectorPosition, Args) {
     (
         ConnectorPosition {
             type_name: parent.into(),
             field_name: field.map(str::to_owned),
         },
-        args,
+        Args(args),
     )
 }
 
@@ -69,7 +70,7 @@ fn composition_models_expand_without_runtime_compilation() {
     }));
     input
         .sources
-        .push(json!({"name":"api", "http":{"baseURL":"https://a"}}));
+        .push(Args(json!({"name":"api", "http":{"baseURL":"https://a"}})));
     let result = validate(&schema, input);
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     assert_eq!(result.sources[0].name, "api");
@@ -96,11 +97,13 @@ fn source_names_and_references() {
         (&"a".repeat(65), "INVALID_SOURCE_NAME"),
     ] {
         let mut input = directives(json!({"selection":"1"}));
-        input.sources.push(json!({"name":name,"http":{"baseURL":"https://a"}}));
+        input
+            .sources
+            .push(Args(json!({"name":name,"http":{"baseURL":"https://a"}})));
         assert_eq!(codes(&schema(), input), [expected]);
     }
     let mut input = directives(json!({"source":"other","http":{"GET":"/"},"selection":"$"}));
-    input.sources = vec![json!({"name":"a-b_2","http":{"baseURL":"https://a"}}); 2];
+    input.sources = vec![Args(json!({"name":"a-b_2","http":{"baseURL":"https://a"}})); 2];
     assert_eq!(
         codes(&schema(), input),
         ["DUPLICATE_SOURCE_NAME", "SOURCE_NAME_MISMATCH"]
@@ -126,7 +129,7 @@ fn declarations_are_located_in_original_order() {
     let location = Location::Connector(3, input.connectors[3].0.clone());
     input
         .sources
-        .push(json!({"name":"api", "http":{"baseURL":"https://a"}}));
+        .push(Args(json!({"name":"api", "http":{"baseURL":"https://a"}})));
     let result = validate(&schema(), input);
     assert!(result.sources.is_empty() && result.connectors.is_empty());
     let errors = result.diagnostics;
@@ -289,7 +292,7 @@ fn path_rejects_unknown_and_nullable_segments() {
         assert_eq!(codes(&schema, input(path)), ["INVALID_URL_PROPERTY"]);
     }
     let mut source = directives(json!({"source":"s", "http":{"GET":"/x"}, "selection":"$"}));
-    source.sources.push(json!({"name":"s", "http":{"baseURL":"https://e.com", "path":"[$config.x]", "queryParams":"a: $request.headers.x->first"}}));
+    source.sources.push(Args(json!({"name":"s", "http":{"baseURL":"https://e.com", "path":"[$config.x]", "queryParams":"a: $request.headers.x->first"}})));
     assert_eq!(codes(&schema, source), ["INVALID_URL_PROPERTY"]);
 }
 
@@ -744,7 +747,9 @@ fn independent_argument_errors_do_not_mask_each_other() {
         ["GRAPHQL_ERROR"]
     );
     let mut input = directives(json!({"selection":"1"}));
-    input.sources.push(json!({"name":"api", "http":{"baseURL":"api/v1"}}));
+    input
+        .sources
+        .push(Args(json!({"name":"api", "http":{"baseURL":"api/v1"}})));
     assert_eq!(codes(&schema(), input), ["INVALID_URL_SCHEME"]);
 }
 
@@ -793,7 +798,7 @@ fn runtime_checks_the_same_declarations_as_the_router() {
         let mut input = directives(json!({"source":"s", "http":{"GET":url}, "selection":"$"}));
         input
             .sources
-            .push(json!({"name":"s", "http":{"baseURL":"api/{$config.version}"}}));
+            .push(Args(json!({"name":"s", "http":{"baseURL":"api/{$config.version}"}})));
         assert!(codes(&schema, input.clone()).is_empty());
         let errors = check_runtime(&schema, &input);
         assert_eq!(errors.len(), 2);
@@ -802,10 +807,12 @@ fn runtime_checks_the_same_declarations_as_the_router() {
         assert_eq!(errors[1].code, "ABSOLUTE_CONNECT_URL_WITH_SOURCE");
     }
     let mut input = directives(json!({"source":"s", "http":{"GET":"/x"}, "selection":"$"}));
-    input.sources.push(json!({"name":"s", "http":{"baseURL":"https://a"}}));
+    input
+        .sources
+        .push(Args(json!({"name":"s", "http":{"baseURL":"https://a"}})));
     assert!(check_runtime(&schema, &input).is_empty());
     for name in ["proxy-connection", "accept-encoding"] {
-        input.sources[0]["http"]["headers"] = json!({"name":name,"value":"x"});
+        input.sources[0].0["http"]["headers"] = json!({"name":name,"value":"x"});
         assert_eq!(check_runtime(&schema, &input)[0].code, "INVALID_HEADER");
     }
 }
@@ -826,7 +833,7 @@ fn composition_urls_are_not_runtime_urls() {
         ("http{$config.s}://", "ftp://e.com/x"),
     ] {
         let mut input = directives(json!({"source":"s", "http":{"GET":relative}, "selection":"$"}));
-        input.sources.push(json!({"name":"s", "http":{"baseURL":base}}));
+        input.sources.push(Args(json!({"name":"s", "http":{"baseURL":base}})));
         assert!(codes(&schema(), input).is_empty(), "{base} {relative}");
     }
 }
@@ -860,7 +867,7 @@ fn explicit_null_is_not_omission() {
         let mut input = directives(json!({"selection":"1"}));
         let mut source = json!({"name":"s", "http":{"baseURL":"https://e.com"}});
         source[key] = Value::Null;
-        input.sources.push(source);
+        input.sources.push(Args(source));
         assert_eq!(codes(&schema(), input), ["GRAPHQL_ERROR"]);
     }
     assert_eq!(
@@ -899,11 +906,11 @@ fn independent_http_and_source_diagnostics() {
         let mut input = directives(json!({"selection":"1"}));
         input
             .sources
-            .push(json!({"name":"s", "http":http, "isSuccess":"$status"}));
+            .push(Args(json!({"name":"s", "http":http, "isSuccess":"$status"})));
         assert_eq!(codes(&schema(), input), [code, "INVALID_IS_SUCCESS"]);
     }
     let mut input = directives(json!({"selection":"1"}));
-    input.sources.push(json!({"name":"s", "http":{"baseURL":"{"}}));
+    input.sources.push(Args(json!({"name":"s", "http":{"baseURL":"{"}})));
     let error = validate(&schema(), input).diagnostics.pop().unwrap();
     assert_eq!(error.message.matches("http.baseURL").count(), 1);
 }
@@ -933,7 +940,7 @@ fn transport_structure() {
     let mut input = directives(json!({"http":{"GET":"https://a"},"source":"api","selection":"$"}));
     input
         .sources
-        .push(json!({"name":"api","http":{"baseURL":"https://{$args.id}"}}));
+        .push(Args(json!({"name":"api","http":{"baseURL":"https://{$args.id}"}})));
     assert_eq!(
         codes(&schema(), input),
         ["INVALID_URL", "ABSOLUTE_CONNECT_URL_WITH_SOURCE"]

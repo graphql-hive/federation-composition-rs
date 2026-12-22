@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::*;
-use crate::connectors::ConnectorPosition;
+use crate::connectors::{Argument, ConnectorPosition};
 
 fn object(fields: &[(&str, &str)]) -> TypeDefinition {
     let mut ty = TypeDefinition::new(TypeKind::Object);
@@ -36,7 +36,7 @@ fn schema(parent: &str, field: Option<&str>, args: serde_json::Value) -> Subgrap
                 type_name: parent.into(),
                 field_name: field.map(str::to_owned),
             },
-            args,
+            Argument(args),
         )
         .unwrap(),
     ));

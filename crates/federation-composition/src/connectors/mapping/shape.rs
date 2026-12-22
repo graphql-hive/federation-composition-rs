@@ -2,9 +2,7 @@ use std::collections::BTreeSet;
 
 use indexmap::IndexMap;
 
-use serde_json::Value;
-
-use super::{Coalesce, Expr, Head, Member, Method, Selection, Step};
+use super::{Coalesce, Expr, Head, Literal, Member, Method, Selection, Step};
 
 /// The statically known part of the JSON result. `Unknown` never implies additional
 /// object fields. An unknown input collection is typed against the schema during expansion.
@@ -272,12 +270,11 @@ fn shape(expr: &Expr, at: &OutputShape, dollar: &OutputShape, locals: &mut Shape
     }
     let output = match expr {
         Expr::Literal(value) => match value {
-            Value::Null => Null,
-            Value::Bool(_) => Boolean,
-            Value::Number(number) if number.is_f64() => Number,
-            Value::Number(_) => Integer,
-            Value::String(text) => StringLiteral(text.clone()),
-            _ => unreachable!("compound literals are parsed into expressions"),
+            Literal::Null => Null,
+            Literal::Bool(_) => Boolean,
+            Literal::Float(_) => Number,
+            Literal::Unsigned(_) | Literal::Negative(_) => Integer,
+            Literal::String(text) => StringLiteral(text.clone()),
         },
         Expr::Array(items) => Array(Box::new(OutputShape::alternatives(
             items.iter().map(|item| shape(item, at, dollar, locals)),
@@ -466,7 +463,7 @@ fn method_shape(
             other => other,
         },
         Get => match (&at, args.first()) {
-            (Object(fields), Some(Expr::Literal(Value::String(key)))) => fields.get(key).cloned().unwrap_or(Missing),
+            (Object(fields), Some(Expr::Literal(Literal::String(key)))) => fields.get(key).cloned().unwrap_or(Missing),
             (Array(item), _) => *item.clone(),
             (Text | StringLiteral(_), _) => Text,
             _ => Unknown,
@@ -491,7 +488,7 @@ fn method_shape(
         JsonParse | JsonStringify | Encode | Decode if !method.accepts(Some(args)) => Missing,
         ToString | JsonStringify | Encode | Trim | TrimStart | TrimEnd | JoinNotNull => Text,
         Decode => match args {
-            [Expr::Literal(Value::String(name))] if name != "json" => Text,
+            [Expr::Literal(Literal::String(name))] if name != "json" => Text,
             _ => Unknown,
         },
         Split => Array(Box::new(Text)),
@@ -534,8 +531,8 @@ impl Method {
             ParseInt => n <= 1,
             ToString | JsonParse | JsonStringify => n == 0,
             Encode | Decode => match args {
-                Some([Expr::Literal(value)]) => {
-                    matches!(value.as_str(), Some("base64" | "base64url" | "json"))
+                Some([Expr::Literal(Literal::String(codec))]) => {
+                    matches!(codec.as_str(), "base64" | "base64url" | "json")
                 }
                 Some([Expr::Path(..) | Expr::Coalesce(..)]) => true,
                 _ => false,
@@ -544,7 +541,7 @@ impl Method {
             Slice => true,
             Split => {
                 (1..=2).contains(&n)
-                    && !matches!(args.and_then(|a| a.first()), Some(Expr::Literal(value)) if !value.is_string())
+                    && !matches!(args.and_then(|a| a.first()), Some(Expr::Literal(value)) if !matches!(value, Literal::String(_)))
             }
             Match | Add | Sub | Mul | Div | Mod | And | Or => args.is_some(),
             _ => n == 1,
@@ -711,7 +708,7 @@ impl Reads {
                 path.path.push("0".into());
                 path
             }),
-            (Some(Get), [Expr::Literal(Value::String(key)), ..]) if self.mode != ReadMode::Selection => {
+            (Some(Get), [Expr::Literal(Literal::String(key)), ..]) if self.mode != ReadMode::Selection => {
                 path.map(|mut path| {
                     path.path.push(key.clone());
                     path

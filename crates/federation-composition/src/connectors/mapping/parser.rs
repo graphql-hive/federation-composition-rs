@@ -1,6 +1,4 @@
-use serde_json::{Number, Value};
-
-use super::{Coalesce, ConnectVersion, Expr, Head, Member, Selection, Step};
+use super::{Coalesce, ConnectVersion, Expr, Head, Literal, Member, Selection, Step};
 
 pub(crate) const MAX_DEPTH: usize = 64;
 
@@ -310,14 +308,14 @@ impl<'a> Parser<'a> {
             // unlike selection sets, apollo's array parser still requires commas in v0.4.
             Expr::Array(self.list("]", depth + 1)?)
         } else if matches!(self.rest().as_bytes().first(), Some(b'\'' | b'"')) {
-            Expr::Literal(Value::String(self.key()?))
+            Expr::Literal(Literal::String(self.key()?))
         } else if matches!(self.rest().as_bytes().first(), Some(b'0'..=b'9' | b'-' | b'.')) {
-            Expr::Literal(Value::Number(self.number()?))
+            Expr::Literal(self.number()?)
         } else {
             match self.ident() {
-                Some("true") => Expr::Literal(Value::Bool(true)),
-                Some("false") => Expr::Literal(Value::Bool(false)),
-                Some("null") => Expr::Literal(Value::Null),
+                Some("true") => Expr::Literal(Literal::Bool(true)),
+                Some("false") => Expr::Literal(Literal::Bool(false)),
+                Some("null") => Expr::Literal(Literal::Null),
                 _ => {
                     self.offset = start;
                     let path = self.path(depth)?;
@@ -329,7 +327,12 @@ impl<'a> Parser<'a> {
             }
         };
         let after_literal = self.offset;
-        if self.end("{") && matches!(&expr, Expr::Literal(Value::String(_) | Value::Bool(_) | Value::Null)) {
+        if self.end("{")
+            && matches!(
+                &expr,
+                Expr::Literal(Literal::String(_) | Literal::Bool(_) | Literal::Null)
+            )
+        {
             self.offset = start;
             let path = self.path(depth)?;
             if self.early && path.single_key().is_some() {
@@ -346,7 +349,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn number(&mut self) -> Result<Number, ParseError> {
+    fn number(&mut self) -> Result<Literal, ParseError> {
         let negative = self.eat("-");
         self.trivia();
         let integer = self.digits();
@@ -381,7 +384,12 @@ impl<'a> Parser<'a> {
             number.push('.');
             number.push_str(if fraction.is_empty() { "0" } else { fraction });
         }
-        number.parse().map_err(|_| self.error("invalid number"))
+        match (number.parse(), number.parse(), number.parse()) {
+            (Ok(value), _, _) => Ok(Literal::Unsigned(value)),
+            (_, Ok(value), _) if value != 0 => Ok(Literal::Negative(value)),
+            (_, _, Ok(value)) if f64::is_finite(value) => Ok(Literal::Float(value)),
+            _ => Err(self.error("invalid number")),
+        }
     }
 
     fn digits(&mut self) -> &'a str {
