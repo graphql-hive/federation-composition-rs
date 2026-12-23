@@ -113,9 +113,9 @@ fn member_fields_need_a_typename() {
     ]);
 }
 
-/// What: several spreads can name a type, and each adds its fields only to that type. The spec only
-/// forbids spreads that conflict. These don't: an object is either a book or a film, and the two
-/// spreads for books agree.
+/// What: several spreads can name a type, and each adds its fields only to that type. The spec
+/// forbids spreads whose `__typename`s conflict. This test assumes that these don't: an object is
+/// either a book or a film, and the two spreads for books agree.
 ///
 /// How: the first mapping has one spread for books and one for films. The second selects both types
 /// in one spread, and adds `isbn` to books in another.

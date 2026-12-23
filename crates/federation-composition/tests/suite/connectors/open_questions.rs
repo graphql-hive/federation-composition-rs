@@ -16,36 +16,54 @@ fn compose_products(arguments: &str, connect: &str, types: &str) -> CompositionR
     compose_services(&[connector("v2.13", "v0.4", "", &body)], None)
 }
 
-/// What: a connector on a type does not have to read a field of `$this`. The spec does not ask for
-/// that, and in Connect v0.4 such a connector composes.
+/// What: a connector on a type has to read `$this` or `$batch`, because otherwise it can't tell which
+/// object to load. The spec requires connectors with `entity: true` to use their arguments, and does
+/// not allow `entity: false` on a type.
 ///
-/// How: the connector of `Store` always requests the same URL. The schema has to compose with every
-/// Connect version that allows connectors on types.
+/// How: only the connector of `Store` returns `openingHours`, and it always requests the same URL.
+/// Every Connect version that allows connectors on types has to report `SATISFIABILITY_ERROR`. As a
+/// control, the schema has to compose if the URL contains `$this.name`.
 ///
-/// Why it fails: `Service::build` in `expand.rs` derives the key of the type from the fields of
-/// `$this` that the request reads. If there are none, it uses `__typename` in v0.4, but reports
-/// `SATISFIABILITY_ERROR` (entity connector has no statically known key fields) in v0.2 and v0.3.
+/// Why it fails: if the request reads no field of `$this`, `Service::build` in `expand.rs` reports
+/// the error in v0.2 and v0.3, but uses `__typename` as the key in v0.4, so the schema composes. The
+/// unit test `v04_field_without_input_paths_uses_typename_as_key` expects that key for a connector on
+/// a field, but the code uses it for types too.
 #[test]
-fn a_connector_on_a_type_can_ignore_this() {
-    let body = r#"
-        type Query {
-          store: Store @connect(http: {GET: "https://example.com/store"}, selection: "name openingHours")
-        }
-        type Store @connect(http: {GET: "https://example.com/hours"}, selection: "openingHours") {
-          name: String
-          openingHours: String
-        }
-    "#;
-    assert_results(
-        [("v2.11", "v0.2"), ("v2.12", "v0.3"), ("v2.13", "v0.4")].map(|(federation, version)| {
-            let result = compose_services(&[connector(federation, version, "", body)], None);
-            (version, result, None)
-        }),
-    );
+fn a_connector_on_a_type_needs_an_input() {
+    let compose = |federation, version, url: &str| {
+        let body = format!(
+            r#"
+            type Query {{
+              store: Store @connect(http: {{GET: "https://example.com/store"}}, selection: "name")
+            }}
+            type Store @connect(http: {{GET: "{url}"}}, selection: "openingHours") {{
+              name: String
+              openingHours: String
+            }}
+            "#
+        );
+        compose_services(&[connector(federation, version, "", &body)], None)
+    };
+    let error = ErrorMatcher::new().code("SATISFIABILITY_ERROR");
+    let mut cases = Vec::new();
+    for (federation, version) in [("v2.11", "v0.2"), ("v2.12", "v0.3"), ("v2.13", "v0.4")] {
+        cases.push((
+            format!("{version} same URL"),
+            compose(federation, version, "https://example.com/hours"),
+            Some(error.clone()),
+        ));
+        cases.push((
+            format!("{version} with $this.name"),
+            compose(federation, version, "https://example.com/hours/{$this.name}"),
+            None,
+        ));
+    }
+    assert_results(cases);
 }
 
 /// What: the arguments of mapping methods are type-checked. In the spec, `->add` does math and
-/// `->filter` takes a condition. A URL that uses them wrongly is an `INVALID_URL` error.
+/// `->filter` takes a condition, but it doesn't say which error a wrong argument gives. This test
+/// assumes `INVALID_URL`, the code for invalid URLs, because the mappings are part of a URL.
 ///
 /// How: adds a string to a number, and filters a list with a number instead of a condition. As a
 /// control, the same calls with valid arguments must compose.
@@ -70,8 +88,9 @@ fn method_arguments_are_type_checked() {
     );
 }
 
-/// What: a header value can only contain visible ASCII characters, spaces and tabs. Others are an
-/// `INVALID_HEADER` error, which is the spec's code for invalid headers.
+/// What: the text of a header value is checked. The spec has the code `INVALID_HEADER` for invalid
+/// headers, but doesn't say which characters are valid. This test assumes visible ASCII characters,
+/// spaces and tabs.
 ///
 /// How: sets a header to a value with an accent, and to one with a control character. As a control, a
 /// plain value must compose.
