@@ -3,6 +3,9 @@
 use crate::shared::*;
 use hive_federation_composition::graphql_core::strip_ignored_characters;
 
+mod alternatives;
+mod diagnostics;
+mod open_questions;
 mod paths;
 mod rover;
 mod satisfiability;
@@ -23,6 +26,35 @@ fn connector(federation: &str, version: &str, imports: &str, body: &str) -> Serv
     "#
         )),
     )
+}
+
+/// Checks every case before failing, so that one run shows all failures. `None` means that the schema
+/// has to compose, otherwise one of its errors has to match.
+#[track_caller]
+fn assert_results<Case: std::fmt::Display>(
+    cases: impl IntoIterator<Item = (Case, CompositionResult, Option<ErrorMatcher>)>,
+) {
+    let mut failures = Vec::new();
+    for (case, result, expected) in cases {
+        let errors = result.errors().unwrap_or_default();
+        let passed = match &expected {
+            Some(expected) => errors.iter().any(|error| expected.matches(error)),
+            None => result.is_success(),
+        };
+        if !passed {
+            let expected = expected.map_or("success".into(), |error| format!("{error:?}"));
+            let received = if result.is_success() {
+                "success".into()
+            } else {
+                let errors = errors
+                    .iter()
+                    .map(|error| format!("{}: {}", error.code().unwrap_or("UNKNOWN"), error.message));
+                errors.collect::<Vec<_>>().join("\n            ")
+            };
+            failures.push(format!("{case}\n  expected: {expected}\n  received: {received}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
