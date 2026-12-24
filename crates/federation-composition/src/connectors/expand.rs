@@ -335,20 +335,7 @@ impl Service<'_> {
                             other => std::slice::from_ref(other),
                         };
                         for alternative in alternatives {
-                            let OutputShape::StringLiteral(member) = alternative else {
-                                return Err(format!("{name} output needs a statically known __typename"));
-                            };
-                            let valid = source.types.get(member).is_some_and(|ty| {
-                                ty.kind == TypeKind::Object
-                                    && if def.kind == TypeKind::Union {
-                                        def.members.contains(member)
-                                    } else {
-                                        ty.implements.iter().any(|i| i == name)
-                                    }
-                            });
-                            if !valid {
-                                return Err(format!("{member} is not a member of {name} in the connector subgraph"));
-                            }
+                            let member = source.output_member(name, alternative)?;
                             if !item.charge(&mut self.remaining, 0) {
                                 return Err("abstract output exceeds the shape limit".into());
                             }
@@ -505,6 +492,25 @@ impl SubgraphSchema {
             "String" | "Boolean" | "Int" | "Float" | "ID" => Some(TypeKind::Scalar),
             _ => self.types.get(name).map(|ty| ty.kind),
         }
+    }
+
+    pub(crate) fn output_member(&self, name: &str, typename: &OutputShape) -> Result<&str, String> {
+        let OutputShape::StringLiteral(member) = typename else {
+            return Err(format!("{name} output needs a statically known __typename"));
+        };
+        let def = &self.types[name];
+        self.types
+            .get_key_value(member)
+            .filter(|(_, ty)| {
+                ty.kind == TypeKind::Object
+                    && if def.kind == TypeKind::Union {
+                        def.members.contains(member)
+                    } else {
+                        ty.implements.iter().any(|i| i == name)
+                    }
+            })
+            .map(|(member, _)| member.as_str())
+            .ok_or_else(|| format!("{member} is not a member of {name} in the connector subgraph"))
     }
 
     pub(crate) fn concrete_types<'a>(&'a self, name: &'a str) -> Vec<&'a str> {

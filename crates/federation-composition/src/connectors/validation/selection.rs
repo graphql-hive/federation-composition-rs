@@ -28,8 +28,10 @@ impl SubgraphSchema {
             }
             parent
         };
-        let members = self.concrete_types(output);
-        if members.is_empty() {
+        let legacy = self.version != ConnectVersion::V0_4;
+        if self.kind(output) != Some(TypeKind::Object)
+            && (legacy || !matches!(self.kind(output), Some(TypeKind::Interface | TypeKind::Union)))
+        {
             return Ok(());
         }
         let shape = if self.version == ConnectVersion::V0_4 {
@@ -45,12 +47,7 @@ impl SubgraphSchema {
         } else {
             connector.selection.legacy_shape()
         };
-        for member in members {
-            if self.version != ConnectVersion::V0_4 && output != member {
-                continue;
-            }
-            self.walk_selection(member, &shape, &mut path, seen)?;
-        }
+        self.walk_selection(output, &shape, &mut path, seen)?;
         if field.is_some() && parent == output {
             return Err(Diagnostic::new(
                 "CIRCULAR_REFERENCE",
@@ -82,30 +79,66 @@ impl SubgraphSchema {
         }
         if let OneOf(choices) = shape {
             let mut matched = false;
-            let mut failed = false;
+            let mut failure = None;
             for choice in choices {
-                let start = seen.len();
                 let depth = path.len();
-                if self.walk_selection(parent, choice, path, seen).is_ok() {
-                    matched |= seen.len() > start;
-                } else {
-                    failed = true;
-                    seen.truncate(start);
-                    path.truncate(depth);
+                match self.walk_selection(parent, choice, path, seen) {
+                    Ok(()) => matched |= has_object(choice),
+                    Err(error) => {
+                        failure.get_or_insert(error);
+                        path.truncate(depth);
+                    }
                 }
             }
-            return if matched || !failed {
-                Ok(())
-            } else {
-                Err(Diagnostic::new(
-                    "GRAPHQL_ERROR",
-                    "selection",
-                    format!("no selection alternative matches {parent}"),
-                ))
-            };
+            if let Some(mut error) = failure {
+                // rover uses a generic code if no object arm fits
+                if !matched && error.code == "SELECTED_FIELD_NOT_FOUND" && self.kind(parent) == Some(TypeKind::Object) {
+                    error.code = "GRAPHQL_ERROR";
+                }
+                return Err(error);
+            }
+            return Ok(());
         }
         let Object(fields) = shape else { return Ok(()) };
         let legacy = self.version != ConnectVersion::V0_4;
+        let abstract_type = matches!(self.kind(parent), Some(TypeKind::Interface | TypeKind::Union));
+        if abstract_type {
+            if let Some(typename) = fields.get("__typename") {
+                let names = match typename {
+                    OneOf(choices) => choices.as_slice(),
+                    other => std::slice::from_ref(other),
+                };
+                for name in names {
+                    let member = self
+                        .output_member(parent, name)
+                        .map_err(|reason| Diagnostic::new("SATISFIABILITY_ERROR", "selection", reason))?;
+                    self.walk_selection(member, shape, path, seen)?;
+                }
+                return Ok(());
+            }
+            for name in fields.keys() {
+                if self.lookup_field(parent, name).is_err() {
+                    return Err(Diagnostic::new(
+                        "SELECTED_FIELD_NOT_FOUND",
+                        "selection",
+                        format!("{parent}.{name} is not declared; add a literal __typename to select member fields"),
+                    ));
+                }
+            }
+            for member in self.concrete_types(parent) {
+                self.walk_selection(member, shape, path, seen)?;
+            }
+            return Ok(());
+        }
+        if let Some(StringLiteral(name)) = fields.get("__typename") {
+            if name != parent {
+                return Err(Diagnostic::new(
+                    "INVALID_SELECTION",
+                    "selection",
+                    format!("expected __typename {parent}, found {name}"),
+                ));
+            }
+        }
         path.push(parent);
         for (name, child) in fields {
             if name == "__typename" {

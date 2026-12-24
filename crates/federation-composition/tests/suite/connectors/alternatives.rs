@@ -97,6 +97,41 @@ fn member_fields_need_a_typename() {
     ]);
 }
 
+#[test]
+fn a_valid_arm_does_not_hide_a_bad_object_or_union_arm() {
+    let union = "union Product = Book | Film type Book { title: String } type Film { title: String }";
+    let object = "type Book { title: String }";
+    let bad = ErrorMatcher::new().code("SELECTED_FIELD_NOT_FOUND");
+    assert_results([
+        (
+            "object",
+            compose_item("Book", "kind->match(['a', $ { title }], [@, $ { typo }])", object),
+            Some(bad.clone().message_containing("typo")),
+        ),
+        (
+            "union",
+            compose_item(
+                "Product",
+                "kind->match(['a', $ { __typename: $('Book') title }], [@, $ { title }])",
+                union,
+            ),
+            Some(bad.message_containing("__typename")),
+        ),
+    ]);
+}
+
+#[test]
+fn union_arms_can_fall_back_to_an_empty_object_or_null() {
+    for fallback in ["{}", "null"] {
+        let selection = format!("kind->match(['a', $ {{ __typename: $('Book') title }}], [@, {fallback}])");
+        assert_composition_success(&compose_item(
+            "Product",
+            &selection,
+            "union Product = Book type Book { title: String }",
+        ));
+    }
+}
+
 /// Spreads for different types stay separate, and two spreads for the same type contribute their fields.
 #[test]
 fn several_spreads_can_name_a_type() {
