@@ -233,9 +233,13 @@ impl OutputShape {
     }
 
     fn alternatives(shapes: impl IntoIterator<Item = Self>) -> Self {
+        Self::try_alternatives(shapes.into_iter().map(Ok)).expect("infallible shapes")
+    }
+
+    fn try_alternatives(shapes: impl IntoIterator<Item = ShapeResult>) -> ShapeResult {
         let mut alternatives = Vec::new();
         for shape in shapes {
-            match shape {
+            match shape? {
                 OneOf(items) => {
                     for shape in items {
                         if !alternatives.contains(&shape) {
@@ -247,11 +251,11 @@ impl OutputShape {
                 _ => {}
             }
         }
-        match alternatives.len() {
+        Ok(match alternatives.len() {
             0 => Missing,
             1 => alternatives.pop().unwrap(),
             _ => OneOf(alternatives),
-        }
+        })
     }
 
     fn key(&self, key: &str) -> Self {
@@ -282,12 +286,9 @@ fn shape(expr: &Expr, at: &OutputShape, dollar: &OutputShape, locals: &mut Shape
             Literal::Unsigned(_) | Literal::Negative(_) => Integer,
             Literal::String(text) => StringLiteral(text.clone()),
         },
-        Expr::Array(items) => Array(Box::new(OutputShape::alternatives(
-            items
-                .iter()
-                .map(|item| shape(item, at, dollar, locals))
-                .collect::<Result<Vec<_>, _>>()?,
-        ))),
+        Expr::Array(items) => Array(Box::new(OutputShape::try_alternatives(
+            items.iter().map(|item| shape(item, at, dollar, locals)),
+        )?)),
         Expr::Fields(fields) => selection_shape(fields, at, locals)?,
         Expr::Object(fields) | Expr::LegacyObject(fields) => object_shape(fields, at, dollar, locals)?,
         Expr::Coalesce(op, items) => {
@@ -376,12 +377,7 @@ fn selection_shape(fields: &[Member], at: &OutputShape, locals: &mut Shapes) -> 
     locals.selection_depth += 1;
     let output = match at {
         Array(item) => Array(Box::new(selection_shape(fields, item, locals)?)),
-        OneOf(shapes) => OutputShape::alternatives(
-            shapes
-                .iter()
-                .map(|at| selection_shape(fields, at, locals))
-                .collect::<Result<Vec<_>, _>>()?,
-        ),
+        OneOf(shapes) => OutputShape::try_alternatives(shapes.iter().map(|at| selection_shape(fields, at, locals)))?,
         Missing => Missing,
         _ => object_shape(fields, at, at, locals)?,
     };
@@ -503,18 +499,18 @@ fn method_shape(
             .first()
             .map_or(Ok(Missing), |expr| shape(expr, &at, dollar, locals))?,
         Match => {
-            let mut alternatives = Vec::new();
             let mut catch_all = false;
-            for arg in args {
-                let Expr::Array(pair) = arg else { continue };
-                let [pattern, value] = pair.as_slice() else { continue };
+            let result = OutputShape::try_alternatives(args.iter().filter_map(|arg| {
+                let Expr::Array(pair) = arg else { return None };
+                let [pattern, value] = pair.as_slice() else { return None };
                 catch_all |= matches!(pattern, Expr::Path(Head::At, steps, None) if steps.is_empty());
-                alternatives.push(shape(value, &at, dollar, locals)?);
+                Some(shape(value, &at, dollar, locals))
+            }))?;
+            if catch_all {
+                result
+            } else {
+                OutputShape::alternatives([result, Missing])
             }
-            if !catch_all {
-                alternatives.push(Missing);
-            }
-            OutputShape::alternatives(alternatives)
         }
         Map => match args.first() {
             Some(expr) => Array(Box::new(shape(expr, at.item(), dollar, locals)?)),
@@ -522,12 +518,11 @@ fn method_shape(
         },
         Filter => Array(Box::new(at.item().clone())),
         Find | First | Last => match at {
-            OneOf(items) => OutputShape::alternatives(
+            OneOf(items) => OutputShape::try_alternatives(
                 items
                     .into_iter()
-                    .map(|item| method_shape(method, args, item, dollar, locals))
-                    .collect::<Result<Vec<_>, _>>()?,
-            ),
+                    .map(|item| method_shape(method, args, item, dollar, locals)),
+            )?,
             Array(inner) => *inner,
             StringLiteral(value) if method != Find => {
                 let ch = if method == First {

@@ -167,6 +167,18 @@ fn selection_shapes_keep_known_fields_and_alternatives() {
 }
 
 #[test]
+fn repeated_group_shapes_collapse_to_one_result() {
+    use OutputShape::*;
+    let arms = (0..400).map(|i| format!("[{i}, 'T{i}']")).collect::<Vec<_>>().join(",");
+    let text = format!("k->match({arms}, [@, 'T0']) {{ id: $(1) }}");
+    let selection = Selection::parse(&text, V0_4).unwrap();
+    assert_eq!(
+        selection.output_shape().unwrap(),
+        Object([("id".into(), Integer)].into())
+    );
+}
+
+#[test]
 fn calls_with_too_many_arguments_have_no_shape() {
     for method in [
         "jsonParse",
