@@ -206,6 +206,40 @@ fn method_results_depend_on_the_spec_version() {
 }
 
 #[test]
+fn expression_methods_check_literal_arguments_since_v03() {
+    let mut schema = schema();
+    for (bad, good) in [
+        ("add(1, '2')", "add(1, 2)"),
+        ("sub(false)", "sub(1.5)"),
+        ("mul(null)", "mul(-1)"),
+        ("div([])", "div($args.id)"),
+        ("mod($('1'))", "mod(2)"),
+        ("filter(1)", "filter(true)"),
+        ("find(null)", "find(@->eq(1))"),
+        ("and(true, 0)", "and(true, false)"),
+        ("or('a')", "or($args.id)"),
+        ("in({x: 1})", "in([1, 2])"),
+        ("joinNotNull(1)", "joinNotNull(',')"),
+        ("split(',', false)", "split(',', 1)"),
+        ("parseInt(1.5)", "parseInt(16)"),
+    ] {
+        let input = |method| {
+            directives(json!({
+                "http": {"POST": "https://a", "body": format!("$args.id->{method}")},
+                "selection": format!("$->{bad}")
+            }))
+        };
+        schema.version = V0_2;
+        assert!(codes(&schema, input(bad)).is_empty(), "{bad}");
+        for version in [V0_3, V0_4] {
+            schema.version = version;
+            assert_eq!(codes(&schema, input(bad)), ["INVALID_BODY"], "{bad}");
+            assert!(codes(&schema, input(good)).is_empty(), "{good}");
+        }
+    }
+}
+
+#[test]
 fn requestless_and_selection_variables() {
     for (selection, code) in [
         ("$args.missing", "UNDEFINED_ARGUMENT"),

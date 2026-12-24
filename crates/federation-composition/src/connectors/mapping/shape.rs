@@ -506,6 +506,34 @@ fn camel_shape(shape: OutputShape, deep: bool) -> OutputShape {
 }
 
 impl Method {
+    fn accepts_expression(self, args: Option<&[Expr]>) -> bool {
+        use Method::*;
+        self.accepts(args)
+            && args.unwrap_or_default().iter().enumerate().all(|(index, mut arg)| {
+                while let Expr::Path(Head::Expression(inner), steps, None) = arg {
+                    if !steps.is_empty() {
+                        break;
+                    }
+                    arg = inner;
+                }
+                if matches!(arg, Expr::Path(..) | Expr::Coalesce(..)) {
+                    return true;
+                }
+                match self {
+                    Add | Sub | Mul | Div | Mod => matches!(
+                        arg,
+                        Expr::Literal(Literal::Unsigned(_) | Literal::Negative(_) | Literal::Float(_))
+                    ),
+                    Filter | Find | And | Or => matches!(arg, Expr::Literal(Literal::Bool(_))),
+                    In => matches!(arg, Expr::Array(_)),
+                    Split if index == 0 => matches!(arg, Expr::Literal(Literal::String(_))),
+                    JoinNotNull => matches!(arg, Expr::Literal(Literal::String(_))),
+                    ParseInt | Split => matches!(arg, Expr::Literal(Literal::Unsigned(_) | Literal::Negative(_))),
+                    _ => true,
+                }
+            })
+    }
+
     /// Returns whether the method accepts these arguments. `None` means no parentheses.
     pub fn accepts(self, args: Option<&[Expr]>) -> bool {
         use Method::*;
@@ -617,7 +645,7 @@ impl Reads {
                         Step::Method(method, args) => {
                             if matches!(self.mode, ReadMode::Expression { early: false })
                                 && self.invalid_method.is_none()
-                                && !method.accepts(args.as_deref())
+                                && !method.accepts_expression(args.as_deref())
                             {
                                 let name: &'static str = (*method).into();
                                 self.invalid_method = Some(format!("invalid arguments for ->{name}"));
