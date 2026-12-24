@@ -33,6 +33,27 @@ fn a_field_can_be_missing_from_some_alternatives() {
 }
 
 #[test]
+fn a_named_arm_resolves_interface_fields_but_not_other_members_fields() {
+    let selection = "__typename: $('Book') id title";
+    let types = "
+        interface Product { id: ID! }
+        type Book implements Product { id: ID! title: String }
+        type Film implements Product { id: ID! }
+    ";
+    assert_composition_success(&compose_item("Product", selection, types));
+    let types = types.replace(
+        "Film implements Product { id: ID! }",
+        "Film implements Product { id: ID! title: String }",
+    );
+    assert_errors_equal(
+        compose_item("Product", selection, &types),
+        &[ErrorMatcher::new()
+            .code("CONNECTORS_UNRESOLVED_FIELD")
+            .message_containing("Film.title")],
+    );
+}
+
+#[test]
 fn a_missing_interface_field_can_come_from_a_member_connector() {
     let result = compose_item(
         "Product",

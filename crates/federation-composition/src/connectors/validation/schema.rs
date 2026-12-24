@@ -105,7 +105,8 @@ pub(super) fn check(
             continue;
         }
         for (field, definition) in &ty.fields {
-            if !definition.external && !seen.contains(&(name.clone(), field.clone())) {
+            let selected = |ty: &String| seen.contains(&(ty.clone(), field.clone()));
+            if !definition.external && !selected(name) && !ty.implements.iter().any(selected) {
                 errors.push(
                     Diagnostic::new(
                         "CONNECTORS_UNRESOLVED_FIELD",

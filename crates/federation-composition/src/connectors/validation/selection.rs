@@ -105,6 +105,12 @@ impl SubgraphSchema {
         let abstract_type = matches!(self.kind(parent), Some(TypeKind::Interface | TypeKind::Union));
         if abstract_type {
             if let Some(typename) = fields.get("__typename") {
+                // interface fields count as resolved on all implementations, not just this arm
+                for name in fields.keys() {
+                    if self.lookup_field(parent, name).is_ok() {
+                        seen.push((parent.into(), name.clone()));
+                    }
+                }
                 let names = match typename {
                     OneOf(choices) => choices.as_slice(),
                     other => std::slice::from_ref(other),
