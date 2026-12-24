@@ -39,7 +39,7 @@ impl SubgraphSchema {
         };
         let shape = connector
             .selection
-            .infer(Vec::new(), validate && !legacy)
+            .infer(Vec::new(), validate && !legacy, false)
             .map_err(invalid)?;
         if !validate {
             return Ok(());

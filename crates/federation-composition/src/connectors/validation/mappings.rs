@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::connectors::{
-    mapping::{OutputShape, Selection, StringTemplate, VariablePath},
+    mapping::{OutputShape, Selection, ShapeError, StringTemplate, VariablePath},
     schema::{split_type_ref, TypeKind, TypeWrapper},
     ConnectVersion, Connector, ConnectorPosition, Diagnostic, Errors, Header, HeaderValue, Source, SubgraphSchema,
 };
@@ -69,7 +69,7 @@ impl Context<'_> {
         }
         self.response(&connector.errors, &connector.is_success, errors);
         for path in paths {
-            self.variable(&path, "selection", "INVALID_SELECTION", false, &mut BTreeMap::new())?;
+            self.variable(&path, "selection", "INVALID_SELECTION", &mut BTreeMap::new())?;
         }
         Ok(())
     }
@@ -150,12 +150,17 @@ impl Context<'_> {
             .expression_inputs(early)
             .map_err(|reason| Diagnostic::new(code, argument, reason))?;
         let mut inputs = BTreeMap::new();
-        for (path, indexed) in paths {
-            self.variable(&path, argument, code, indexed, &mut inputs)?;
+        for path in paths {
+            self.variable(&path, argument, code, &mut inputs)?;
         }
         let shape = selection
             .expression_shape(inputs.into_iter().collect(), early)
-            .map_err(|reason| Diagnostic::new(code, argument, reason.to_string()))?;
+            .map_err(|reason| match reason {
+                ShapeError::InvalidMethod("first") => {
+                    Diagnostic::new(code, argument, "->first expects an array or a string")
+                }
+                _ => Diagnostic::new(code, argument, reason.to_string()),
+            })?;
         if selection.is_empty() || !compatible(argument, &shape) {
             return Err(Diagnostic::new(code, argument, format!("expected {expected}")));
         }
@@ -167,7 +172,6 @@ impl Context<'_> {
         path: &VariablePath,
         argument: &str,
         code: &'static str,
-        indexed: bool,
         inputs: &mut BTreeMap<String, OutputShape>,
     ) -> Result<(), Diagnostic> {
         let name = path.variable.as_str();
@@ -271,15 +275,6 @@ impl Context<'_> {
                 _ => return Err(invalid()),
             };
             current = fields.entry(key.clone()).or_insert(next);
-        }
-        if indexed {
-            let target = match current {
-                OneOf(items) => &items[0],
-                other => &*other,
-            };
-            if !matches!(target, Array(_) | Text | Unknown) {
-                return Err(Diagnostic::new(code, argument, "->first expects an array or a string"));
-            }
         }
         Ok(())
     }
