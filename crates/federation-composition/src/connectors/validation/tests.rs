@@ -307,6 +307,36 @@ fn request_mappings_cannot_mix_batch_and_this() {
 }
 
 #[test]
+fn match_without_a_catch_all_can_be_missing() {
+    let mut schema = schema();
+    for version in [V0_3, V0_4] {
+        schema.version = version;
+        let input = |success| directives(json!({"http":{"GET":"https://a"}, "selection":"$", "isSuccess":success}));
+        for expr in [
+            "$status->match([200,true])",
+            "$status->match([true,true],[false,false])",
+        ] {
+            assert_eq!(codes(&schema, input(expr)), ["INVALID_IS_SUCCESS"]);
+        }
+        for expr in [
+            "$status->match([200,true],[@,false])",
+            "$($status->match([200,true]) ?? false)",
+            "$($status->match([200,true]) ?! false)",
+        ] {
+            assert!(codes(&schema, input(expr)).is_empty(), "{expr}");
+        }
+        let input = directives(json!({
+            "http": {"GET":"https://a", "path":"$args.id->match([1,[1]])", "queryParams":"$args.id->match([1,{a:1}])"},
+            "selection":"$", "errors":{"message":"$status->match([500,'error'])"}
+        }));
+        assert_eq!(
+            codes(&schema, input),
+            ["INVALID_URL_PROPERTY", "INVALID_URL_PROPERTY", "INVALID_ERRORS_MESSAGE"]
+        );
+    }
+}
+
+#[test]
 fn path_rejects_unknown_and_nullable_segments() {
     let mut schema = schema();
     schema
@@ -322,6 +352,7 @@ fn path_rejects_unknown_and_nullable_segments() {
         .ty = "[ID]!".into();
     let input = |path| directives(json!({"http":{"GET":"https://a", "path":path}, "selection":"$"}));
     assert!(codes(&schema, input("$config.a")).is_empty());
+    assert!(codes(&schema, input("$([])")).is_empty());
     for path in ["[$config.a]", "$([$config.a])", "$args.id", "$([null])"] {
         assert_eq!(codes(&schema, input(path)), ["INVALID_URL_PROPERTY"]);
     }

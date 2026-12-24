@@ -274,15 +274,25 @@ fn shape(expr: &Expr, at: &OutputShape, dollar: &OutputShape, locals: &mut Shape
             let mut result = Vec::new();
             for (index, item) in items.iter().enumerate() {
                 let found = shape(item, at, dollar, locals);
-                let final_operand = index + 1 == items.len();
-                match found {
-                    Missing if !final_operand => continue,
-                    Null if !final_operand && *op == Coalesce::Null => continue,
-                    Unknown | OneOf(_) => result.push(found),
-                    shape => {
-                        result.push(shape);
-                        break;
+                if index + 1 == items.len() {
+                    result.push(found);
+                    break;
+                }
+                let mut fallback = false;
+                let mut keep = |shape| match shape {
+                    Missing => fallback = true,
+                    Null if *op == Coalesce::Null => fallback = true,
+                    other => {
+                        fallback |= other == Unknown;
+                        result.push(other);
                     }
+                };
+                match found {
+                    OneOf(items) => items.into_iter().for_each(keep),
+                    other => keep(other),
+                }
+                if !fallback {
+                    break;
                 }
             }
             OutputShape::alternatives(result)
@@ -421,15 +431,20 @@ fn method_shape(
     use Method::*;
     match method {
         Echo => args.first().map_or(Missing, |expr| shape(expr, &at, dollar, locals)),
-        Match => OutputShape::alternatives(args.iter().filter_map(|pair| {
-            let Expr::Array(pair) = pair else {
-                return None;
-            };
-            let [_, value] = pair.as_slice() else {
-                return None;
-            };
-            Some(shape(value, &at, dollar, locals))
-        })),
+        Match => {
+            let mut alternatives = Vec::new();
+            let mut catch_all = false;
+            for arg in args {
+                let Expr::Array(pair) = arg else { continue };
+                let [pattern, value] = pair.as_slice() else { continue };
+                catch_all |= matches!(pattern, Expr::Path(Head::At, steps, None) if steps.is_empty());
+                alternatives.push(shape(value, &at, dollar, locals));
+            }
+            if !catch_all {
+                alternatives.push(Missing);
+            }
+            OutputShape::alternatives(alternatives)
+        }
         Map => args
             .first()
             .map_or(Missing, |expr| Array(Box::new(shape(expr, at.item(), dollar, locals)))),

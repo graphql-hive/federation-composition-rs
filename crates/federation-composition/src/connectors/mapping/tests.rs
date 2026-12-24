@@ -149,6 +149,10 @@ fn selection_shapes_keep_known_fields_and_alternatives() {
             Object([("fallback".into(), Boolean)].into()),
         ),
         ("@ ?? 1", OneOf(vec![Unknown, Integer])),
+        ("null ?! 1", Null),
+        ("$->match([1, null]) ?! 1", OneOf(vec![Null, Integer])),
+        ("$->match([1, true], [@, false]) ?? 1", Boolean),
+        ("null ?? $->match([1, true], [@, null])", OneOf(vec![Boolean, Null])),
         ("[@, null]", Array(Box::new(OneOf(vec![Unknown, Null])))),
     ] {
         assert_eq!(Selection::parse(text, V0_4).unwrap().output_shape(), expected, "{text}");

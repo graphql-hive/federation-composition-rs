@@ -317,7 +317,7 @@ fn compatible(argument: &str, shape: &OutputShape) -> bool {
         OneOf(options) => options.iter().all(|item| compatible(argument, item)),
         _ => match argument {
             "http.body" => true,
-            "http.path" => matches!(shape, Array(item) if compatible("segment", item)),
+            "http.path" => matches!(shape, Array(item) if **item == Missing || compatible("segment", item)),
             "segment" => matches!(shape, Boolean | Integer | Number | Text | StringLiteral(_)),
             "errors.extensions" | "http.queryParams" => matches!(shape, Object(_)),
             "errors.message" => matches!(shape, Text | StringLiteral(_)),
