@@ -373,23 +373,25 @@ impl Service<'_> {
                 }
             }
         }
-        let mut fields = BTreeMap::new();
-        for field in def.fields.keys() {
-            let mut shapes = Vec::new();
-            // an opaque value can supply a named scalar field, but cannot establish child fields
-            if !items.is_empty()
-                && items.iter().all(|item| {
-                    if let OutputShape::Object(named) = item {
-                        if let Some(shape) = named.get(field).filter(|shape| **shape != OutputShape::Missing) {
-                            shapes.push(shape.clone());
-                            return true;
-                        }
-                    }
-                    false
-                })
-            {
-                fields.insert(field.clone(), shapes);
+        let mut fields = BTreeMap::<String, Vec<OutputShape>>::new();
+        // an opaque value can supply a named scalar field, but cannot establish child fields
+        for item in items {
+            let OutputShape::Object(named) = item else { continue };
+            for (field, shape) in named {
+                if def.fields.contains_key(field) && *shape != OutputShape::Missing {
+                    fields.entry(field.clone()).or_default().push(shape.clone());
+                }
             }
+        }
+        if def.kind == TypeKind::Interface {
+            // a read on the interface must work for every member this connector can return
+            fields.retain(|field, _| {
+                by_member.values().all(|items| {
+                    items
+                        .iter()
+                        .any(|item| matches!(item, OutputShape::Object(named) if named.contains_key(field)))
+                })
+            });
         }
         let first = self.outputs.insert(name.into());
         let ty = self.schema.types.get_mut(name).unwrap();

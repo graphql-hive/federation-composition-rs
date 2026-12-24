@@ -32,6 +32,26 @@ fn a_field_can_be_missing_from_some_alternatives() {
     assert_composition_success(&result);
 }
 
+#[test]
+fn a_missing_interface_field_can_come_from_a_member_connector() {
+    let result = compose_item(
+        "Product",
+        r#"id ... kind->match(
+          ["book", $ { __typename: $("Book") price }],
+          [@, $ { __typename: $("Film") }]
+        )"#,
+        r#"
+        interface Product { id: ID! price: Int }
+        type Book implements Product { id: ID! price: Int }
+        type Film implements Product {
+          id: ID!
+          price: Int @connect(http: {GET: "https://example.com/film/{$this.id}/price"}, selection: "$")
+        }
+        "#,
+    );
+    assert_composition_success(&result);
+}
+
 /// Each arm must select fields declared by the type it names, even if another arm fits that type.
 #[test]
 fn every_alternative_must_fit_the_type_it_names() {

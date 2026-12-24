@@ -239,6 +239,28 @@ fn abstract_output_carries_interface_keys_to_implementers() {
 }
 
 #[test]
+fn interface_fields_require_coverage_on_each_produced_member() {
+    let selection = r#"id ... kind->match(
+        ["book", $ { __typename: $("Book") name price }],
+        ["ebook", $ { __typename: $("Book") }],
+        [@, $ { __typename: $("Film") name }]
+    )"#;
+    let mut source = schema("Query", Some("item"), json!({"selection": selection}));
+    for member in ["Book", "Film", "Game"] {
+        let mut ty = source.types["Item"].clone();
+        ty.implements.push("Item".into());
+        source.types.insert(member.into(), ty);
+    }
+    source.types.get_mut("Item").unwrap().kind = TypeKind::Interface;
+    let (_, result) = expand_one(&source);
+    assert!(result.types["Item"].fields.contains_key("name"));
+    assert!(!result.types["Item"].fields.contains_key("price"));
+    assert!(result.types["Book"].fields.contains_key("price"));
+    assert!(!result.types["Film"].fields.contains_key("price"));
+    assert!(!result.types.contains_key("Game"));
+}
+
+#[test]
 fn interface_object_outputs_keep_non_resolvable_keys() {
     let mut source = schema("Query", Some("item"), json!({"selection": "id name"}));
     let item = source.types.get_mut("Item").unwrap();
