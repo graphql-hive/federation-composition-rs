@@ -118,7 +118,11 @@ impl SubgraphSchema {
                 .map_err(|_| problem("SELECTED_FIELD_NOT_FOUND", "is not declared"))?;
             let target = split_type_ref(&field.ty).0;
             let group = has_object(child);
-            let object = self.kind(target) == Some(TypeKind::Object);
+            let kind = self.kind(target);
+            if group && kind.is_none() {
+                return Err(problem("MISSING_SCHEMA_TYPE", &format!("has unknown type {target}")));
+            }
+            let object = kind == Some(TypeKind::Object);
             if (!legacy || (group && field.arguments.is_empty())) && path.contains(&target) {
                 return Err(problem(
                     "CIRCULAR_REFERENCE",

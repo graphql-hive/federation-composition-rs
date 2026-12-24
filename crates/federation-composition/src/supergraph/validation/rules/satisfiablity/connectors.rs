@@ -52,7 +52,16 @@ pub fn expand_subgraphs(
             } else {
                 &error.reason
             };
-            GraphQLError::with_code(format!("[{}] {reason}", schema.name), "SATISFIABILITY_ERROR")
+            let position = &schema.connectors[error.connector_index].position;
+            let mut coordinate = position.type_name.clone();
+            if let Some(field) = &position.field_name {
+                coordinate.push('.');
+                coordinate.push_str(field);
+            }
+            GraphQLError::with_code(
+                format!("[{}] `@{}` on `{coordinate}`: {reason}", schema.name, connect.name),
+                "SATISFIABILITY_ERROR",
+            )
         })?;
         // keep fieldless templates so a root connector doesn't clone all of query
         let mut input = Rc::unwrap_or_clone(input);
