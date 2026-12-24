@@ -142,6 +142,41 @@ fn a_valid_arm_does_not_hide_a_bad_object_or_union_arm() {
 }
 
 #[test]
+fn an_object_arm_cannot_alternate_with_a_known_primitive() {
+    for value in ["0", "[1]", "true", "'book'"] {
+        let selection = format!("kind->match([1, $ {{ id }}], [@, {value}])");
+        assert_errors_equal(
+            compose_item("Book", &selection, "type Book { id: ID }"),
+            &[ErrorMatcher::new()
+                .code("INVALID_SELECTION")
+                .message_containing("Book needs an object")],
+        );
+    }
+    let body = r#"
+        type Query {
+          book(id: ID!): Book @connect(entity: true, http: {GET: "https://example.com/{$args.id}"},
+            selection: "kind->match([1, $ { id }], [@, false])")
+        }
+        type Book { id: ID! }
+    "#;
+    assert_errors_equal(
+        compose_services(&[connector("v2.13", "v0.4", "", body)], None),
+        &[ErrorMatcher::new()
+            .code("INVALID_SELECTION")
+            .message_containing("Book needs an object")],
+    );
+}
+
+#[test]
+fn every_literal_typename_must_match_an_object_output() {
+    let selection = "__typename: k->match([1, 'Book'], [@, 'Film']) id";
+    assert_errors_equal(
+        compose_item("Book", selection, "type Book { id: ID }"),
+        &[ErrorMatcher::new().code("INVALID_SELECTION").message_containing("Film")],
+    );
+}
+
+#[test]
 fn union_arms_can_fall_back_to_an_empty_object_or_null() {
     for fallback in ["{}", "null"] {
         let selection = format!("kind->match(['a', $ {{ __typename: $('Book') title }}], [@, {fallback}])");

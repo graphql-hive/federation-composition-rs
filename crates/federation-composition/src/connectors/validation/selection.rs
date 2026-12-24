@@ -1,4 +1,5 @@
 use crate::connectors::{
+    expand::output_items,
     mapping::OutputShape,
     schema::{split_type_ref, TypeKind},
     ConnectVersion, Connector, Diagnostic, SubgraphSchema,
@@ -67,24 +68,27 @@ impl SubgraphSchema {
         seen: &mut Vec<(String, String)>,
     ) -> Result<(), Diagnostic> {
         use OutputShape::*;
-        fn has_object(shape: &OutputShape) -> bool {
-            match shape {
-                Object(_) => true,
-                Array(item) => has_object(item),
-                OneOf(choices) => choices.iter().any(has_object),
-                _ => false,
-            }
-        }
         if let Array(item) = shape {
             return self.walk_selection(parent, item, path, seen);
         }
-        if let OneOf(choices) = shape {
+        if let OneOf(_) = shape {
+            let mut choices = Vec::new();
+            output_items(shape, &mut choices);
+            if choices.iter().any(|choice| matches!(choice, Object(_)))
+                && choices.iter().any(|choice| !matches!(choice, Object(_) | Unknown))
+            {
+                return Err(Diagnostic::new(
+                    "INVALID_SELECTION",
+                    "selection",
+                    format!("{parent} needs an object, not a primitive value"),
+                ));
+            }
             let mut matched = false;
             let mut failure = None;
             for choice in choices {
                 let depth = path.len();
                 match self.walk_selection(parent, choice, path, seen) {
-                    Ok(()) => matched |= has_object(choice),
+                    Ok(()) => matched |= matches!(choice, Object(_)),
                     Err(error) => {
                         failure.get_or_insert(error);
                         path.truncate(depth);
@@ -101,25 +105,25 @@ impl SubgraphSchema {
             return Ok(());
         }
         let Object(fields) = shape else { return Ok(()) };
-        let legacy = self.version != ConnectVersion::V0_4;
+        let names = match fields.get("__typename") {
+            Some(OneOf(choices)) => choices.as_slice(),
+            Some(other) => std::slice::from_ref(other),
+            None => &[],
+        };
         let abstract_type = matches!(self.kind(parent), Some(TypeKind::Interface | TypeKind::Union));
         if abstract_type {
-            if let Some(typename) = fields.get("__typename") {
+            if !names.is_empty() {
                 // interface fields count as resolved on all implementations, not just this arm
                 for name in fields.keys() {
                     if self.lookup_field(parent, name).is_ok() {
                         seen.push((parent.into(), name.clone()));
                     }
                 }
-                let names = match typename {
-                    OneOf(choices) => choices.as_slice(),
-                    other => std::slice::from_ref(other),
-                };
                 for name in names {
                     let member = self
                         .output_member(parent, name)
                         .map_err(|reason| Diagnostic::new("SATISFIABILITY_ERROR", "selection", reason))?;
-                    self.walk_selection(member, shape, path, seen)?;
+                    self.walk_fields(member, fields, path, seen)?;
                 }
                 return Ok(());
             }
@@ -133,11 +137,12 @@ impl SubgraphSchema {
                 }
             }
             for member in self.concrete_types(parent) {
-                self.walk_selection(member, shape, path, seen)?;
+                self.walk_fields(member, fields, path, seen)?;
             }
             return Ok(());
         }
-        if let Some(StringLiteral(name)) = fields.get("__typename") {
+        for name in names {
+            let StringLiteral(name) = name else { continue };
             if name != parent {
                 return Err(Diagnostic::new(
                     "INVALID_SELECTION",
@@ -146,6 +151,26 @@ impl SubgraphSchema {
                 ));
             }
         }
+        self.walk_fields(parent, fields, path, seen)
+    }
+
+    fn walk_fields<'a>(
+        &'a self,
+        parent: &'a str,
+        fields: &indexmap::IndexMap<String, OutputShape>,
+        path: &mut Vec<&'a str>,
+        seen: &mut Vec<(String, String)>,
+    ) -> Result<(), Diagnostic> {
+        use OutputShape::*;
+        fn has_object(shape: &OutputShape) -> bool {
+            match shape {
+                Object(_) => true,
+                Array(item) => has_object(item),
+                OneOf(choices) => choices.iter().any(has_object),
+                _ => false,
+            }
+        }
+        let legacy = self.version != ConnectVersion::V0_4;
         path.push(parent);
         for (name, child) in fields {
             if name == "__typename" {
