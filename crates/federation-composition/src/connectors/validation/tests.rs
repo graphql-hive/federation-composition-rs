@@ -1002,6 +1002,20 @@ fn explicit_null_is_not_omission() {
 }
 
 #[test]
+fn connector_compile_errors_stop_selection_checks() {
+    for (http, expected) in [
+        (
+            json!({"GET":"https://a", "headers":[{"name":"x","value":"a"},{"name":"X","value":"b"}]}),
+            "HTTP_HEADER_NAME_COLLISION",
+        ),
+        (json!({"GET":"https://a", "body":null}), "GRAPHQL_ERROR"),
+    ] {
+        let input = directives(json!({"http":http, "selection":"$args.no"}));
+        assert_eq!(codes(&schema(), input), [expected]);
+    }
+}
+
+#[test]
 fn independent_http_and_source_diagnostics() {
     let input = directives(json!({"selection":"", "http":{"body":"{", "headers":{"name":"host","from":"host"}}}));
     assert_eq!(

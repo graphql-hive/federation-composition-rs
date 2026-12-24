@@ -165,8 +165,7 @@ impl Connector {
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Option<Self> {
         let version = context.schema.version;
-        let has_http = arguments.get("http").is_some();
-        if !has_http && version != ConnectVersion::V0_4 {
+        if arguments.get("http").is_none() && version != ConnectVersion::V0_4 {
             diagnostics.push(Diagnostic::new(
                 "HTTP_OMITTED_REQUIRES_V0_4",
                 "http",
@@ -196,6 +195,7 @@ impl Connector {
             }),
         );
         let mut http = None;
+        let mut header_mappings = Vec::new();
         if let Some(error) = source_error {
             diagnostics.push(error);
         } else if let Some(mut raw) = args.http {
@@ -203,7 +203,7 @@ impl Connector {
                 diagnostics,
                 parse_optional_selection(version, "http.body", raw.body.take()),
             );
-            let headers = context.headers(std::mem::take(&mut raw.headers), diagnostics);
+            let headers = context.headers(std::mem::take(&mut raw.headers), diagnostics, &mut header_mappings);
             let request = if multiple_methods {
                 Err(Diagnostic::new(
                     "MULTIPLE_HTTP_METHODS",
@@ -227,7 +227,10 @@ impl Connector {
             diagnostics,
             parse_optional_selection(version, "isSuccess", args.is_success),
         );
-        if has_http && http.is_none() {
+        // expression errors do not prevent checking the other mappings
+        let compiled = diagnostics.is_empty();
+        diagnostics.extend(header_mappings);
+        if !compiled {
             return None;
         }
         Some(Self {
@@ -607,7 +610,9 @@ impl Source {
             diagnostics,
             parse_optional_selection(version, "http.queryParams", args.http.query_params),
         );
-        let headers = context.headers(args.http.headers, diagnostics);
+        let mut header_mappings = Vec::new();
+        let headers = context.headers(args.http.headers, diagnostics, &mut header_mappings);
+        diagnostics.extend(header_mappings);
         let errors = collect_error(diagnostics, compile_errors(version, args.errors));
         let is_success = collect_error(
             diagnostics,

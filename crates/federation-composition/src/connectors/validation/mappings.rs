@@ -91,7 +91,12 @@ impl Context<'_> {
         }
     }
 
-    pub fn headers(&self, raw: Vec<serde_json::Value>, errors: &mut Vec<Diagnostic>) -> Vec<Header> {
+    pub fn headers(
+        &self,
+        raw: Vec<serde_json::Value>,
+        errors: &mut Vec<Diagnostic>,
+        mapping_errors: &mut Vec<Diagnostic>,
+    ) -> Vec<Header> {
         let mut names = std::collections::HashSet::new();
         let mut headers = Vec::new();
         for (index, result) in crate::connectors::models::compile_headers(self.schema.version, raw, false).enumerate() {
@@ -105,7 +110,7 @@ impl Context<'_> {
                         ));
                     }
                     if let HeaderValue::Value(value) = &header.value {
-                        self.template(&format!("http.headers[{index}].value"), value, errors);
+                        self.template(&format!("http.headers[{index}].value"), value, mapping_errors);
                     }
                     headers.push(header);
                 }
