@@ -87,7 +87,7 @@ Apollo's error codes (`GRAPHQL_ERROR` for Rover's `GRAPH_QL_ERROR`), with Hive's
 and no warnings or hints.
 
 Composition also rejects declarations that [Hive Router](https://the-guild.dev/graphql/hive/docs/router)
-cannot load, even when Rover accepts them:
+cannot load or execute, even when Rover accepts them:
 
 - Source `baseURL` values and requests without a source must resolve to absolute HTTP or HTTPS
   URLs. A request with a source must use a relative URL. Use `/users:batch` rather than
@@ -95,9 +95,15 @@ cannot load, even when Rover accepts them:
   including percent-encoded ones.
 - Every named source must exist, even on a connector that makes no HTTP request.
 - `batch.maxSize` must be positive. Connectors cannot set transport headers such as
-  `proxy-connection` or `accept-encoding`.
+  `proxy-connection` or `accept-encoding`. Literal text in a header value must be visible ASCII,
+  spaces or tabs after template parsing. For example, `Orléans` fails with `INVALID_HEADER`.
+- A mapping for an interface or union must specify a literal `__typename` in each alternative
+  that selects fields declared only on concrete members. Without it, a mapping can select only
+  fields of the interface itself, or no fields for a union.
 - Mappings can be nested at most 64 levels deep. Each step of a path counts as a level, so a path
-  such as `$.a.b.c` can have at most 64 steps.
+  such as `$.a.b.c` can have at most 64 steps. Shape analysis also has a budget of 10,000 steps
+  per mapping, including intermediate results and copies made when combining spreads. If a
+  selection exceeds the budget, composition reports `INVALID_SELECTION`.
 
 The router checks dynamic origins again after substituting configuration and environment values.
 Satisfiability follows what the router can plan. These cases can fail with `SATISFIABILITY_ERROR`
