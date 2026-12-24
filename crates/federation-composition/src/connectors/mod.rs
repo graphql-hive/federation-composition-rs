@@ -14,7 +14,7 @@
 //! using the synthetic subgraphs.
 //!
 //! Composition additionally validates each connector subgraph the way Apollo does and rejects
-//! what Hive Router cannot load. That validation is not public.
+//! what Hive Router cannot load or execute. That validation is not public.
 //!
 //! The module does not require a GraphQL parser or an HTTP client, and supports
 //! `wasm32-unknown-unknown`.

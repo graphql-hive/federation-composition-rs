@@ -35,7 +35,7 @@ pub struct Diagnostic {
     ///   `CONNECTORS_CANNOT_RESOLVE_KEY`, `CONNECTORS_BATCH_KEY_NOT_IN_SELECTION`, `CONNECTORS_NON_ROOT_BATCH_KEY`.
     /// - Schema: `CONNECT_ON_ROOT`, `INVALID_CONNECTOR_ID_NAME`, `DUPLICATE_ID_NAME`, `MISSING_SCHEMA_TYPE`,
     ///   `SUBSCRIPTION_IN_CONNECTORS`, `CONNECTORS_UNRESOLVED_FIELD`, `CONNECTORS_FIELD_WITH_ARGUMENTS`,
-    ///   `CONNECTORS_UNSUPPORTED_ABSTRACT_TYPE`, `CONNECTORS_UNSUPPORTED_FEDERATION_DIRECTIVE`.
+    ///   `CONNECTORS_UNSUPPORTED_ABSTRACT_TYPE`, `CONNECTORS_UNSUPPORTED_FEDERATION_DIRECTIVE`, `SATISFIABILITY_ERROR`.
     pub code: &'static str,
     /// The directive argument path, such as `http.headers[0].value`, when known.
     pub argument: Option<String>,
@@ -102,8 +102,8 @@ pub struct Connector {
 }
 
 impl Connector {
-    /// Compiles the object of `@connect` arguments. Applies Hive Router's additional header
-    /// restrictions and resolves source names before parsing mappings.
+    /// Compiles the object of `@connect` arguments. Checks header names and parses their value
+    /// templates before resolving the source name and parsing the remaining mappings.
     /// The callback must return true for names declared by `@source` in this subgraph, including for requestless connectors.
     pub fn compile(
         version: ConnectVersion,
@@ -632,7 +632,7 @@ impl Source {
     }
 
     /// Compiles the object of `@source` arguments for a subgraph's Connect version.
-    /// Applies Hive Router's additional header restrictions before parsing source templates.
+    /// Checks header names and parses their value templates before parsing the other source mappings.
     pub fn compile(version: ConnectVersion, arguments: Argument) -> Result<Self, Diagnostic> {
         let args: SourceArguments = decode_args(arguments.0)?;
         let headers = compile_headers(version, args.http.headers, true).collect::<Result<_, _>>()?;
