@@ -333,3 +333,17 @@ fn a_connector_on_a_type_needs_an_input() {
     }
     assert_results(cases);
 }
+
+#[test]
+fn a_type_connector_can_read_its_key_in_the_selection() {
+    let body = r#"
+        type Query {
+          store: Store @connect(http: {GET: "https://example.com/store"}, selection: "name")
+        }
+        type Store @connect(http: {GET: "https://example.com/hours"}, selection: "name: $this.name openingHours") {
+          name: String
+          openingHours: String
+        }
+    "#;
+    assert_composition_success(&compose_services(&[connector("v2.13", "v0.4", "", body)], None));
+}

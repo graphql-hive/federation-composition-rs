@@ -225,7 +225,10 @@ impl Service<'_> {
                 }
             }
             if fields.0.is_empty() {
-                if source.version != ConnectVersion::V0_4 || variable == "args" {
+                if source.version != ConnectVersion::V0_4
+                    || variable == "args"
+                    || connector.position.field_name.is_none()
+                {
                     return Err("entity connector has no statically known key fields".into());
                 }
                 fields.insert(&["__typename".into()]);
