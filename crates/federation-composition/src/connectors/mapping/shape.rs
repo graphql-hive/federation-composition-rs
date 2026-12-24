@@ -43,7 +43,7 @@ pub enum ShapeError {
     /// All combinations of the selected objects assign conflicting concrete types.
     #[error("all spread combinations have conflicting literal __typename values")]
     ConflictingTypes,
-    /// A comparison in a selection has the wrong number of arguments.
+    /// A method has an invalid receiver or the wrong number of arguments.
     #[error("invalid arguments for ->{0}")]
     InvalidMethod(&'static str),
 }
@@ -65,7 +65,7 @@ impl Selection {
     /// Returns an error if the mapping exceeds the analysis budget or all spread combinations
     /// have conflicting literal `__typename` values.
     pub fn output_shape(&self) -> Result<OutputShape, ShapeError> {
-        self.infer(Vec::new(), false)
+        self.infer(Vec::new(), false, false)
     }
 
     /// Collects the paths that this selection may read from its external variables.
@@ -77,15 +77,12 @@ impl Selection {
         self.reads(ReadMode::Selection).paths
     }
 
-    pub(crate) fn expression_inputs(&self, early: bool) -> Result<impl Iterator<Item = (VariablePath, bool)>, String> {
+    pub(crate) fn expression_inputs(&self, early: bool) -> Result<BTreeSet<VariablePath>, String> {
         let reads = self.reads(ReadMode::Expression { early });
         if let Some(reason) = reads.invalid_method {
             return Err(reason);
         }
-        Ok(reads.paths.into_iter().map(move |path| {
-            let indexed = reads.indexed.contains(&path);
-            (path, indexed)
-        }))
+        Ok(reads.paths)
     }
 
     pub(crate) fn expression_shape(&self, variables: Vec<(String, OutputShape)>, early: bool) -> ShapeResult {
@@ -94,12 +91,18 @@ impl Selection {
         {
             return Ok(Unknown);
         }
-        self.infer(variables, false)
+        self.infer(variables, false, !early)
     }
 
-    pub(crate) fn infer(&self, bindings: Vec<(String, OutputShape)>, check_comparisons: bool) -> ShapeResult {
+    pub(crate) fn infer(
+        &self,
+        bindings: Vec<(String, OutputShape)>,
+        check_comparisons: bool,
+        check_first: bool,
+    ) -> ShapeResult {
         let mut state = Shapes {
             check_comparisons,
+            check_first,
             bindings,
             remaining: 10_000,
             selection_depth: 0,
@@ -207,6 +210,7 @@ const EXTERNAL_VARIABLES: &[&str] = &[
 
 struct Shapes {
     check_comparisons: bool,
+    check_first: bool,
     bindings: Vec<(String, OutputShape)>,
     remaining: usize,
     selection_depth: usize,
@@ -549,6 +553,9 @@ fn method_shape(
                 };
                 ch.map_or(Missing, |ch| StringLiteral(ch.to_string()))
             }
+            Boolean | Integer | Number | Object(_) if method == First && locals.check_first => {
+                return Err(ShapeError::InvalidMethod("first"));
+            }
             other => other,
         },
         Slice if matches!(at, StringLiteral(_)) => Text,
@@ -691,7 +698,6 @@ enum ReadMode {
 struct Reads {
     mode: ReadMode,
     invalid_method: Option<String>,
-    indexed: BTreeSet<VariablePath>,
     paths: BTreeSet<VariablePath>,
     observed: BTreeSet<VariablePath>,
     locals: Vec<(String, Option<VariablePath>)>,
@@ -794,10 +800,10 @@ impl Reads {
     ) -> Option<VariablePath> {
         use Method::*;
         if let ReadMode::Expression { early } = self.mode {
-            // fixed method results retain namespace restrictions but not the receiver shape
             if !early && method == Some(First) {
-                self.indexed.extend(path.clone());
+                self.observed.extend(path.clone());
             }
+            // fixed method results retain namespace restrictions but not the receiver shape
             if (early && method != Some(As))
                 || !matches!(
                     method,

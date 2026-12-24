@@ -419,6 +419,9 @@ fn codec_methods_are_available_in_all_connect_versions() {
 #[test]
 fn method_inputs_and_selection_references() {
     let mut schema = schema();
+    let mut it = object(&[("id", "Int!")]);
+    it.kind = TypeKind::InputObject;
+    schema.types.insert("It".into(), it);
     let args = &mut schema
         .types
         .get_mut("Query")
@@ -427,7 +430,12 @@ fn method_inputs_and_selection_references() {
         .get_mut("item")
         .unwrap()
         .arguments;
-    for (name, ty) in [("ids", "[String]"), ("count", "Int!")] {
+    for (name, ty) in [
+        ("ids", "[String]"),
+        ("count", "Int!"),
+        ("rows", "[It!]!"),
+        ("it", "It!"),
+    ] {
         args.insert(
             name.into(),
             Argument {
@@ -447,12 +455,15 @@ fn method_inputs_and_selection_references() {
             "$args.id->jsonParse()",
             "$args.id->echo(1, 2)",
             "$args.ids->map(@, 2)",
+            "$args.rows->map(@.id)->first",
             "$args.id->slice(0, 1, 2)",
         ] {
             assert!(codes(&schema, input(body)).is_empty());
         }
         for body in [
             "$args.count->first",
+            "$args.it->first.id",
+            "$args.it->first",
             "$args.count->eq(3, 4)",
             "$args.count->gt(3, 4)",
             "$args.id->split(1)",
