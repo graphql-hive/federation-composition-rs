@@ -15,35 +15,42 @@ pub const DIRECTIVE_SDL: &str = r#"
 /// Each occurrence contributes one graph entry, including repetitions within a subgraph.
 pub fn add_directive(target: &mut Vec<Directive>, graph: &Atom, directive: &Directive) {
     // object fields are unordered, but list order and repeated applications matter
-    fn normalize(value: &mut Value, sort_fields: bool) {
+    fn same_fields<'a>(
+        fields: &[ObjectField],
+        mut other: impl ExactSizeIterator<Item = (&'a Atom, &'a Value)>,
+    ) -> bool {
+        fields.len() == other.len()
+            && other.all(|(name, value)| {
+                fields
+                    .iter()
+                    .find(|field| &field.name.value == name)
+                    .is_some_and(|field| same_value(&field.value, value))
+            })
+    }
+    fn same_value(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::String(a), Value::String(b)) => a.value == b.value,
+            (Value::Object(a), Value::Object(b)) => {
+                same_fields(&a.fields, b.fields.iter().map(|f| (&f.name.value, &f.value)))
+            }
+            (Value::List(a), Value::List(b)) => {
+                a.values.len() == b.values.len() && a.values.iter().zip(&b.values).all(|(a, b)| same_value(a, b))
+            }
+            _ => a == b,
+        }
+    }
+    fn normalize(value: &mut Value) {
         match value {
             Value::String(s) => s.block = false,
-            Value::List(list) => list.values.iter_mut().for_each(|v| normalize(v, sort_fields)),
+            Value::List(list) => list.values.iter_mut().for_each(normalize),
             Value::Object(object) => {
-                if sort_fields {
-                    object.fields.sort_by(|a, b| a.name.value.cmp(&b.name.value));
-                }
                 for field in &mut object.fields {
-                    normalize(&mut field.value, sort_fields);
+                    normalize(&mut field.value);
                 }
             }
             _ => {}
         }
     }
-    let mut args = Value::object(
-        directive
-            .arguments
-            .iter()
-            .map(|a| ObjectField::new(a.name.value.clone(), a.value.clone()))
-            .collect(),
-    );
-    normalize(&mut args, false);
-    let sorted = |value: &Value| {
-        let mut copy = value.clone();
-        normalize(&mut copy, true);
-        copy
-    };
-    let mut sorted_args = None;
     let name = Value::string(directive.name.value.to_string());
     let graph = Value::enum_value(graph.clone());
     // a matching group can be separated from this occurrence by other applications
@@ -55,11 +62,23 @@ pub fn add_directive(target: &mut Vec<Directive>, graph: &Atom, directive: &Dire
             continue;
         }
         let Value::List(list) = &mut graphs.value else { continue };
-        if a.value == args || sorted(&a.value) == *sorted_args.get_or_insert_with(|| sorted(&args)) {
+        let Value::Object(args) = &a.value else { continue };
+        if same_fields(
+            &args.fields,
+            directive.arguments.iter().map(|a| (&a.name.value, &a.value)),
+        ) {
             list.values.push(graph);
             return;
         }
     }
+    let mut args = Value::object(
+        directive
+            .arguments
+            .iter()
+            .map(|a| ObjectField::new(a.name.value.clone(), a.value.clone()))
+            .collect(),
+    );
+    normalize(&mut args);
     target.push(Directive::new(
         "join__directive",
         vec![

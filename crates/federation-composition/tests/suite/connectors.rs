@@ -482,6 +482,24 @@ fn groups_equal_applications_without_losing_repetitions() {
 }
 
 #[test]
+fn groups_reordered_object_fields_but_not_reordered_lists() {
+    let body = r#"
+        type Query {
+          price: Int
+            @connect(selection: "$", http: { GET: "https://api", headers: [{name:"a", value:"1"}, {name:"b", value:"2"}] })
+            @connect(selection: "$", http: { headers: [{value:"""1""", name:"a"}, {name:"b", value:"2"}], GET: "https://api" })
+            @connect(selection: "$", http: { GET: "https://api", headers: [{name:"b", value:"2"}, {name:"a", value:"1"}] })
+        }
+    "#;
+    let result = compose_services(&[connector("v2.13", "v0.4", "", body)], None);
+    let sdl = strip_ignored_characters(assert_composition_success(&result).supergraph_sdl()).unwrap();
+    assert!(sdl.contains(r#"graphs:[POSTS POSTS]name:"connect" args:{selection:"$" http:{GET:"https://api" headers:[{name:"a" value:"1"}"#));
+    assert!(sdl.contains(
+        r#"graphs:[POSTS]name:"connect" args:{selection:"$" http:{GET:"https://api" headers:[{name:"b" value:"2"}"#
+    ));
+}
+
+#[test]
 fn rover_2_14_1_groups_non_adjacent_connectors_at_the_first_occurrence() {
     let graph = connector(
         "v2.13",

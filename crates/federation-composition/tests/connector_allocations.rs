@@ -49,15 +49,8 @@ fn allocations(count: usize) -> usize {
     after - before
 }
 
-/// What: the allocations of a composition grow in proportion to its number of sources, not faster.
-///
-/// How: composes a subgraph with 200 sources and one with 400. Twice the sources may need at most
-/// three times the allocations.
-///
-/// Why it fails: for each new directive, `add_directive` in `specifications/join.rs` copies and sorts
-/// the arguments of all earlier ones, to see if one of them is the same. 400 sources need 3.6 times
-/// the allocations of 200: about 357,000 instead of 99,000. If the arguments are compared without a
-/// copy, it is 1.9 times: about 36,000 instead of 19,000.
+/// Doubling the number of sources should at most triple the allocations, even though each new
+/// source is compared with all earlier ones.
 #[test]
 fn sources_do_not_copy_each_other() {
     // the first composition also allocates what later ones reuse
