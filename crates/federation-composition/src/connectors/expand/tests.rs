@@ -88,18 +88,7 @@ fn derived_key_paths_have_a_depth_limit() {
     assert!(error.reason.contains("depth limit"));
 }
 
-/// What: a field that only some `->match` arms select belongs to the output of the connector. It is
-/// null for the other arms.
-///
-/// How: expands a connector that maps `price` only for items on sale. The `Item` of the synthetic
-/// subgraph must have `price`.
-///
-/// Why it fails: `add_output` keeps a field only if every arm selects it, so `price` is dropped
-/// without an error. Validation counts it as resolved, and composition only checks the fields that
-/// the synthetic subgraphs have. The supergraph is then valid, but nothing can fetch `Item.price`.
-///
-/// `a_field_can_be_missing_from_some_alternatives` in `tests/suite/connectors/alternatives.rs` shows
-/// what happens if another connector returns `price` too.
+/// A field selected by any arm belongs to the synthetic object, even when another arm omits it.
 #[test]
 fn a_field_of_some_alternatives_is_in_the_output() {
     let selection = r#"id ... status->match(["sale", $ { price }], [@, {}])"#;

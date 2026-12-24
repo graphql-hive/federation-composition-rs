@@ -299,3 +299,37 @@ fn compilation_diagnostics_are_composition_errors() {
         assert_errors_equal(&result, &[ErrorMatcher::new().code(code).message_containing("[posts]")]);
     }
 }
+
+/// A type connector must read a field of `$this` or `$batch` to identify the object to load.
+#[test]
+fn a_connector_on_a_type_needs_an_input() {
+    let compose = |federation, version, url: &str| {
+        let body = format!(
+            r#"
+            type Query {{
+              store: Store @connect(http: {{GET: "https://example.com/store"}}, selection: "name")
+            }}
+            type Store @connect(http: {{GET: "{url}"}}, selection: "openingHours") {{
+              name: String
+              openingHours: String
+            }}
+            "#
+        );
+        compose_services(&[connector(federation, version, "", &body)], None)
+    };
+    let error = ErrorMatcher::new().code("SATISFIABILITY_ERROR");
+    let mut cases = Vec::new();
+    for (federation, version) in [("v2.11", "v0.2"), ("v2.12", "v0.3"), ("v2.13", "v0.4")] {
+        cases.push((
+            format!("{version} same URL"),
+            compose(federation, version, "https://example.com/hours"),
+            Some(error.clone()),
+        ));
+        cases.push((
+            format!("{version} with $this.name"),
+            compose(federation, version, "https://example.com/hours/{$this.name}"),
+            None,
+        ));
+    }
+    assert_results(cases);
+}

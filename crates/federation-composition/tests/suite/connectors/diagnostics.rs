@@ -1,20 +1,8 @@
-//! Errors that are reported, but don't tell the user what to fix.
-//!
-//! These tests fail at `fe9a9fc`.
+//! Diagnostics for connector declarations and mappings.
 
 use super::*;
 
-/// What: an error found by the expansion names its connector, like every other connector error.
-///
-/// How: each schema has a valid connector and a broken one, `Query.search`, so the name of the
-/// subgraph does not say which one to fix. One takes `__typename` from the response, the other has a
-/// typo in it. The spec only allows a literal that names a possible type. So both have to be rejected,
-/// with an error that contains `Query.search`.
-///
-/// Why it fails: `expand_subgraphs` in `satisfiablity/connectors.rs` ignores
-/// `ExpansionError::connector_index`, and only prints the subgraph and the reason:
-/// - `[posts] Product output needs a statically known __typename`
-/// - `[posts] Boook is not a member of Product in the connector subgraph`
+/// Expansion errors identify the failing connector, not just the subgraph.
 #[test]
 fn expansion_errors_name_the_connector() {
     let compose = |typename: &str| {
@@ -39,13 +27,7 @@ fn expansion_errors_name_the_connector() {
     ]);
 }
 
-/// What: every invalid header of a connector is reported at once.
-///
-/// How: sets two headers whose names contain spaces, and expects one `INVALID_HEADER` for each.
-///
-/// Why it fails: `validate_headers` in `models.rs` collects the headers into a `Result`, which stops
-/// at the first error. Only `http.headers[0]` is reported, and the second header fails on the next
-/// run.
+/// Report each invalid header at its own index.
 #[test]
 fn every_invalid_header_is_reported() {
     let body = r#"
@@ -66,14 +48,7 @@ fn every_invalid_header_is_reported() {
     );
 }
 
-/// What: a header without a name is an `INVALID_HEADER` error, which is the spec's code for invalid
-/// headers. Like the other header errors, it says which header is wrong.
-///
-/// How: the second of two headers has a `value` but no `name`.
-///
-/// Why it fails: `HeaderArguments` in `models.rs` requires `name`, so decoding the directive fails
-/// before `validate_headers` runs. The user gets the decoder's own message, `GRAPHQL_ERROR` (missing
-/// field `name`), which mentions neither `headers` nor the position.
+/// A missing header name is a header error at the index of the incomplete declaration.
 #[test]
 fn a_header_without_a_name_is_an_invalid_header() {
     let body = r#"
@@ -95,15 +70,7 @@ fn a_header_without_a_name_is_an_invalid_header() {
     );
 }
 
-/// What: the error for a misspelled type name contains that name.
-///
-/// How: `Product.author` has the type `Persn` instead of `Person`. The same mistake in a subgraph
-/// without connectors gives `INVALID_GRAPHQL` (Unknown type Persn).
-///
-/// Why it fails: `validate_subgraph` runs connector validation first and returns if it finds errors.
-/// The mapping selects fields of `author`, whose type is not a known object, so the only error is
-/// `GROUP_SELECTION_IS_NOT_OBJECT` (Product.author is not an object and cannot have a group
-/// selection).
+/// A group selection on a field of an unknown type identifies the missing type.
 #[test]
 fn a_misspelled_type_is_named() {
     let body = r#"
@@ -117,4 +84,51 @@ fn a_misspelled_type_is_named() {
         compose_services(&[connector("v2.13", "v0.4", "", body)], None),
         &[ErrorMatcher::new().message_containing("Persn")],
     );
+}
+
+/// Composes a subgraph whose only connector is `Query.products`.
+fn compose_products(arguments: &str, connect: &str, types: &str) -> CompositionResult {
+    let body = format!(
+        r#"
+        type Query {{ products{arguments}: [ID] @connect({connect}, selection: "$") }}
+        {types}
+        "#
+    );
+    compose_services(&[connector("v2.13", "v0.4", "", &body)], None)
+}
+
+/// Method arguments in request expressions must fit their parameter types.
+#[test]
+fn method_arguments_are_type_checked() {
+    let compose = |mapping: &str| {
+        let connect = format!(r#"http: {{GET: "https://example.com/products/{{{mapping}}}"}}"#);
+        compose_products("(page: Int!, ids: [ID!]!)", &connect, "")
+    };
+    let error = ErrorMatcher::new().code("INVALID_URL");
+    assert_results(
+        [
+            ("$args.page->add('1')", Some(error.clone())),
+            ("$args.page->add(1)", None),
+            ("$args.ids->filter(1)->size", Some(error)),
+            ("$args.ids->filter(@->eq('1'))->size", None),
+        ]
+        .map(|(mapping, expected)| (mapping, compose(mapping), expected)),
+    );
+}
+
+/// Literal header text must be valid in an outgoing HTTP header.
+#[test]
+fn header_values_are_checked() {
+    let compose = |value: &str| {
+        let connect = format!(
+            r#"http: {{GET: "https://example.com/products", headers: [{{name: "x-city", value: "{value}"}}]}}"#
+        );
+        compose_products("", &connect, "")
+    };
+    let error = ErrorMatcher::new().code("INVALID_HEADER");
+    assert_results([
+        ("accent", compose("Orléans"), Some(error.clone())),
+        ("control character", compose(r"Orleans\u0001"), Some(error)),
+        ("plain text", compose("Orleans"), None),
+    ]);
 }

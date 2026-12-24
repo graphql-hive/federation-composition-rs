@@ -5,7 +5,6 @@ use hive_federation_composition::graphql_core::strip_ignored_characters;
 
 mod alternatives;
 mod diagnostics;
-mod open_questions;
 mod paths;
 mod rover;
 mod satisfiability;
