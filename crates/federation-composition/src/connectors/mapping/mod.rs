@@ -11,7 +11,7 @@ pub use super::expand::FieldSet;
 use super::ConnectVersion;
 pub use parser::ParseError;
 pub(crate) use parser::MAX_DEPTH;
-pub use shape::{OutputShape, VariablePath};
+pub use shape::{OutputShape, ShapeError, VariablePath};
 use syntax::{Coalesce, Expr, Head, Literal, Member, Method, Step};
 pub use template::{has_dot_segments, validate_http_origin, StringTemplate, UrlKind, URL_COMPONENT};
 

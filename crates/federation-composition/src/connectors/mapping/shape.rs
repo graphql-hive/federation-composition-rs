@@ -33,6 +33,22 @@ pub enum OutputShape {
     OneOf(Vec<Self>),
 }
 
+/// A mapping whose output cannot be analyzed safely.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ShapeError {
+    /// The expanded mapping exceeded the analysis budget.
+    #[error("mapping is too large to validate")]
+    TooLarge,
+    /// All combinations of the selected objects assign conflicting concrete types.
+    #[error("all spread combinations have conflicting literal __typename values")]
+    ConflictingTypes,
+    /// A comparison in a selection has the wrong number of arguments.
+    #[error("invalid arguments for ->{0}")]
+    InvalidMethod(&'static str),
+}
+
+type ShapeResult = Result<OutputShape, ShapeError>;
+
 /// The properties read from a named Connector variable, without its `$` prefix.
 /// An empty path reads the whole variable; dynamic reads stop at the known prefix.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,10 +60,11 @@ pub struct VariablePath {
 }
 
 impl Selection {
-    /// Analyzes selected output fields, list methods, and distinct `->match` branches.
-    /// Returns [`OutputShape::Unknown`] if the analysis exceeds its node or depth budget.
-    pub fn output_shape(&self) -> OutputShape {
-        self.shape_with_variables(Vec::new(), false).0
+    /// Analyzes known output fields and possible results of list methods, spreads and `->match`.
+    /// Returns an error if the mapping exceeds the analysis budget or all spread combinations
+    /// have conflicting literal `__typename` values.
+    pub fn output_shape(&self) -> Result<OutputShape, ShapeError> {
+        self.infer(Vec::new(), false)
     }
 
     /// Collects the paths that this selection may read from its external variables.
@@ -70,25 +87,23 @@ impl Selection {
         }))
     }
 
-    pub(crate) fn shape_with_variables(
-        &self,
-        variables: Vec<(String, OutputShape)>,
-        early: bool,
-    ) -> (OutputShape, Option<&'static str>) {
+    pub(crate) fn expression_shape(&self, variables: Vec<(String, OutputShape)>, early: bool) -> ShapeResult {
         // v0.1 and v0.2 do not infer method results
         if early && matches!(&self.0, Expr::Path(_, steps, None) if steps.iter().any(|s| matches!(s, Step::Method(..))))
         {
-            return (Unknown, None);
+            return Ok(Unknown);
         }
+        self.infer(variables, false)
+    }
+
+    pub(crate) fn infer(&self, bindings: Vec<(String, OutputShape)>, check_comparisons: bool) -> ShapeResult {
         let mut state = Shapes {
-            invalid_method: None,
-            bindings: variables,
+            check_comparisons,
+            bindings,
             remaining: 10_000,
             selection_depth: 0,
         };
-        let result = shape(&self.0, &Unknown, &Unknown, &mut state);
-        let output = if state.remaining == 0 { Unknown } else { result };
-        (output, state.invalid_method)
+        shape(&self.0, &Unknown, &Unknown, &mut state)
     }
 
     pub(crate) fn maps_from_variable(&self, path: &[String]) -> bool {
@@ -128,23 +143,23 @@ impl Selection {
         external(&self.0, path, false)
     }
 
-    pub(crate) fn legacy_shape(&self) -> OutputShape {
+    pub(crate) fn legacy_shape(&self) -> ShapeResult {
         // legacy selection groups come from syntax, not the result of a method or literal
-        fn group(expr: &Expr) -> OutputShape {
+        fn group(expr: &Expr) -> ShapeResult {
             let (Expr::Fields(members) | Expr::Path(_, _, Some(members))) = expr else {
-                return Unknown;
+                return Ok(Unknown);
             };
             let mut result = Object(IndexMap::new());
             let mut remaining = 10_000;
             for member in members {
-                let child = group(&member.value);
+                let child = group(&member.value)?;
                 let fragment = match &member.name {
                     Some(name) => Object(IndexMap::from([(name.clone(), child)])),
                     None => child,
                 };
-                result = merge_shape(result, fragment, &mut remaining);
+                result = merge_shape(result, fragment, &mut remaining)?;
             }
-            result
+            Ok(result)
         }
         group(&self.0)
     }
@@ -190,7 +205,7 @@ const EXTERNAL_VARIABLES: &[&str] = &[
 ];
 
 struct Shapes {
-    invalid_method: Option<&'static str>,
+    check_comparisons: bool,
     bindings: Vec<(String, OutputShape)>,
     remaining: usize,
     selection_depth: usize,
@@ -198,17 +213,22 @@ struct Shapes {
 
 impl OutputShape {
     // count the expanded tree, not just the syntax that produced it
-    pub(crate) fn charge(&self, remaining: &mut usize, depth: usize) -> bool {
-        if depth > super::MAX_DEPTH || *remaining == 0 {
-            *remaining = 0;
-            return false;
+    pub(crate) fn charge(&self, remaining: &mut usize, depth: usize) -> Result<(), ShapeError> {
+        if depth > super::MAX_DEPTH {
+            return Err(ShapeError::TooLarge);
         }
-        *remaining -= 1;
+        // copied strings and keys can be much larger than the nodes themselves
+        let bytes = match self {
+            StringLiteral(value) => value.len(),
+            Object(fields) => fields.keys().map(String::len).sum(),
+            _ => 0,
+        };
+        *remaining = remaining.checked_sub(1 + bytes / 1024).ok_or(ShapeError::TooLarge)?;
         match self {
-            Object(fields) => fields.values().all(|item| item.charge(remaining, depth + 1)),
+            Object(fields) => fields.values().try_for_each(|item| item.charge(remaining, depth + 1)),
             Array(item) => item.charge(remaining, depth + 1),
-            OneOf(items) => items.iter().all(|item| item.charge(remaining, depth + 1)),
-            _ => true,
+            OneOf(items) => items.iter().try_for_each(|item| item.charge(remaining, depth + 1)),
+            _ => Ok(()),
         }
     }
 
@@ -253,10 +273,7 @@ impl OutputShape {
     }
 }
 
-fn shape(expr: &Expr, at: &OutputShape, dollar: &OutputShape, locals: &mut Shapes) -> OutputShape {
-    if locals.remaining == 0 {
-        return Unknown;
-    }
+fn shape(expr: &Expr, at: &OutputShape, dollar: &OutputShape, locals: &mut Shapes) -> ShapeResult {
     let output = match expr {
         Expr::Literal(value) => match value {
             Literal::Null => Null,
@@ -266,14 +283,17 @@ fn shape(expr: &Expr, at: &OutputShape, dollar: &OutputShape, locals: &mut Shape
             Literal::String(text) => StringLiteral(text.clone()),
         },
         Expr::Array(items) => Array(Box::new(OutputShape::alternatives(
-            items.iter().map(|item| shape(item, at, dollar, locals)),
+            items
+                .iter()
+                .map(|item| shape(item, at, dollar, locals))
+                .collect::<Result<Vec<_>, _>>()?,
         ))),
-        Expr::Fields(fields) => selection_shape(fields, at, locals),
-        Expr::Object(fields) | Expr::LegacyObject(fields) => object_shape(fields, at, dollar, locals),
+        Expr::Fields(fields) => selection_shape(fields, at, locals)?,
+        Expr::Object(fields) | Expr::LegacyObject(fields) => object_shape(fields, at, dollar, locals)?,
         Expr::Coalesce(op, items) => {
             let mut result = Vec::new();
             for (index, item) in items.iter().enumerate() {
-                let found = shape(item, at, dollar, locals);
+                let found = shape(item, at, dollar, locals)?;
                 if index + 1 == items.len() {
                     result.push(found);
                     break;
@@ -310,7 +330,7 @@ fn shape(expr: &Expr, at: &OutputShape, dollar: &OutputShape, locals: &mut Shape
                     .find(|(var, _)| var == name)
                     .map(|(_, value)| value.clone())
                     .unwrap_or(Unknown),
-                Head::Literal(expr) | Head::Expression(expr) => shape(expr, at, dollar, locals),
+                Head::Literal(expr) | Head::Expression(expr) => shape(expr, at, dollar, locals)?,
             };
             for step in steps {
                 result = match step {
@@ -325,100 +345,149 @@ fn shape(expr: &Expr, at: &OutputShape, dollar: &OutputShape, locals: &mut Shape
                                 let assigned = args
                                     .as_deref()
                                     .and_then(|args| args.get(1))
-                                    .map_or_else(|| result.clone(), |expr| shape(expr, &result, dollar, locals));
+                                    .map_or_else(|| Ok(result.clone()), |expr| shape(expr, &result, dollar, locals))?;
                                 locals.bindings.push((name.clone(), assigned));
                             }
                         }
                         result
                     }
                     Step::Method(method, args) => {
-                        method_shape(*method, args.as_deref().unwrap_or_default(), result, dollar, locals)
+                        method_shape(*method, args.as_deref().unwrap_or_default(), result, dollar, locals)?
                     }
                     Step::UnknownMethod(_, _) => Unknown,
                 };
-                if !result.charge(&mut locals.remaining, 0) {
-                    break;
-                }
+                result.charge(&mut locals.remaining, 0)?;
             }
             if let Some(fields) = fields {
-                result = selection_shape(fields, &result, locals);
+                result = selection_shape(fields, &result, locals)?;
             }
             locals.bindings.truncate(start);
             result
         }
     };
-    if output.charge(&mut locals.remaining, 0) {
-        output
-    } else {
-        Unknown
-    }
+    output.charge(&mut locals.remaining, 0)?;
+    Ok(output)
 }
 
-fn selection_shape(fields: &[Member], at: &OutputShape, locals: &mut Shapes) -> OutputShape {
+fn selection_shape(fields: &[Member], at: &OutputShape, locals: &mut Shapes) -> ShapeResult {
     if locals.remaining == 0 || locals.selection_depth >= super::MAX_DEPTH {
-        locals.remaining = 0;
-        return Unknown;
+        return Err(ShapeError::TooLarge);
     }
     locals.selection_depth += 1;
     let output = match at {
-        Array(item) => Array(Box::new(selection_shape(fields, item, locals))),
-        OneOf(shapes) => OutputShape::alternatives(shapes.iter().map(|at| selection_shape(fields, at, locals))),
+        Array(item) => Array(Box::new(selection_shape(fields, item, locals)?)),
+        OneOf(shapes) => OutputShape::alternatives(
+            shapes
+                .iter()
+                .map(|at| selection_shape(fields, at, locals))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
         Missing => Missing,
-        _ => object_shape(fields, at, at, locals),
+        _ => object_shape(fields, at, at, locals)?,
     };
     locals.selection_depth -= 1;
-    output
+    Ok(output)
 }
 
-fn object_shape(fields: &[Member], at: &OutputShape, dollar: &OutputShape, locals: &mut Shapes) -> OutputShape {
+fn object_shape(fields: &[Member], at: &OutputShape, dollar: &OutputShape, locals: &mut Shapes) -> ShapeResult {
     let mut result = Object(IndexMap::new());
     for member in fields {
-        let value = shape(&member.value, at, dollar, locals);
+        let value = shape(&member.value, at, dollar, locals)?;
         let fragment = match &member.name {
             Some(key) if value != Missing => Object(IndexMap::from([(key.clone(), value)])),
             Some(_) => continue,
             None => value,
         };
-        result = merge_shape(result, fragment, &mut locals.remaining);
-        if locals.remaining == 0 {
-            return Unknown;
-        }
+        result = merge_shape(result, fragment, &mut locals.remaining)?;
     }
-    result
+    Ok(result)
 }
 
-fn merge_shape(left: OutputShape, right: OutputShape, remaining: &mut usize) -> OutputShape {
-    match (left, right) {
+// before combining two spreads, keep one object per concrete type instead of a product of arms
+fn fold_objects(items: Vec<OutputShape>) -> Vec<OutputShape> {
+    let mut groups = IndexMap::new();
+    let mut other = Vec::new();
+    for item in items {
+        let Object(fields) = item else {
+            other.push(item);
+            continue;
+        };
+        let name = match fields.get("__typename") {
+            Some(StringLiteral(name)) => Some(name.clone()),
+            None => None,
+            _ => {
+                other.push(Object(fields));
+                continue;
+            }
+        };
+        let (count, group) = groups.entry(name).or_insert_with(|| (0, IndexMap::new()));
+        *count += 1;
+        for (key, value) in fields {
+            group.entry(key).or_insert_with(Vec::new).push(value);
+        }
+    }
+    for (count, group) in groups.into_values() {
+        let mut fields = IndexMap::new();
+        for (key, mut shapes) in group {
+            if shapes.len() < count {
+                shapes.push(Missing);
+            }
+            fields.insert(key, OutputShape::alternatives(shapes));
+        }
+        other.push(Object(fields));
+    }
+    other
+}
+
+fn merge_shape(left: OutputShape, right: OutputShape, remaining: &mut usize) -> ShapeResult {
+    Ok(match (left, right) {
         (Null, _) | (_, Null) => Null,
         (left, Missing) | (Missing, left) | (left, Unknown) | (Unknown, left) => left,
-        (OneOf(a), OneOf(b)) if a.len().saturating_mul(b.len()) > 64 => {
-            // shortcut: drop coverage above 64 combinations, preserve common fields if real mappings hit the cap.
-            Unknown
+        (left @ OneOf(_), right) | (left, right @ OneOf(_)) => {
+            let (items, shared, reverse) = match (left, right) {
+                (OneOf(a), OneOf(b)) => (fold_objects(a), OneOf(fold_objects(b)), false),
+                (OneOf(items), right) => (items, right, false),
+                (left, OneOf(items)) => (items, left, true),
+                _ => unreachable!(),
+            };
+            let mut results = Vec::new();
+            for item in items {
+                shared.charge(remaining, 0)?;
+                let result = if reverse {
+                    merge_shape(shared.clone(), item, remaining)
+                } else {
+                    merge_shape(item, shared.clone(), remaining)
+                };
+                match result {
+                    Err(ShapeError::ConflictingTypes) => continue,
+                    result => results.push(result?),
+                }
+            }
+            if results.is_empty() {
+                return Err(ShapeError::ConflictingTypes);
+            }
+            // batch keys require a single object, even if folding left only one variant
+            match OutputShape::alternatives(results) {
+                object @ Object(_) => OneOf(vec![object]),
+                other => other,
+            }
         }
-        (OneOf(items), right) => OutputShape::alternatives(items.into_iter().map(|item| {
-            if right.charge(remaining, 0) {
-                merge_shape(item, right.clone(), remaining)
-            } else {
-                Unknown
-            }
-        })),
-        (left, OneOf(items)) => OutputShape::alternatives(items.into_iter().map(|item| {
-            if left.charge(remaining, 0) {
-                merge_shape(left.clone(), item, remaining)
-            } else {
-                Unknown
-            }
-        })),
         (Object(mut a), Object(b)) => {
+            if let (Some(StringLiteral(left)), Some(StringLiteral(right))) = (a.get("__typename"), b.get("__typename"))
+            {
+                if left != right {
+                    return Err(ShapeError::ConflictingTypes);
+                }
+            }
             for (key, value) in b {
                 let slot = a.entry(key).or_insert(Missing);
-                *slot = merge_shape(std::mem::replace(slot, Missing), value, remaining);
+                *slot = merge_shape(std::mem::replace(slot, Missing), value, remaining)?;
             }
             Object(a)
         }
-        (Array(a), Array(b)) => Array(Box::new(merge_shape(*a, *b, remaining))),
+        (Array(a), Array(b)) => Array(Box::new(merge_shape(*a, *b, remaining)?)),
         (_, right) => right,
-    }
+    })
 }
 
 fn method_shape(
@@ -427,10 +496,12 @@ fn method_shape(
     at: OutputShape,
     dollar: &OutputShape,
     locals: &mut Shapes,
-) -> OutputShape {
+) -> ShapeResult {
     use Method::*;
-    match method {
-        Echo => args.first().map_or(Missing, |expr| shape(expr, &at, dollar, locals)),
+    Ok(match method {
+        Echo => args
+            .first()
+            .map_or(Ok(Missing), |expr| shape(expr, &at, dollar, locals))?,
         Match => {
             let mut alternatives = Vec::new();
             let mut catch_all = false;
@@ -438,22 +509,24 @@ fn method_shape(
                 let Expr::Array(pair) = arg else { continue };
                 let [pattern, value] = pair.as_slice() else { continue };
                 catch_all |= matches!(pattern, Expr::Path(Head::At, steps, None) if steps.is_empty());
-                alternatives.push(shape(value, &at, dollar, locals));
+                alternatives.push(shape(value, &at, dollar, locals)?);
             }
             if !catch_all {
                 alternatives.push(Missing);
             }
             OutputShape::alternatives(alternatives)
         }
-        Map => args
-            .first()
-            .map_or(Missing, |expr| Array(Box::new(shape(expr, at.item(), dollar, locals)))),
+        Map => match args.first() {
+            Some(expr) => Array(Box::new(shape(expr, at.item(), dollar, locals)?)),
+            None => Missing,
+        },
         Filter => Array(Box::new(at.item().clone())),
         Find | First | Last => match at {
             OneOf(items) => OutputShape::alternatives(
                 items
                     .into_iter()
-                    .map(|item| method_shape(method, args, item, dollar, locals)),
+                    .map(|item| method_shape(method, args, item, dollar, locals))
+                    .collect::<Result<Vec<_>, _>>()?,
             ),
             Array(inner) => *inner,
             StringLiteral(value) if method != Find => {
@@ -481,11 +554,18 @@ fn method_shape(
             ("value".into(), Unknown),
         ])))),
         Eq | Ne | Gt | Gte | Lt | Lte | In | Contains if !method.accepts(Some(args)) => {
-            locals.invalid_method.get_or_insert(method.into());
+            if locals.check_comparisons {
+                return Err(ShapeError::InvalidMethod(method.into()));
+            }
             Missing
         }
         Eq | Ne | Gt | Gte | Lt | Lte | Not | And | Or | In | Contains => Boolean,
-        Add | Sub | Mul | Mod if at == Integer && args.iter().all(|arg| shape(arg, &at, dollar, locals) == Integer) => {
+        Add | Sub | Mul | Mod if at == Integer => {
+            for arg in args {
+                if shape(arg, &at, dollar, locals)? != Integer {
+                    return Ok(Number);
+                }
+            }
             Integer
         }
         Add | Sub | Mul | Div | Mod => Number,
@@ -498,7 +578,7 @@ fn method_shape(
         Split => Array(Box::new(Text)),
         KeysToCamelCase | KeysToCamelCaseDeep => camel_shape(at, method == KeysToCamelCaseDeep),
         JsonParse => Unknown,
-    }
+    })
 }
 
 fn camel_shape(shape: OutputShape, deep: bool) -> OutputShape {

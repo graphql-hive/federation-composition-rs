@@ -167,6 +167,21 @@ fn several_spreads_can_name_a_type() {
     ]);
 }
 
+#[test]
+fn impossible_spread_combinations_are_invalid() {
+    let result = compose_item(
+        "Product",
+        r#"... $ { __typename: $("Book") } ... $ { __typename: $("Film") }"#,
+        "union Product = Book | Film type Book { id: ID } type Film { id: ID }",
+    );
+    assert_errors_equal(
+        result,
+        &[ErrorMatcher::new()
+            .code("INVALID_SELECTION")
+            .message_containing("conflicting literal __typename")],
+    );
+}
+
 /// A non-null default makes a nullable input usable where the mapping must return a value.
 #[test]
 fn a_default_replaces_a_nullable_value() {

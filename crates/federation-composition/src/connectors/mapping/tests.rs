@@ -90,7 +90,7 @@ fn bounded_parser_nesting() {
 }
 
 #[test]
-fn shapes_beyond_the_analysis_budget_are_unknown() {
+fn shapes_beyond_the_analysis_budget_report_the_limit() {
     let echo = "->echo([@])".repeat(40);
     let array = format!("{}1{}", "[".repeat(20), "]".repeat(20));
     for text in [
@@ -102,7 +102,7 @@ fn shapes_beyond_the_analysis_budget_are_unknown() {
         ),
     ] {
         let selection = Selection::parse(&text, V0_4).unwrap();
-        assert_eq!(selection.output_shape(), OutputShape::Unknown, "{text}");
+        assert_eq!(selection.output_shape(), Err(ShapeError::TooLarge), "{text}");
     }
 }
 
@@ -117,7 +117,10 @@ fn template_expressions_end_at_the_first_brace_outside_strings_and_comments() {
         ("{$( # ' \n 'a}b')}", vec!["a}b"]),
     ] {
         let template = StringTemplate::parse(source, V0_4).unwrap();
-        let shapes: Vec<_> = template.expressions().map(Selection::output_shape).collect();
+        let shapes: Vec<_> = template
+            .expressions()
+            .map(|selection| selection.output_shape().unwrap())
+            .collect();
         let expected: Vec<_> = expected
             .into_iter()
             .map(|text| OutputShape::StringLiteral(text.into()))
@@ -155,7 +158,11 @@ fn selection_shapes_keep_known_fields_and_alternatives() {
         ("null ?? $->match([1, true], [@, null])", OneOf(vec![Boolean, Null])),
         ("[@, null]", Array(Box::new(OneOf(vec![Unknown, Null])))),
     ] {
-        assert_eq!(Selection::parse(text, V0_4).unwrap().output_shape(), expected, "{text}");
+        assert_eq!(
+            Selection::parse(text, V0_4).unwrap().output_shape().unwrap(),
+            expected,
+            "{text}"
+        );
     }
 }
 
@@ -174,7 +181,26 @@ fn calls_with_too_many_arguments_have_no_shape() {
         "lte",
     ] {
         let selection = Selection::parse(&format!("$->{method}(true, false)"), V0_4).unwrap();
-        assert_eq!(selection.output_shape(), OutputShape::Missing, "{method}");
+        assert_eq!(selection.output_shape().unwrap(), OutputShape::Missing, "{method}");
+    }
+}
+
+#[test]
+fn independent_spreads_keep_optional_fields_without_enumerating_every_combination() {
+    use OutputShape::*;
+    let text: String = (0..20)
+        .map(|i| format!("... k{i}->match([1, $ {{ f{i} }}], [@, {{}}]) "))
+        .collect();
+    let shape = Selection::parse(&text, V0_4).unwrap().output_shape().unwrap();
+    let OneOf(arms) = shape else {
+        panic!("expected alternatives")
+    };
+    let [Object(fields)] = arms.as_slice() else {
+        panic!("expected one folded object")
+    };
+    assert_eq!(fields.len(), 20);
+    for field in fields.values() {
+        assert!(matches!(field, OneOf(items) if items.contains(&Missing) && items.contains(&Unknown)));
     }
 }
 
@@ -185,7 +211,7 @@ fn selection_shapes_keep_abstract_branches_separate() {
         "$.items->map(@ { id ... medium->match(['audio', {__typename: 'Recording' minutes}], ['paper', {__typename: 'Book' author { name }}], [@, null]) })",
         V0_4,
     ).unwrap();
-    let Array(item) = selection.output_shape() else {
+    let Array(item) = selection.output_shape().unwrap() else {
         panic!("expected an array shape");
     };
     let OneOf(variants) = *item else {

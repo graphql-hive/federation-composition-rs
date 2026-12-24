@@ -148,7 +148,9 @@ impl Context<'_> {
         for (path, indexed) in paths {
             self.variable(&path, argument, code, indexed, &mut inputs)?;
         }
-        let (shape, _) = selection.shape_with_variables(inputs.into_iter().collect(), early);
+        let shape = selection
+            .expression_shape(inputs.into_iter().collect(), early)
+            .map_err(|reason| Diagnostic::new(code, argument, reason.to_string()))?;
         if selection.is_empty() || !compatible(argument, &shape) {
             return Err(Diagnostic::new(code, argument, format!("expected {expected}")));
         }

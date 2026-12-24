@@ -130,7 +130,13 @@ pub(super) fn check(
             continue;
         }
         let location = Location::Connector(index, connector.position.clone());
-        let shape = connector.selection.output_shape();
+        let shape = match connector.selection.output_shape() {
+            Ok(shape) => shape,
+            Err(error) => {
+                errors.push(Diagnostic::new("INVALID_SELECTION", "selection", error.to_string()).at(location));
+                continue;
+            }
+        };
         if variable == "batch" {
             let mut missing = BTreeSet::new();
             'paths: for path in &required {

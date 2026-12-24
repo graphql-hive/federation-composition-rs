@@ -185,7 +185,7 @@ impl Service<'_> {
         } else {
             parent
         };
-        let shape = connector.selection.output_shape();
+        let shape = connector.selection.output_shape().map_err(|error| error.to_string())?;
         let coverage = self.add_output(output, &shape)?;
         if let Some(field) = &connector.position.field_name {
             let parent_type = self.schema.types.get_mut(parent).unwrap();
@@ -336,7 +336,7 @@ impl Service<'_> {
                         };
                         for alternative in alternatives {
                             let member = source.output_member(name, alternative)?;
-                            if !item.charge(&mut self.remaining, 0) {
+                            if item.charge(&mut self.remaining, 0).is_err() {
                                 return Err("abstract output exceeds the shape limit".into());
                             }
                             by_member.entry(member).or_default().push(item.clone());
@@ -350,7 +350,7 @@ impl Service<'_> {
                                 .collect(),
                         );
                         for member in source.implementers(name) {
-                            if !stub.charge(&mut self.remaining, 0) {
+                            if stub.charge(&mut self.remaining, 0).is_err() {
                                 return Err("abstract output exceeds the shape limit".into());
                             }
                             by_member.entry(member).or_default().push(stub.clone());

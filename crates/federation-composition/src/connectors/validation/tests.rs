@@ -337,6 +337,30 @@ fn match_without_a_catch_all_can_be_missing() {
 }
 
 #[test]
+fn analysis_limits_identify_the_mapping_in_every_version() {
+    let large = "id ".repeat(10_001);
+    let array = format!("$([{}])", vec!["1"; 10_001].join(","));
+    let mut schema = items();
+    for version in [V0_1, V0_2, V0_3, V0_4] {
+        schema.version = version;
+        let input = directives(json!({"http":{"GET":"https://a", "body":array}, "selection":large}));
+        let diagnostics = validate(&schema, input).diagnostics;
+        let found: Vec<_> = diagnostics.iter().map(|d| (d.code, d.argument.as_deref())).collect();
+        assert_eq!(
+            found,
+            [
+                ("INVALID_BODY", Some("http.body")),
+                ("INVALID_SELECTION", Some("selection"))
+            ],
+            "{version:?}"
+        );
+        for error in diagnostics {
+            assert!(error.message.contains("too large to validate"), "{error}");
+        }
+    }
+}
+
+#[test]
 fn path_rejects_unknown_and_nullable_segments() {
     let mut schema = schema();
     schema
@@ -787,6 +811,13 @@ fn batch_keys_are_read_from_each_response() {
         "name id: $context.id->as($v)->echo($v)",
     ] {
         assert_eq!(codes(&schema, batch(mapping)), ["CONNECTORS_NON_ROOT_BATCH_KEY"]);
+    }
+    for selection in [
+        "id ... kind->match(['a', $ { name }])",
+        "id ... kind->match(['a', $ { name }], [@, {}])",
+        "id ... kind->match(['a', $ { name }], [@, {}]) ... flag->match([1, $ { name }], [@, {}])",
+    ] {
+        assert_eq!(codes(&schema, batch(selection)), ["CONNECTORS_UNRESOLVED_FIELD"]);
     }
     assert!(codes(&schema, batch("name id: $.key")).is_empty());
     assert!(codes(&schema, batch("name id: $.key->as($v)->echo($v)")).is_empty());

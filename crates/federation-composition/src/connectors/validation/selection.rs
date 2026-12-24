@@ -16,9 +16,6 @@ impl SubgraphSchema {
             seen.push((parent.into(), name.into()));
             split_type_ref(&definition.ty).0
         } else {
-            if !connector.selection.has_group() {
-                return Ok(());
-            }
             if self.kind(parent) != Some(TypeKind::Object) {
                 return Err(Diagnostic::new(
                     "GRAPHQL_ERROR",
@@ -29,23 +26,27 @@ impl SubgraphSchema {
             parent
         };
         let legacy = self.version != ConnectVersion::V0_4;
-        if self.kind(output) != Some(TypeKind::Object)
-            && (legacy || !matches!(self.kind(output), Some(TypeKind::Interface | TypeKind::Union)))
-        {
+        let validate = (field.is_some() || connector.selection.has_group())
+            && match self.kind(output) {
+                Some(TypeKind::Object) => true,
+                Some(TypeKind::Interface | TypeKind::Union) => !legacy,
+                _ => false,
+            };
+        // expansion uses the inferred shape even when validation uses legacy selection groups
+        let invalid = |error: crate::connectors::mapping::ShapeError| {
+            Diagnostic::new("INVALID_SELECTION", "selection", error.to_string())
+        };
+        let shape = connector
+            .selection
+            .infer(Vec::new(), validate && !legacy)
+            .map_err(invalid)?;
+        if !validate {
             return Ok(());
         }
-        let shape = if self.version == ConnectVersion::V0_4 {
-            let (shape, invalid_method) = connector.selection.shape_with_variables(Vec::new(), false);
-            if let Some(name) = invalid_method {
-                return Err(Diagnostic::new(
-                    "INVALID_SELECTION",
-                    "selection",
-                    format!("invalid arguments for ->{name}"),
-                ));
-            }
-            shape
+        let shape = if legacy {
+            connector.selection.legacy_shape().map_err(invalid)?
         } else {
-            connector.selection.legacy_shape()
+            shape
         };
         self.walk_selection(output, &shape, &mut path, seen)?;
         if field.is_some() && parent == output {
