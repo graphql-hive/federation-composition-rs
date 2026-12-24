@@ -7,7 +7,7 @@ mod template;
 #[cfg(test)]
 mod tests;
 
-pub use super::expand::FieldSet;
+pub use super::expand::{output_items, FieldSet};
 use super::ConnectVersion;
 pub use parser::ParseError;
 pub(crate) use parser::MAX_DEPTH;

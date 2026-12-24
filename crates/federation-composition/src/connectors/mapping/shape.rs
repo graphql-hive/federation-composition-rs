@@ -68,9 +68,25 @@ impl Selection {
         self.infer(Vec::new(), false, false)
     }
 
+    /// Returns the argument name when the expression reads `$args.name` directly.
+    pub fn direct_argument(&self) -> Option<&str> {
+        if let Expr::Path(Head::Variable(name), steps, None) = &self.0 {
+            if let [Step::Key(key)] = steps.as_slice() {
+                return (name == "args").then_some(key);
+            }
+        }
+        None
+    }
+
     /// Collects the paths that this selection may read from its external variables.
     pub fn variable_paths(&self) -> BTreeSet<VariablePath> {
         self.reads(ReadMode::Dependencies).paths
+    }
+
+    /// Collects event inputs, including unrecognized variables. For channel templates,
+    /// the empty variable name identifies reads of the unavailable event payload.
+    pub fn event_variable_paths(&self, channel: bool) -> BTreeSet<VariablePath> {
+        self.reads(ReadMode::Event { channel }).paths
     }
 
     pub(crate) fn selection_inputs(&self) -> BTreeSet<VariablePath> {
@@ -182,10 +198,11 @@ impl Selection {
             ..Reads::default()
         };
         // the implicit response body has no variable name
-        let root = (mode != ReadMode::Dependencies).then(|| VariablePath {
-            variable: String::new(),
-            path: Vec::new(),
-        });
+        let root =
+            (!matches!(mode, ReadMode::Dependencies | ReadMode::Event { channel: false })).then(|| VariablePath {
+                variable: String::new(),
+                path: Vec::new(),
+            });
         let result = reads.expr(&self.0, &root, &root);
         reads.record(result);
         while let Some(observed) = reads.observed.pop_last() {
@@ -688,6 +705,9 @@ impl Method {
 enum ReadMode {
     #[default]
     Dependencies,
+    Event {
+        channel: bool,
+    },
     Selection,
     Expression {
         early: bool,

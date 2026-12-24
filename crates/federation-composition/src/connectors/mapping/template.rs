@@ -127,7 +127,7 @@ impl StringTemplate {
     }
 
     /// Iterates over the embedded selections in order of appearance.
-    pub(crate) fn expressions(&self) -> impl Iterator<Item = &Selection> {
+    pub fn expressions(&self) -> impl Iterator<Item = &Selection> {
         self.expressions_with_offsets().map(|(_, selection)| selection)
     }
 
