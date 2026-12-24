@@ -144,6 +144,21 @@ fn method_arguments_are_type_checked() {
     );
 }
 
+/// Reading an input field with `->get` keeps its type, like `$args.filter.label` does.
+#[test]
+fn get_keeps_the_type_of_an_input_field() {
+    let types = "input Filter { label: String! range: Range! } input Range { unit: String! }";
+    let cases = [
+        r#"errors: {message: "$args.filter->get('label')"}"#,
+        r#"errors: {message: "$args.filter->get('range').unit"}"#,
+        r#"errors: {extensions: "$args.filter->get('range')"}"#,
+    ];
+    assert_results(cases.map(|errors| {
+        let connect = format!(r#"http: {{GET: "https://example.com"}}, {errors}"#);
+        (errors, compose_products("(filter: Filter!)", &connect, types), None)
+    }));
+}
+
 /// Literal header text must be valid in an outgoing HTTP header.
 #[test]
 fn header_values_are_checked() {

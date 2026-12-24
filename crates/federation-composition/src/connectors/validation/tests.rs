@@ -223,7 +223,7 @@ fn expression_methods_check_literal_arguments_since_v03() {
         ("gte(null)", "gte(-1)"),
         ("lt([])", "lt(1.5)"),
         ("lte({x: 1})", "lte('z')"),
-        ("get(false)", "get('x')"),
+        ("get(false)", "get(0)"),
         ("get(1.5)", "get(-1)"),
         ("joinNotNull(1)", "joinNotNull(',')"),
         ("split(',', false)", "split(',', 1)"),

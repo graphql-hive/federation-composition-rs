@@ -836,7 +836,7 @@ impl Reads {
                 path.path.push("0".into());
                 path
             }),
-            (Some(Get), [Expr::Literal(Literal::String(key)), ..]) if self.mode == ReadMode::Dependencies => {
+            (Some(Get), [Expr::Literal(Literal::String(key)), ..]) if self.mode != ReadMode::Selection => {
                 path.map(|mut path| {
                     path.path.push(key.clone());
                     path
