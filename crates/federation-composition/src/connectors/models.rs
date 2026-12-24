@@ -5,7 +5,8 @@ use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
 
 use crate::connectors::{
-    mapping::{ParseError, Selection, StringTemplate, UrlKind},
+    mapping::{__internal::Part, ParseError, Selection, StringTemplate, UrlKind},
+    validation::Context,
     Argument, ConnectVersion,
 };
 
@@ -114,7 +115,7 @@ impl Connector {
             crate::connectors::validation::check_connector_id(id.as_str().unwrap_or_default())?;
         }
         let args: ConnectArguments = decode_args(arguments.0)?;
-        let http = args.http.map(ConnectHttpArguments::validate).transpose()?;
+        let http = args.http.map(|http| http.validate(version)).transpose()?;
         if http.is_none() && version != ConnectVersion::V0_4 {
             return Err(Diagnostic::new(
                 "HTTP_OMITTED_REQUIRES_V0_4",
@@ -158,27 +159,30 @@ impl Connector {
     }
 
     pub(crate) fn compile_for_validation(
-        version: ConnectVersion,
-        position: ConnectorPosition,
+        context: &Context<'_>,
         arguments: Value,
         source_error: Option<Diagnostic>,
-    ) -> Result<Self, Vec<Diagnostic>> {
-        if arguments.get("http").is_none() && version != ConnectVersion::V0_4 {
-            return Err(vec![Diagnostic::new(
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> Option<Self> {
+        let version = context.schema.version;
+        let has_http = arguments.get("http").is_some();
+        if !has_http && version != ConnectVersion::V0_4 {
+            diagnostics.push(Diagnostic::new(
                 "HTTP_OMITTED_REQUIRES_V0_4",
                 "http",
                 "http is required before connect v0.4",
-            )]);
+            ));
+            return None;
         }
-        let mut diagnostics = explicit_nulls(&arguments);
+        diagnostics.extend(explicit_nulls(&arguments));
         let mut methods = ["GET", "POST", "PUT", "PATCH", "DELETE"]
             .into_iter()
             .filter_map(|name| arguments["http"].get(name));
         let null_method = methods.next().is_some_and(Value::is_null);
         let multiple_methods = methods.next().is_some();
-        let args: ConnectArguments = decode_args(arguments).map_err(|err| vec![err])?;
+        let args: ConnectArguments = collect_error(diagnostics, decode_args(arguments))?;
         let selection = collect_error(
-            &mut diagnostics,
+            diagnostics,
             parse_selection(version, "selection", &args.selection).and_then(|s| {
                 if s.is_empty() {
                     Err(Diagnostic::new(
@@ -196,13 +200,10 @@ impl Connector {
             diagnostics.push(error);
         } else if let Some(mut raw) = args.http {
             let body = collect_error(
-                &mut diagnostics,
+                diagnostics,
                 parse_optional_selection(version, "http.body", raw.body.take()),
             );
-            let headers = collect_error(
-                &mut diagnostics,
-                validate_headers(std::mem::take(&mut raw.headers), false).and_then(|h| compile_headers(version, h)),
-            );
+            let headers = context.headers(std::mem::take(&mut raw.headers), diagnostics);
             let request = if multiple_methods {
                 Err(Diagnostic::new(
                     "MULTIPLE_HTTP_METHODS",
@@ -212,33 +213,33 @@ impl Connector {
             } else if null_method {
                 Err(Diagnostic::new("GRAPHQL_ERROR", "http", "expected a URL string"))
             } else {
-                raw.validate()
+                raw.validate(version)
                     .and_then(|request| request.compile(version, args.source.is_some(), true))
             };
-            http = collect_error(&mut diagnostics, request);
+            http = collect_error(diagnostics, request);
             if let Some(request) = &mut http {
                 request.body = body.flatten();
-                request.headers = headers.unwrap_or_default();
+                request.headers = headers;
             }
         }
-        let errors = collect_error(&mut diagnostics, compile_errors(version, args.errors));
+        let errors = collect_error(diagnostics, compile_errors(version, args.errors));
         let is_success = collect_error(
-            &mut diagnostics,
+            diagnostics,
             parse_optional_selection(version, "isSuccess", args.is_success),
         );
-        if !diagnostics.is_empty() {
-            return Err(diagnostics);
+        if has_http && http.is_none() {
+            return None;
         }
-        Ok(Self {
-            position,
+        Some(Self {
+            position: context.position?.clone(),
             id: args.id,
             source: args.source,
-            selection: selection.unwrap(),
+            selection: selection?,
             entity: args.entity.unwrap_or_default(),
             http,
             batch: args.batch,
-            errors: errors.flatten(),
-            is_success: is_success.flatten(),
+            errors: errors?,
+            is_success: is_success?,
         })
     }
 
@@ -338,7 +339,7 @@ struct SourceHttpArguments {
     path: Option<String>,
     query_params: Option<String>,
     #[serde(default, deserialize_with = "deserialize_headers")]
-    headers: Vec<HeaderArguments>,
+    headers: Vec<Value>,
 }
 
 /// The HTTP methods supported by `@connect`.
@@ -391,7 +392,7 @@ struct RawConnectHttp {
     path: Option<String>,
     query_params: Option<String>,
     body: Option<String>,
-    headers: Vec<RawHeader>,
+    headers: Vec<Header>,
 }
 
 #[derive(Deserialize)]
@@ -411,7 +412,7 @@ struct ConnectHttpArguments {
     query_params: Option<String>,
     body: Option<String>,
     #[serde(default, deserialize_with = "deserialize_headers")]
-    headers: Vec<HeaderArguments>,
+    headers: Vec<Value>,
 }
 
 /// A request header declared by a connector or source.
@@ -430,16 +431,6 @@ pub enum HeaderValue {
     From(HeaderName),
     /// Renders a value template.
     Value(StringTemplate),
-}
-
-struct RawHeader {
-    name: HeaderName,
-    value: RawHeaderValue,
-}
-
-enum RawHeaderValue {
-    From(HeaderName),
-    Value(String),
 }
 
 #[derive(Deserialize)]
@@ -483,15 +474,15 @@ pub fn is_static_header(name: &HeaderName) -> bool {
     matches!(name.as_str(), "content-type" | "accept" | "host")
 }
 
-fn deserialize_headers<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<HeaderArguments>, D::Error> {
+fn deserialize_headers<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Value>, D::Error> {
     let value = Value::deserialize(deserializer)?;
     if value.is_null() {
         return Ok(Vec::new());
     }
-    match value {
-        Value::Array(headers) => headers.into_iter().map(decode_object).collect(),
-        value => decode_object(value).map(|header| vec![header]),
-    }
+    Ok(match value {
+        Value::Array(headers) => headers,
+        value => vec![value],
+    })
 }
 
 fn decode_object<T: DeserializeOwned, E: serde::de::Error>(value: Value) -> Result<T, E> {
@@ -589,68 +580,49 @@ fn explicit_nulls(args: &Value) -> Vec<Diagnostic> {
                 "http.headers",
                 "expected header declarations",
             ));
-        } else {
-            for (index, header) in headers
-                .as_array()
-                .map_or(std::slice::from_ref(headers), Vec::as_slice)
-                .iter()
-                .enumerate()
-            {
-                if header.get("from").is_some()
-                    && header.get("value").is_some()
-                    && (header["from"].is_null() || header["value"].is_null())
-                {
-                    diagnostics.push(Diagnostic::new(
-                        "INVALID_HEADER",
-                        &format!("http.headers[{index}]"),
-                        "specify only one of from or value",
-                    ));
-                }
-            }
         }
     }
     diagnostics
 }
 
 impl Source {
-    pub(crate) fn compile_for_validation(version: ConnectVersion, arguments: Value) -> Result<Self, Vec<Diagnostic>> {
-        let mut diagnostics = explicit_nulls(&arguments);
-        let args: SourceArguments = decode_args(arguments).map_err(|err| vec![err])?;
+    pub(crate) fn compile_for_validation(
+        context: &Context<'_>,
+        arguments: Value,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> Option<Self> {
+        let version = context.schema.version;
+        diagnostics.extend(explicit_nulls(&arguments));
+        let args: SourceArguments = collect_error(diagnostics, decode_args(arguments))?;
         let base_url = collect_error(
-            &mut diagnostics,
+            diagnostics,
             StringTemplate::parse(&args.http.base_url, version)
                 .map_err(|err| Diagnostic::parse("INVALID_URL", "http.baseURL", err)),
         );
         let path = collect_error(
-            &mut diagnostics,
+            diagnostics,
             parse_optional_selection(version, "http.path", args.http.path),
         );
         let query_params = collect_error(
-            &mut diagnostics,
+            diagnostics,
             parse_optional_selection(version, "http.queryParams", args.http.query_params),
         );
-        let headers = collect_error(
-            &mut diagnostics,
-            validate_headers(args.http.headers, false).and_then(|h| compile_headers(version, h)),
-        );
-        let errors = collect_error(&mut diagnostics, compile_errors(version, args.errors));
+        let headers = context.headers(args.http.headers, diagnostics);
+        let errors = collect_error(diagnostics, compile_errors(version, args.errors));
         let is_success = collect_error(
-            &mut diagnostics,
+            diagnostics,
             parse_optional_selection(version, "isSuccess", args.is_success),
         );
-        if !diagnostics.is_empty() {
-            return Err(diagnostics);
-        }
-        Ok(Self {
+        Some(Self {
             name: args.name,
             http: SourceHttp {
-                base_url: base_url.unwrap(),
-                path: path.flatten(),
-                query_params: query_params.flatten(),
-                headers: headers.unwrap(),
+                base_url: base_url?,
+                path: path?,
+                query_params: query_params?,
+                headers,
             },
-            errors: errors.flatten(),
-            is_success: is_success.flatten(),
+            errors: errors?,
+            is_success: is_success?,
         })
     }
 
@@ -658,14 +630,14 @@ impl Source {
     /// Applies Hive Router's additional header restrictions before parsing source templates.
     pub fn compile(version: ConnectVersion, arguments: Argument) -> Result<Self, Diagnostic> {
         let args: SourceArguments = decode_args(arguments.0)?;
-        let headers = validate_headers(args.http.headers, true)?;
+        let headers = compile_headers(version, args.http.headers, true).collect::<Result<_, _>>()?;
         Ok(Source {
             name: args.name,
             http: SourceHttp {
                 base_url: parse_url(version, "http.baseURL", &args.http.base_url, UrlKind::Source)?,
                 path: parse_optional_selection(version, "http.path", args.http.path)?,
                 query_params: parse_optional_selection(version, "http.queryParams", args.http.query_params)?,
-                headers: compile_headers(version, headers)?,
+                headers,
             },
             errors: compile_errors(version, args.errors)?,
             is_success: parse_optional_selection(version, "isSuccess", args.is_success)?,
@@ -674,9 +646,9 @@ impl Source {
 }
 
 impl ConnectHttpArguments {
-    fn validate(self) -> Result<RawConnectHttp, Diagnostic> {
+    fn validate(self, version: ConnectVersion) -> Result<RawConnectHttp, Diagnostic> {
         use ConnectorHttpMethod::*;
-        let headers = validate_headers(self.headers, true)?;
+        let headers = compile_headers(version, self.headers, true).collect::<Result<_, _>>()?;
         let mut methods = [
             (Get, self.get),
             (Post, self.post),
@@ -726,7 +698,7 @@ impl RawConnectHttp {
             path: parse_optional_selection(version, "http.path", self.path)?,
             query_params: parse_optional_selection(version, "http.queryParams", self.query_params)?,
             body: parse_optional_selection(version, "http.body", self.body)?,
-            headers: compile_headers(version, self.headers)?,
+            headers: self.headers,
         })
     }
 }
@@ -742,54 +714,48 @@ fn compile_errors(version: ConnectVersion, errors: Option<ErrorsArguments>) -> R
         .transpose()
 }
 
-fn validate_headers(headers: Vec<HeaderArguments>, runtime: bool) -> Result<Vec<RawHeader>, Diagnostic> {
-    headers
-        .into_iter()
-        .enumerate()
-        .map(|(index, header)| {
-            let invalid = |field: &str, reason| {
-                Diagnostic::new("INVALID_HEADER", &format!("http.headers[{index}]{field}"), reason)
-            };
-            let name = HeaderName::try_from(header.name).map_err(|_| invalid(".name", "invalid header name"))?;
-            if is_transport_header(&name) && (runtime || name != "proxy-connection") {
-                return Err(invalid(".name", "header is reserved for the HTTP transport"));
+pub(super) fn compile_headers(
+    version: ConnectVersion,
+    headers: Vec<Value>,
+    runtime: bool,
+) -> impl Iterator<Item = Result<Header, Diagnostic>> {
+    headers.into_iter().enumerate().map(move |(index, raw)| {
+        let invalid =
+            |field: &str, reason| Diagnostic::new("INVALID_HEADER", &format!("http.headers[{index}]{field}"), reason);
+        if raw.get("from").is_some() && raw.get("value").is_some() {
+            return Err(invalid("", "specify only one of from or value"));
+        }
+        if !raw["name"].is_string() {
+            return Err(invalid(".name", "expected a header name string"));
+        }
+        let header: HeaderArguments =
+            serde_json::from_value(raw).map_err(|_| invalid("", "invalid header declaration"))?;
+        let name = HeaderName::try_from(header.name).map_err(|_| invalid(".name", "invalid header name"))?;
+        if is_transport_header(&name) && (runtime || name != "proxy-connection") {
+            return Err(invalid(".name", "header is reserved for the HTTP transport"));
+        }
+        let value = match (header.from, header.value) {
+            (Some(from), None) => {
+                if is_static_header(&name) {
+                    return Err(invalid(".from", "header does not support from"));
+                }
+                HeaderValue::From(HeaderName::try_from(from).map_err(|_| invalid(".from", "invalid from header name"))?)
             }
-            let value = match (header.from, header.value) {
-                (Some(from), None) => {
-                    if is_static_header(&name) {
-                        return Err(invalid(".from", "header does not support from"));
+            (None, Some(value)) => {
+                let template = StringTemplate::parse(&value, version).map_err(|error| {
+                    Diagnostic::parse("INVALID_HEADER", &format!("http.headers[{index}].value"), error)
+                })?;
+                for part in template.parts() {
+                    if let Part::Text(text) = part {
+                        http::HeaderValue::try_from(text).map_err(|_| invalid(".value", "invalid header value"))?;
                     }
-                    RawHeaderValue::From(
-                        HeaderName::try_from(from).map_err(|_| invalid(".from", "invalid from header name"))?,
-                    )
                 }
-                (None, Some(value)) => RawHeaderValue::Value(value),
-                _ => return Err(invalid("", "header requires exactly one of from or value")),
-            };
-            Ok(RawHeader { name, value })
-        })
-        .collect()
-}
-
-fn compile_headers(version: ConnectVersion, headers: Vec<RawHeader>) -> Result<Vec<Header>, Diagnostic> {
-    headers
-        .into_iter()
-        .enumerate()
-        .map(|(index, header)| {
-            let value = match header.value {
-                RawHeaderValue::From(name) => HeaderValue::From(name),
-                RawHeaderValue::Value(value) => {
-                    HeaderValue::Value(StringTemplate::parse(&value, version).map_err(|error| {
-                        Diagnostic::parse("INVALID_HEADER", &format!("http.headers[{index}].value"), error)
-                    })?)
-                }
-            };
-            Ok(Header {
-                name: header.name,
-                value,
-            })
-        })
-        .collect()
+                HeaderValue::Value(template)
+            }
+            _ => return Err(invalid("", "header requires exactly one of from or value")),
+        };
+        Ok(Header { name, value })
+    })
 }
 
 fn parse_selection(version: ConnectVersion, argument: &str, value: &str) -> Result<Selection, Diagnostic> {
@@ -997,6 +963,8 @@ mod tests {
         };
         for header in [
             json!({"name": "Accept-Encoding", "value": "gzip"}),
+            json!({"name": "x", "value": "Orléans"}),
+            json!({"name": null, "value": "ok"}),
             json!({"name": "host", "from": "x-host"}),
         ] {
             assert_eq!(compile(header).unwrap_err().code, "INVALID_HEADER");

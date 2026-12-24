@@ -70,6 +70,32 @@ fn a_header_without_a_name_is_an_invalid_header() {
     );
 }
 
+#[test]
+fn header_errors_include_the_index_for_sources_and_single_headers() {
+    let body = r#"
+        @connect__source(name: "api", http: {baseURL: "https://example.com", headers: [
+          {name: null, value: "value"}
+          {name: 12, from: "x"}
+          {name: "x-city", value: "Orléans"}
+          {name: "x-id", value: "{$args.id}"}
+        ]})
+        type Query {
+          price: Int @connect(source: "api", http: {GET: "/price", headers: {name: INVALID, value: "x"}}, selection: "$")
+        }
+    "#;
+    let error = |path: &str| ErrorMatcher::new().code("INVALID_HEADER").message_containing(path);
+    assert_errors_equal(
+        compose_services(&[connector("v2.13", "v0.4", "", body)], None),
+        &[
+            error("http.headers[0].name"),
+            error("http.headers[1].name"),
+            error("http.headers[2].value"),
+            error("http.headers[3].value"),
+            error("`@connect` on `Query.price`: http.headers[0].name"),
+        ],
+    );
+}
+
 /// A group selection on a field of an unknown type identifies the missing type.
 #[test]
 fn a_misspelled_type_is_named() {
@@ -130,5 +156,6 @@ fn header_values_are_checked() {
         ("accent", compose("Orléans"), Some(error.clone())),
         ("control character", compose(r"Orleans\u0001"), Some(error)),
         ("plain text", compose("Orleans"), None),
+        ("template whitespace", compose(r"Or\nle\tans"), None),
     ]);
 }

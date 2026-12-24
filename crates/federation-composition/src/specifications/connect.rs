@@ -449,6 +449,8 @@ fn arguments(directive: &Directive, definitions: &[Definition]) -> Result<Argume
                     .collect::<Result<_, GraphQLError>>()?,
             ),
             Value::Null(_) => Json::Null,
+            // let header validation report the index instead of aborting the directive
+            Value::Enum(_) | Value::Variable(_) if code == "INVALID_HEADER" => Json::Null,
             Value::Enum(_) | Value::Variable(_) => return Err(invalid()),
         })
     }

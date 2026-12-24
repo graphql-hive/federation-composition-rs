@@ -3,20 +3,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::connectors::{
     mapping::{OutputShape, Selection, StringTemplate, VariablePath},
     schema::{split_type_ref, TypeKind, TypeWrapper},
-    ConnectVersion, Connector, Diagnostic, Errors, Header, HeaderValue, Source, SubgraphSchema,
+    ConnectVersion, Connector, ConnectorPosition, Diagnostic, Errors, Header, HeaderValue, Source, SubgraphSchema,
 };
 use OutputShape::*;
 
-pub(super) struct Context<'a> {
+pub(crate) struct Context<'a> {
     pub schema: &'a SubgraphSchema,
-    pub connector: Option<&'a Connector>,
+    pub position: Option<&'a ConnectorPosition>,
 }
 
 impl Context<'_> {
     pub fn source(&self, source: &Source, errors: &mut Vec<Diagnostic>) {
         let http = &source.http;
         self.template("http.baseURL", &http.base_url, errors);
-        self.properties(&http.path, &http.query_params, &http.headers, errors);
+        self.properties(&http.path, &http.query_params, errors);
         self.response(&source.errors, &source.is_success, errors);
     }
 
@@ -50,7 +50,7 @@ impl Context<'_> {
                 errors.extend(self.expression("http.body", body).err());
             }
             self.template(&format!("http.{}", http::Method::from(http.method)), &http.url, errors);
-            self.properties(&http.path, &http.query_params, &http.headers, errors);
+            self.properties(&http.path, &http.query_params, errors);
         } else {
             for name in ["", "status", "response"] {
                 if paths.iter().any(|p| p.variable == name) {
@@ -83,23 +83,36 @@ impl Context<'_> {
         }
     }
 
-    fn properties(
-        &self,
-        path: &Option<Selection>,
-        query: &Option<Selection>,
-        headers: &[Header],
-        errors: &mut Vec<Diagnostic>,
-    ) {
+    fn properties(&self, path: &Option<Selection>, query: &Option<Selection>, errors: &mut Vec<Diagnostic>) {
         for (argument, selection) in [("http.path", path), ("http.queryParams", query)] {
             if let Some(selection) = selection {
                 errors.extend(self.expression(argument, selection).err());
             }
         }
-        for (index, header) in headers.iter().enumerate() {
-            if let HeaderValue::Value(value) = &header.value {
-                self.template(&format!("http.headers[{index}].value"), value, errors);
+    }
+
+    pub fn headers(&self, raw: Vec<serde_json::Value>, errors: &mut Vec<Diagnostic>) -> Vec<Header> {
+        let mut names = std::collections::HashSet::new();
+        let mut headers = Vec::new();
+        for (index, result) in crate::connectors::models::compile_headers(self.schema.version, raw, false).enumerate() {
+            match result {
+                Ok(header) => {
+                    if !names.insert(header.name.clone()) {
+                        errors.push(Diagnostic::new(
+                            "HTTP_HEADER_NAME_COLLISION",
+                            &format!("http.headers[{index}].name"),
+                            format!("duplicate header {}", header.name),
+                        ));
+                    }
+                    if let HeaderValue::Value(value) = &header.value {
+                        self.template(&format!("http.headers[{index}].value"), value, errors);
+                    }
+                    headers.push(header);
+                }
+                Err(error) => errors.push(error),
             }
         }
+        headers
     }
 
     fn response(&self, mappings: &Option<Errors>, success: &Option<Selection>, errors: &mut Vec<Diagnostic>) {
@@ -153,7 +166,7 @@ impl Context<'_> {
         let name = path.variable.as_str();
         let selection = argument == "selection";
         let response = selection || !argument.starts_with("http.");
-        let position = self.connector.map(|c| &c.position);
+        let position = self.position;
         let parent = position.map(|p| p.type_name.as_str());
         let field = position.and_then(|p| p.field_name.as_deref());
         let root =
