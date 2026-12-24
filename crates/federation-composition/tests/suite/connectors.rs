@@ -3,6 +3,8 @@
 use crate::shared::*;
 use hive_federation_composition::graphql_core::strip_ignored_characters;
 
+mod alternatives;
+mod diagnostics;
 mod paths;
 mod rover;
 mod satisfiability;
@@ -23,6 +25,35 @@ fn connector(federation: &str, version: &str, imports: &str, body: &str) -> Serv
     "#
         )),
     )
+}
+
+/// Checks every case before failing, so that one run shows all failures. `None` means that the schema
+/// has to compose, otherwise one of its errors has to match.
+#[track_caller]
+fn assert_results<Case: std::fmt::Display>(
+    cases: impl IntoIterator<Item = (Case, CompositionResult, Option<ErrorMatcher>)>,
+) {
+    let mut failures = Vec::new();
+    for (case, result, expected) in cases {
+        let errors = result.errors().unwrap_or_default();
+        let passed = match &expected {
+            Some(expected) => errors.iter().any(|error| expected.matches(error)),
+            None => result.is_success(),
+        };
+        if !passed {
+            let expected = expected.map_or("success".into(), |error| format!("{error:?}"));
+            let received = if result.is_success() {
+                "success".into()
+            } else {
+                let errors = errors
+                    .iter()
+                    .map(|error| format!("{}: {}", error.code().unwrap_or("UNKNOWN"), error.message));
+                errors.collect::<Vec<_>>().join("\n            ")
+            };
+            failures.push(format!("{case}\n  expected: {expected}\n  received: {received}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -447,6 +478,24 @@ fn groups_equal_applications_without_losing_repetitions() {
     let sdl = strip_ignored_characters(assert_composition_success(&result).supergraph_sdl()).unwrap();
     assert!(sdl.contains(r#"graphs:[A B]name:"link""#));
     assert!(sdl.contains(r#"graphs:[A A B]name:"connect" args:{selection:"$" http:{GET:"https://example.com"}}"#));
+}
+
+#[test]
+fn groups_reordered_object_fields_but_not_reordered_lists() {
+    let body = r#"
+        type Query {
+          price: Int
+            @connect(selection: "$", http: { GET: "https://api", headers: [{name:"a", value:"1"}, {name:"b", value:"2"}] })
+            @connect(selection: "$", http: { headers: [{value:"""1""", name:"a"}, {name:"b", value:"2"}], GET: "https://api" })
+            @connect(selection: "$", http: { GET: "https://api", headers: [{name:"b", value:"2"}, {name:"a", value:"1"}] })
+        }
+    "#;
+    let result = compose_services(&[connector("v2.13", "v0.4", "", body)], None);
+    let sdl = strip_ignored_characters(assert_composition_success(&result).supergraph_sdl()).unwrap();
+    assert!(sdl.contains(r#"graphs:[POSTS POSTS]name:"connect" args:{selection:"$" http:{GET:"https://api" headers:[{name:"a" value:"1"}"#));
+    assert!(sdl.contains(
+        r#"graphs:[POSTS]name:"connect" args:{selection:"$" http:{GET:"https://api" headers:[{name:"b" value:"2"}"#
+    ));
 }
 
 #[test]

@@ -206,6 +206,46 @@ fn method_results_depend_on_the_spec_version() {
 }
 
 #[test]
+fn expression_methods_check_literal_arguments_since_v03() {
+    let mut schema = schema();
+    for (bad, good) in [
+        ("add(1, '2')", "add(1, 2)"),
+        ("sub(false)", "sub(1.5)"),
+        ("mul(null)", "mul(-1)"),
+        ("div([])", "div($args.id)"),
+        ("mod($('1'))", "mod(2)"),
+        ("filter(1)", "filter(true)"),
+        ("find(null)", "find(@->eq(1))"),
+        ("and(true, 0)", "and(true, false)"),
+        ("or('a')", "or($args.id)"),
+        ("in({x: 1})", "in([1, 2])"),
+        ("gt(true)", "gt('x')"),
+        ("gte(null)", "gte(-1)"),
+        ("lt([])", "lt(1.5)"),
+        ("lte({x: 1})", "lte('z')"),
+        ("get(false)", "get(0)"),
+        ("get(1.5)", "get(-1)"),
+        ("joinNotNull(1)", "joinNotNull(',')"),
+        ("split(',', false)", "split(',', 1)"),
+        ("parseInt(1.5)", "parseInt(16)"),
+    ] {
+        let input = |method| {
+            directives(json!({
+                "http": {"POST": "https://a", "body": format!("$args.id->{method}")},
+                "selection": format!("$->{bad}")
+            }))
+        };
+        schema.version = V0_2;
+        assert!(codes(&schema, input(bad)).is_empty(), "{bad}");
+        for version in [V0_3, V0_4] {
+            schema.version = version;
+            assert_eq!(codes(&schema, input(bad)), ["INVALID_BODY"], "{bad}");
+            assert!(codes(&schema, input(good)).is_empty(), "{good}");
+        }
+    }
+}
+
+#[test]
 fn requestless_and_selection_variables() {
     for (selection, code) in [
         ("$args.missing", "UNDEFINED_ARGUMENT"),
@@ -273,6 +313,60 @@ fn request_mappings_cannot_mix_batch_and_this() {
 }
 
 #[test]
+fn match_without_a_catch_all_can_be_missing() {
+    let mut schema = schema();
+    for version in [V0_3, V0_4] {
+        schema.version = version;
+        let input = |success| directives(json!({"http":{"GET":"https://a"}, "selection":"$", "isSuccess":success}));
+        for expr in [
+            "$status->match([200,true])",
+            "$status->match([true,true],[false,false])",
+        ] {
+            assert_eq!(codes(&schema, input(expr)), ["INVALID_IS_SUCCESS"]);
+        }
+        for expr in [
+            "$status->match([200,true],[@,false])",
+            "$($status->match([200,true]) ?? false)",
+            "$($status->match([200,true]) ?! false)",
+        ] {
+            assert!(codes(&schema, input(expr)).is_empty(), "{expr}");
+        }
+        let input = directives(json!({
+            "http": {"GET":"https://a", "path":"$args.id->match([1,[1]])", "queryParams":"$args.id->match([1,{a:1}])"},
+            "selection":"$", "errors":{"message":"$status->match([500,'error'])"}
+        }));
+        assert_eq!(
+            codes(&schema, input),
+            ["INVALID_URL_PROPERTY", "INVALID_URL_PROPERTY", "INVALID_ERRORS_MESSAGE"]
+        );
+    }
+}
+
+#[test]
+fn analysis_limits_identify_the_mapping_in_every_version() {
+    let large = "id ".repeat(10_001);
+    let array = format!("$([{}])", vec!["1"; 10_001].join(","));
+    let mut schema = items();
+    for version in [V0_1, V0_2, V0_3, V0_4] {
+        schema.version = version;
+        let input = directives(json!({"http":{"GET":"https://a", "body":array}, "selection":large}));
+        let diagnostics = validate(&schema, input).diagnostics;
+        let found: Vec<_> = diagnostics.iter().map(|d| (d.code, d.argument.as_deref())).collect();
+        assert_eq!(
+            found,
+            [
+                ("INVALID_BODY", Some("http.body")),
+                ("INVALID_SELECTION", Some("selection"))
+            ],
+            "{version:?}"
+        );
+        for error in diagnostics {
+            assert!(error.message.contains("too large to validate"), "{error}");
+        }
+    }
+}
+
+#[test]
 fn path_rejects_unknown_and_nullable_segments() {
     let mut schema = schema();
     schema
@@ -288,7 +382,17 @@ fn path_rejects_unknown_and_nullable_segments() {
         .ty = "[ID]!".into();
     let input = |path| directives(json!({"http":{"GET":"https://a", "path":path}, "selection":"$"}));
     assert!(codes(&schema, input("$config.a")).is_empty());
-    for path in ["[$config.a]", "$([$config.a])", "$args.id", "$([null])"] {
+    assert!(codes(&schema, input("$([])")).is_empty());
+    for path in [
+        "[$config.a]",
+        "$([$config.a])",
+        "$args.id",
+        "$([null])",
+        "$([null?])",
+        "$([$args.id->match()])",
+        "$([$([])->first])",
+        "$([{}->get('x')])",
+    ] {
         assert_eq!(codes(&schema, input(path)), ["INVALID_URL_PROPERTY"]);
     }
     let mut source = directives(json!({"source":"s", "http":{"GET":"/x"}, "selection":"$"}));
@@ -723,6 +827,19 @@ fn batch_keys_are_read_from_each_response() {
     ] {
         assert_eq!(codes(&schema, batch(mapping)), ["CONNECTORS_NON_ROOT_BATCH_KEY"]);
     }
+    for selection in [
+        "id ... kind->match(['a', $ { name }])",
+        "id ... kind->match(['a', $ { name }], [@, {}])",
+        "id ... kind->match(['a', $ { name }], [@, {}]) ... flag->match([1, $ { name }], [@, {}])",
+    ] {
+        assert_eq!(codes(&schema, batch(selection)), ["CONNECTORS_UNRESOLVED_FIELD"]);
+    }
+    for selection in [
+        "id ... kind->match([1, $ { id }]) name",
+        "id ... kind->match([1, $ { id }], [@, {}]) name",
+    ] {
+        assert!(codes(&schema, batch(selection)).is_empty(), "{selection}");
+    }
     assert!(codes(&schema, batch("name id: $.key")).is_empty());
     assert!(codes(&schema, batch("name id: $.key->as($v)->echo($v)")).is_empty());
 }
@@ -882,6 +999,20 @@ fn explicit_null_is_not_omission() {
         directives(json!({"source":null,"http":{"GET":"https://e.com"},"selection":"$"}))
     )
     .is_empty());
+}
+
+#[test]
+fn connector_compile_errors_stop_selection_checks() {
+    for (http, expected) in [
+        (
+            json!({"GET":"https://a", "headers":[{"name":"x","value":"a"},{"name":"X","value":"b"}]}),
+            "HTTP_HEADER_NAME_COLLISION",
+        ),
+        (json!({"GET":"https://a", "body":null}), "GRAPHQL_ERROR"),
+    ] {
+        let input = directives(json!({"http":http, "selection":"$args.no"}));
+        assert_eq!(codes(&schema(), input), [expected]);
+    }
 }
 
 #[test]

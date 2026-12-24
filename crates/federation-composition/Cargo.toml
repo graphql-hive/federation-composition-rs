@@ -17,7 +17,7 @@ include = ["/src/**/*.rs", "/src/graphql_core/README.md", "/README.md", "/LICENS
 [dependencies]
 # Apollo Connectors (src/connectors/), an extension to upstream.
 heck = "0.5"
-http = "1.5.0"
+http = "1.6.0"
 percent-encoding = "2.3.2"
 strum = { version = "0.28.0", features = ["derive"] }
 thiserror = "2.0.14"

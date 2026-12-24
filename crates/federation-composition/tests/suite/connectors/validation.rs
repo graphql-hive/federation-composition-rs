@@ -40,9 +40,13 @@ fn rover_2_14_1_validation_codes() {
                     assert_eq!(rover, ["INTERNAL_ERROR"]);
                     vec!["INVALID_CONNECTOR_ID_NAME"]
                 }
+                // rover crashes expanding the bad arm. a valid sibling does not make its unknown field valid.
+                "oneof_two_bad" => {
+                    assert_eq!(rover, ["INTERNAL_ERROR"]);
+                    vec!["SELECTED_FIELD_NOT_FOUND"]
+                }
                 "batch_null"
                 | "entity_null"
-                | "oneof_two_bad"
                 | "type_conn_scalar_sel_v0_3"
                 | "typeconn_lit_v0_3"
                 | "typeconn_lit_v0_4"

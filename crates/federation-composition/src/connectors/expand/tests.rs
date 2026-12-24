@@ -88,6 +88,15 @@ fn derived_key_paths_have_a_depth_limit() {
     assert!(error.reason.contains("depth limit"));
 }
 
+/// A field selected by any arm belongs to the synthetic object, even when another arm omits it.
+#[test]
+fn a_field_of_some_alternatives_is_in_the_output() {
+    let selection = r#"id ... status->match(["sale", $ { price }], [@, {}])"#;
+    let source = schema("Query", Some("item"), json!({"selection": selection}));
+    let item = &expand_one(&source).1.types["Item"];
+    assert!(item.fields.contains_key("price"), "{:?}", item.fields.keys());
+}
+
 #[test]
 fn field_connectors_only_contribute_selected_fields() {
     let mut source = schema("Query", Some("items"), json!({"selection": "id name"}));
@@ -227,6 +236,28 @@ fn abstract_output_carries_interface_keys_to_implementers() {
     assert_eq!(book.keys, schema.types["Item"].keys);
     assert!(!book.fields["name"].external);
     assert!(!book.fields.contains_key("author"));
+}
+
+#[test]
+fn interface_fields_require_coverage_on_each_produced_member() {
+    let selection = r#"id ... kind->match(
+        ["book", $ { __typename: $("Book") name price }],
+        ["ebook", $ { __typename: $("Book") }],
+        [@, $ { __typename: $("Film") name }]
+    )"#;
+    let mut source = schema("Query", Some("item"), json!({"selection": selection}));
+    for member in ["Book", "Film", "Game"] {
+        let mut ty = source.types["Item"].clone();
+        ty.implements.push("Item".into());
+        source.types.insert(member.into(), ty);
+    }
+    source.types.get_mut("Item").unwrap().kind = TypeKind::Interface;
+    let (_, result) = expand_one(&source);
+    assert!(result.types["Item"].fields.contains_key("name"));
+    assert!(!result.types["Item"].fields.contains_key("price"));
+    assert!(result.types["Book"].fields.contains_key("price"));
+    assert!(!result.types["Film"].fields.contains_key("price"));
+    assert!(!result.types.contains_key("Game"));
 }
 
 #[test]

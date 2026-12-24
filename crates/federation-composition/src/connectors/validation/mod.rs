@@ -4,10 +4,11 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::connectors::{Argument, Connector, ConnectorPosition, Diagnostic, Header, Source, SubgraphSchema};
+use crate::connectors::{Argument, Connector, ConnectorPosition, Diagnostic, Source, SubgraphSchema};
 
 mod entity;
 mod mappings;
+pub(super) use mappings::Context;
 mod schema;
 mod selection;
 #[cfg(test)]
@@ -218,27 +219,19 @@ pub fn validate(schema: &SubgraphSchema, directives: Directives) -> ValidationRe
                 .at(location.clone()),
             );
         }
-        let errors = match Source::compile_for_validation(schema.version, args) {
-            Ok(source) => {
-                check_headers(&source.http.headers, &location, &mut diagnostics);
-                let mut errors = Vec::new();
-                if let Err((code, reason)) = source
-                    .http
-                    .base_url
-                    .validate_composition_url(crate::connectors::mapping::UrlKind::Source)
-                {
-                    errors.push(Diagnostic::new(code, "http.baseURL", reason));
-                }
-                mappings::Context {
-                    schema,
-                    connector: None,
-                }
-                .source(&source, &mut errors);
-                sources.push(source);
-                errors
+        let context = Context { schema, position: None };
+        let mut errors = Vec::new();
+        if let Some(source) = Source::compile_for_validation(&context, args, &mut errors) {
+            if let Err((code, reason)) = source
+                .http
+                .base_url
+                .validate_composition_url(crate::connectors::mapping::UrlKind::Source)
+            {
+                errors.push(Diagnostic::new(code, "http.baseURL", reason));
             }
-            Err(errors) => errors,
-        };
+            context.source(&source, &mut errors);
+            sources.push(source);
+        }
         diagnostics.extend(errors.into_iter().map(|error| error.at(location.clone())));
     }
 
@@ -276,18 +269,15 @@ pub fn validate(schema: &SubgraphSchema, directives: Directives) -> ValidationRe
                 };
                 Diagnostic::new(code, "source", format!("no @source named {name:?} is defined"))
             });
-        let connector = match Connector::compile_for_validation(schema.version, position, args, source_error) {
-            Ok(connector) => connector,
-            Err(errors) => {
-                diagnostics.extend(errors.into_iter().map(|error| error.at(location.clone())));
-                continue;
-            }
+        let context = Context {
+            schema,
+            position: Some(&position),
         };
-        if let Some(http) = &connector.http {
-            if !check_headers(&http.headers, &location, &mut diagnostics) {
-                continue;
-            }
-        }
+        let mut errors = Vec::new();
+        let Some(connector) = Connector::compile_for_validation(&context, args, source_error, &mut errors) else {
+            diagnostics.extend(errors.into_iter().map(|error| error.at(location.clone())));
+            continue;
+        };
         if let Some(id) = &connector.id {
             if let Err(error) = check_connector_id(id) {
                 diagnostics.push(error.at(location.clone()));
@@ -306,12 +296,7 @@ pub fn validate(schema: &SubgraphSchema, directives: Directives) -> ValidationRe
                 }
             }
         }
-        let mut errors = Vec::new();
         errors.extend(schema.entity(&connector, explicit_false).err());
-        let context = mappings::Context {
-            schema,
-            connector: Some(&connector),
-        };
         let source = connector.source.as_deref().and_then(|name| by_name.get(name).copied());
         let result = context
             .connect(&connector, source, &mut errors)
@@ -344,21 +329,4 @@ pub fn validate(schema: &SubgraphSchema, directives: Directives) -> ValidationRe
         sources,
         connectors,
     }
-}
-
-fn check_headers(headers: &[Header], location: &Location, diagnostics: &mut Vec<Diagnostic>) -> bool {
-    let mut names = HashSet::new();
-    for (index, header) in headers.iter().enumerate() {
-        if !names.insert(&header.name) {
-            diagnostics.push(
-                Diagnostic::new(
-                    "HTTP_HEADER_NAME_COLLISION",
-                    &format!("http.headers[{index}].name"),
-                    format!("duplicate header {}", header.name),
-                )
-                .at(location.clone()),
-            );
-        }
-    }
-    headers.len() == names.len()
 }

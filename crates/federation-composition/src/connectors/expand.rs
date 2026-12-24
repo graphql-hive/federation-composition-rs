@@ -185,7 +185,7 @@ impl Service<'_> {
         } else {
             parent
         };
-        let shape = connector.selection.output_shape();
+        let shape = connector.selection.output_shape().map_err(|error| error.to_string())?;
         let coverage = self.add_output(output, &shape)?;
         if let Some(field) = &connector.position.field_name {
             let parent_type = self.schema.types.get_mut(parent).unwrap();
@@ -225,7 +225,10 @@ impl Service<'_> {
                 }
             }
             if fields.0.is_empty() {
-                if source.version != ConnectVersion::V0_4 || variable == "args" {
+                if source.version != ConnectVersion::V0_4
+                    || variable == "args"
+                    || connector.position.field_name.is_none()
+                {
                     return Err("entity connector has no statically known key fields".into());
                 }
                 fields.insert(&["__typename".into()]);
@@ -332,21 +335,8 @@ impl Service<'_> {
                             other => std::slice::from_ref(other),
                         };
                         for alternative in alternatives {
-                            let OutputShape::StringLiteral(member) = alternative else {
-                                return Err(format!("{name} output needs a statically known __typename"));
-                            };
-                            let valid = source.types.get(member).is_some_and(|ty| {
-                                ty.kind == TypeKind::Object
-                                    && if def.kind == TypeKind::Union {
-                                        def.members.contains(member)
-                                    } else {
-                                        ty.implements.iter().any(|i| i == name)
-                                    }
-                            });
-                            if !valid {
-                                return Err(format!("{member} is not a member of {name} in the connector subgraph"));
-                            }
-                            if !item.charge(&mut self.remaining, 0) {
+                            let member = source.output_member(name, alternative)?;
+                            if item.charge(&mut self.remaining, 0).is_err() {
                                 return Err("abstract output exceeds the shape limit".into());
                             }
                             by_member.entry(member).or_default().push(item.clone());
@@ -360,7 +350,7 @@ impl Service<'_> {
                                 .collect(),
                         );
                         for member in source.implementers(name) {
-                            if !stub.charge(&mut self.remaining, 0) {
+                            if stub.charge(&mut self.remaining, 0).is_err() {
                                 return Err("abstract output exceeds the shape limit".into());
                             }
                             by_member.entry(member).or_default().push(stub.clone());
@@ -370,23 +360,25 @@ impl Service<'_> {
                 }
             }
         }
-        let mut fields = BTreeMap::new();
-        for field in def.fields.keys() {
-            let mut shapes = Vec::new();
-            // an opaque value can supply a named scalar field, but cannot establish child fields
-            if !items.is_empty()
-                && items.iter().all(|item| {
-                    if let OutputShape::Object(named) = item {
-                        if let Some(shape) = named.get(field).filter(|shape| **shape != OutputShape::Missing) {
-                            shapes.push(shape.clone());
-                            return true;
-                        }
-                    }
-                    false
-                })
-            {
-                fields.insert(field.clone(), shapes);
+        let mut fields = BTreeMap::<String, Vec<OutputShape>>::new();
+        // an opaque value can supply a named scalar field, but cannot establish child fields
+        for item in items {
+            let OutputShape::Object(named) = item else { continue };
+            for (field, shape) in named {
+                if def.fields.contains_key(field) && *shape != OutputShape::Missing {
+                    fields.entry(field.clone()).or_default().push(shape.clone());
+                }
             }
+        }
+        if def.kind == TypeKind::Interface {
+            // a read on the interface must work for every member this connector can return
+            fields.retain(|field, _| {
+                by_member.values().all(|items| {
+                    items
+                        .iter()
+                        .any(|item| matches!(item, OutputShape::Object(named) if named.contains_key(field)))
+                })
+            });
         }
         let first = self.outputs.insert(name.into());
         let ty = self.schema.types.get_mut(name).unwrap();
@@ -500,6 +492,25 @@ impl SubgraphSchema {
             "String" | "Boolean" | "Int" | "Float" | "ID" => Some(TypeKind::Scalar),
             _ => self.types.get(name).map(|ty| ty.kind),
         }
+    }
+
+    pub(crate) fn output_member(&self, name: &str, typename: &OutputShape) -> Result<&str, String> {
+        let OutputShape::StringLiteral(member) = typename else {
+            return Err(format!("{name} output needs a statically known __typename"));
+        };
+        let def = &self.types[name];
+        self.types
+            .get_key_value(member)
+            .filter(|(_, ty)| {
+                ty.kind == TypeKind::Object
+                    && if def.kind == TypeKind::Union {
+                        def.members.contains(member)
+                    } else {
+                        ty.implements.iter().any(|i| i == name)
+                    }
+            })
+            .map(|(member, _)| member.as_str())
+            .ok_or_else(|| format!("{member} is not a member of {name} in the connector subgraph"))
     }
 
     pub(crate) fn concrete_types<'a>(&'a self, name: &'a str) -> Vec<&'a str> {

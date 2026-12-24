@@ -90,7 +90,7 @@ fn bounded_parser_nesting() {
 }
 
 #[test]
-fn shapes_beyond_the_analysis_budget_are_unknown() {
+fn shapes_beyond_the_analysis_budget_report_the_limit() {
     let echo = "->echo([@])".repeat(40);
     let array = format!("{}1{}", "[".repeat(20), "]".repeat(20));
     for text in [
@@ -102,7 +102,7 @@ fn shapes_beyond_the_analysis_budget_are_unknown() {
         ),
     ] {
         let selection = Selection::parse(&text, V0_4).unwrap();
-        assert_eq!(selection.output_shape(), OutputShape::Unknown, "{text}");
+        assert_eq!(selection.output_shape(), Err(ShapeError::TooLarge), "{text}");
     }
 }
 
@@ -117,7 +117,10 @@ fn template_expressions_end_at_the_first_brace_outside_strings_and_comments() {
         ("{$( # ' \n 'a}b')}", vec!["a}b"]),
     ] {
         let template = StringTemplate::parse(source, V0_4).unwrap();
-        let shapes: Vec<_> = template.expressions().map(Selection::output_shape).collect();
+        let shapes: Vec<_> = template
+            .expressions()
+            .map(|selection| selection.output_shape().unwrap())
+            .collect();
         let expected: Vec<_> = expected
             .into_iter()
             .map(|text| OutputShape::StringLiteral(text.into()))
@@ -139,6 +142,13 @@ fn selection_shapes_keep_known_fields_and_alternatives() {
         ("$->decode('json')", Unknown),
         ("$->decode($args.codec)", Unknown),
         ("$->decode('bogus')", Missing),
+        ("$({x: { id } ... k->match([1, {}])})->get('x')", id.clone()),
+        (
+            "$({x: { id } ... k->match([1, $ { a }], [@, {}])})->get('x')",
+            id.clone(),
+        ),
+        ("$([])->first", Missing),
+        ("$([])->get(0)", Missing),
         ("id ...$.inner", id.clone()),
         ("...$.inner id", id.clone()),
         ("id ...inner?", id.clone()),
@@ -149,10 +159,30 @@ fn selection_shapes_keep_known_fields_and_alternatives() {
             Object([("fallback".into(), Boolean)].into()),
         ),
         ("@ ?? 1", OneOf(vec![Unknown, Integer])),
+        ("null ?! 1", Null),
+        ("$->match([1, null]) ?! 1", OneOf(vec![Null, Integer])),
+        ("$->match([1, true], [@, false]) ?? 1", Boolean),
+        ("null ?? $->match([1, true], [@, null])", OneOf(vec![Boolean, Null])),
         ("[@, null]", Array(Box::new(OneOf(vec![Unknown, Null])))),
     ] {
-        assert_eq!(Selection::parse(text, V0_4).unwrap().output_shape(), expected, "{text}");
+        assert_eq!(
+            Selection::parse(text, V0_4).unwrap().output_shape().unwrap(),
+            expected,
+            "{text}"
+        );
     }
+}
+
+#[test]
+fn repeated_group_shapes_collapse_to_one_result() {
+    use OutputShape::*;
+    let arms = (0..400).map(|i| format!("[{i}, 'T{i}']")).collect::<Vec<_>>().join(",");
+    let text = format!("k->match({arms}, [@, 'T0']) {{ id: $(1) }}");
+    let selection = Selection::parse(&text, V0_4).unwrap();
+    assert_eq!(
+        selection.output_shape().unwrap(),
+        Object([("id".into(), Integer)].into())
+    );
 }
 
 #[test]
@@ -170,8 +200,43 @@ fn calls_with_too_many_arguments_have_no_shape() {
         "lte",
     ] {
         let selection = Selection::parse(&format!("$->{method}(true, false)"), V0_4).unwrap();
-        assert_eq!(selection.output_shape(), OutputShape::Missing, "{method}");
+        assert_eq!(selection.output_shape().unwrap(), OutputShape::Missing, "{method}");
     }
+}
+
+#[test]
+fn independent_spreads_keep_optional_fields_without_enumerating_every_combination() {
+    use OutputShape::*;
+    let text: String = (0..75)
+        .map(|i| format!("... k{i}->match([1, $ {{ f{i} }}], [@, {{}}]) "))
+        .collect();
+    let shape = Selection::parse(&text, V0_4).unwrap().output_shape().unwrap();
+    let OneOf(arms) = shape else {
+        panic!("expected alternatives")
+    };
+    let [Object(fields)] = arms.as_slice() else {
+        panic!("expected one folded object")
+    };
+    assert_eq!(fields.len(), 75);
+    for field in fields.values() {
+        assert!(matches!(field, OneOf(items) if items.contains(&Missing) && items.contains(&Unknown)));
+    }
+}
+
+#[test]
+fn nested_type_conflicts_discard_the_entire_spread_arm() {
+    use OutputShape::*;
+    let text = r#"
+        ... x->match([1, $ { lost child { __typename: $("Other") } }], [@, $ { child { __typename: $("Child") } }])
+        ... y->match([1, $ { child { __typename: $("Child") } }], [@, $ { id child { __typename: $("Child") } }])
+    "#;
+    let OneOf(arms) = Selection::parse(text, V0_4).unwrap().output_shape().unwrap() else {
+        panic!("expected two compatible alternatives");
+    };
+    assert_eq!(arms.len(), 2);
+    assert!(arms
+        .iter()
+        .all(|arm| matches!(arm, Object(fields) if !fields.contains_key("lost"))));
 }
 
 #[test]
@@ -181,7 +246,7 @@ fn selection_shapes_keep_abstract_branches_separate() {
         "$.items->map(@ { id ... medium->match(['audio', {__typename: 'Recording' minutes}], ['paper', {__typename: 'Book' author { name }}], [@, null]) })",
         V0_4,
     ).unwrap();
-    let Array(item) = selection.output_shape() else {
+    let Array(item) = selection.output_shape().unwrap() else {
         panic!("expected an array shape");
     };
     let OneOf(variants) = *item else {
