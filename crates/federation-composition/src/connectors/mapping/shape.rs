@@ -29,7 +29,8 @@ pub enum OutputShape {
     Array(Box<Self>),
     /// An object with the given field shapes.
     Object(IndexMap<String, Self>),
-    /// The possible shapes of alternative results.
+    /// The possible shapes of alternative results. An empty list of alternatives
+    /// is the item shape of an empty array literal.
     OneOf(Vec<Self>),
 }
 
@@ -286,6 +287,7 @@ fn shape(expr: &Expr, at: &OutputShape, dollar: &OutputShape, locals: &mut Shape
             Literal::Unsigned(_) | Literal::Negative(_) => Integer,
             Literal::String(text) => StringLiteral(text.clone()),
         },
+        Expr::Array(items) if items.is_empty() => Array(Box::new(OneOf(Vec::new()))),
         Expr::Array(items) => Array(Box::new(OutputShape::try_alternatives(
             items.iter().map(|item| shape(item, at, dollar, locals)),
         )?)),
@@ -524,13 +526,21 @@ fn method_shape(
             None => Missing,
         },
         Filter => Array(Box::new(at.item().clone())),
-        Find | First | Last => match at {
+        Find | First | Last | Get => match at {
             OneOf(items) => OutputShape::try_alternatives(
                 items
                     .into_iter()
                     .map(|item| method_shape(method, args, item, dollar, locals)),
             )?,
+            Array(inner) if matches!(&*inner, OneOf(items) if items.is_empty()) => Missing,
             Array(inner) => *inner,
+            value if method == Get => match (value, args.first()) {
+                (Object(mut fields), Some(Expr::Literal(Literal::String(key)))) => {
+                    fields.swap_remove(key).unwrap_or(Missing)
+                }
+                (Text | StringLiteral(_), _) => Text,
+                _ => Unknown,
+            },
             StringLiteral(value) if method != Find => {
                 let ch = if method == First {
                     value.chars().next()
@@ -540,12 +550,6 @@ fn method_shape(
                 ch.map_or(Missing, |ch| StringLiteral(ch.to_string()))
             }
             other => other,
-        },
-        Get => match (&at, args.first()) {
-            (Object(fields), Some(Expr::Literal(Literal::String(key)))) => fields.get(key).cloned().unwrap_or(Missing),
-            (Array(item), _) => *item.clone(),
-            (Text | StringLiteral(_), _) => Text,
-            _ => Unknown,
         },
         Slice if matches!(at, StringLiteral(_)) => Text,
         Slice | WithError | WithWarning => at,

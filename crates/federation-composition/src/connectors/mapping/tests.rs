@@ -142,6 +142,13 @@ fn selection_shapes_keep_known_fields_and_alternatives() {
         ("$->decode('json')", Unknown),
         ("$->decode($args.codec)", Unknown),
         ("$->decode('bogus')", Missing),
+        ("$({x: { id } ... k->match([1, {}])})->get('x')", id.clone()),
+        (
+            "$({x: { id } ... k->match([1, $ { a }], [@, {}])})->get('x')",
+            id.clone(),
+        ),
+        ("$([])->first", Missing),
+        ("$([])->get(0)", Missing),
         ("id ...$.inner", id.clone()),
         ("...$.inner id", id.clone()),
         ("id ...inner?", id.clone()),

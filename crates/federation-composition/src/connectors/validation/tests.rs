@@ -377,7 +377,16 @@ fn path_rejects_unknown_and_nullable_segments() {
     let input = |path| directives(json!({"http":{"GET":"https://a", "path":path}, "selection":"$"}));
     assert!(codes(&schema, input("$config.a")).is_empty());
     assert!(codes(&schema, input("$([])")).is_empty());
-    for path in ["[$config.a]", "$([$config.a])", "$args.id", "$([null])"] {
+    for path in [
+        "[$config.a]",
+        "$([$config.a])",
+        "$args.id",
+        "$([null])",
+        "$([null?])",
+        "$([$args.id->match()])",
+        "$([$([])->first])",
+        "$([{}->get('x')])",
+    ] {
         assert_eq!(codes(&schema, input(path)), ["INVALID_URL_PROPERTY"]);
     }
     let mut source = directives(json!({"source":"s", "http":{"GET":"/x"}, "selection":"$"}));
