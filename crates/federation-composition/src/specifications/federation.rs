@@ -9,8 +9,8 @@ use std::sync::OnceLock;
 
 use crate::utils::collections::IndexSet;
 
-use super::link::{parse_link, Link, LinkImport};
-use super::{inaccessible, tag};
+use super::link::{parse_link, parse_link_url, Link, LinkImport};
+use super::{connect, inaccessible, tag};
 use crate::graphql::printer::print;
 use crate::utils::js::{JsError, JsResult};
 
@@ -40,7 +40,7 @@ pub enum FederationVersion {
     /// `"v2.9"`.
     V2_9,
     /// `"v2.10"`. same directives and types as v2.9.
-    /// Apollo Connectors feature is rejected (`UNSUPPORTED_FEATURE`) when a subgraph imports them.
+    /// Apollo Connectors can be linked separately starting with connect v0.1.
     V2_10,
     /// `"v2.11"`. same directives and types as v2.9.
     V2_11,
@@ -758,6 +758,10 @@ pub fn detect_federation_version(type_defs: &Document) -> JsResult<DetectedFeder
                 _ => "undefined".to_string(),
             };
 
+            // connect reads imports directly from the ast. block strings aren't json5.
+            if import_arg.is_some() && parse_link_url(&url_string).identity == connect::IDENTITY {
+                continue;
+            }
             let import_string = match import_arg {
                 Some(import_arg) => print(&import_arg.value),
                 None => "[]".to_string(),

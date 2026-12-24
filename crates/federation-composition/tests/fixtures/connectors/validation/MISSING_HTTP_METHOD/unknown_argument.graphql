@@ -1,0 +1,7 @@
+# rover 2.14.1: ["MISSING_HTTP_METHOD"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  a: Int @connect(http: {}, foo: 1, selection: "$")
+}

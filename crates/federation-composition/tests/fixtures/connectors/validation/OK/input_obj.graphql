@@ -1,0 +1,18 @@
+# rover 2.14.1: []
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+input KeyIn {
+  id: ID!
+}
+type Query {
+  item(sub: KeyIn): Item
+    @connect(entity: true, http: { GET: "https://e.com/{$args.sub.id}" }, selection: "sub { id } name")
+}
+type Item @key(fields: "sub { id }") {
+  sub: Sub
+  name: String
+}
+type Sub {
+  id: ID!
+}

@@ -62,7 +62,8 @@ use super::validation_context::{
     SubgraphRef, SubgraphRule, SubgraphValidationContext,
 };
 use crate::graphql::type_node_info::visit_with_type_node_info;
-use crate::specifications::federation::{known_spec_schema, DetectedFederation, FederationVersion};
+use crate::specifications::connect;
+use crate::specifications::federation::{known_spec_schema, DetectedFederation};
 use crate::specifications::link::{parse_link_directive, Link, LinkImport};
 use crate::subgraph::state::SubgraphStateBuilder;
 use crate::utils::js::{JsError, JsResult};
@@ -96,6 +97,7 @@ pub struct InternalOptions {
 pub struct ExtractedLinks {
     /// `links` (`None` when `errors` is set).
     pub links: Option<Vec<Link>>,
+    pub has_connect: bool,
     pub errors: Option<Vec<GraphQLError>>,
 }
 
@@ -138,8 +140,24 @@ pub fn validate_subgraph(
     state_builder: &mut SubgraphStateBuilder,
     federation: &DetectedFederation,
     internal: Option<&InternalOptions>,
+    connector_errors: &mut Vec<GraphQLError>,
 ) -> JsResult<Vec<GraphQLError>> {
     clean_subgraph_type_defs_from_subgraph_spec(subgraph.type_defs);
+    let mut connect_definitions = Vec::new();
+    if let Some(link) = state_builder
+        .state
+        .links
+        .iter()
+        .find(|l| l.identity == connect::IDENTITY)
+    {
+        match connect::Connect::from_link(link, subgraph.type_defs, &federation.imports) {
+            Ok((spec, definitions)) => {
+                state_builder.state.connect = Some(Box::new(spec));
+                connect_definitions = definitions;
+            }
+            Err(error) => return Ok(vec![enrich_error_with_subgraph_name(error, subgraph.name)]),
+        }
+    }
     let type_defs: &Document = subgraph.type_defs;
 
     // PERF: parsed once (`LINK_SPEC_DEFINITIONS`) instead of on every call; the TS parses a
@@ -249,6 +267,36 @@ pub fn validate_subgraph(
     );
     full_definitions.extend(available_federation_definitions);
     full_definitions.extend(link_spec_document.into_iter().flatten().cloned());
+    let connect_start = full_definitions.len();
+    if let Some(mut connect) = validation_context.state_builder.state.connect.take() {
+        // @join__directive wraps the original arguments in one more object
+        for directive in connect
+            .schema
+            .iter()
+            .chain(connect.applications.iter().map(|(_, _, d)| d))
+        {
+            if let Err(error) =
+                crate::graphql_core::check_nesting_depth(directive, crate::graphql_core::MAX_NESTING_DEPTH - 1)
+            {
+                return Ok(vec![enrich_error_with_subgraph_name(
+                    GraphQLError::with_code(error.message, "INVALID_GRAPHQL"),
+                    subgraph.name,
+                )]);
+            }
+        }
+        // rover only reports ordinary subgraph errors when connector validation passes
+        let errors = connect.validate(&validation_context, &connect_definitions);
+        if !errors.is_empty() {
+            connector_errors.extend(
+                errors
+                    .into_iter()
+                    .map(|e| enrich_error_with_subgraph_name(e, subgraph.name)),
+            );
+            return Ok(vec![]);
+        }
+        validation_context.state_builder.state.connect = Some(connect);
+        full_definitions.extend(connect_definitions);
+    }
 
     // validate built subgraph state
     let subgraph_state_errors = validate_subgraph_state(&validation_context.state_builder.state, &validation_context)?;
@@ -290,6 +338,8 @@ pub fn validate_subgraph(
     let full_type_defs = Document::new(full_definitions);
 
     let mut simple_validation_context = create_simple_validation_context(&full_type_defs);
+    simple_validation_context.connect_definitions =
+        &full_type_defs.definitions[connect_start..subgraph_definitions_start];
 
     {
         let cx = &mut simple_validation_context;
@@ -534,6 +584,7 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
     if schema_nodes.is_empty() {
         return ExtractedLinks {
             links: Some(Vec::new()),
+            has_connect: false,
             errors: None,
         };
     }
@@ -583,8 +634,9 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
 
             identities.insert(link.identity.clone().into());
 
-            let has_invalid_version =
-                is_truthy_str(&link.version) && !is_version_string(link.version.as_deref().unwrap_or_default());
+            let has_invalid_version = link.identity != connect::IDENTITY
+                && is_truthy_str(&link.version)
+                && !is_version_string(link.version.as_deref().unwrap_or_default());
             if has_invalid_version {
                 errors.push(GraphQLError::with_code(
                     format!(
@@ -703,8 +755,9 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
         }
     }
 
-    if errors.is_empty() {
-        if let Some(error) = unsupported_connectors_error(&links) {
+    let has_connect = identities.contains(connect::IDENTITY);
+    if has_connect && errors.is_empty() {
+        if let Some(error) = connect::link_error(&links) {
             errors.push(error);
         }
     }
@@ -712,12 +765,14 @@ fn extract_links(subgraph: SubgraphCoreInput<'_>) -> ExtractedLinks {
     if !errors.is_empty() {
         return ExtractedLinks {
             links: None,
+            has_connect,
             errors: Some(errors),
         };
     }
 
     ExtractedLinks {
         links: Some(links),
+        has_connect,
         errors: None,
     }
 }
@@ -861,32 +916,6 @@ fn find_link_name_conflict(linked_features: &[LinkedFeature<'_>]) -> Option<Grap
     }
 
     None
-}
-
-/// Apollo Connectors (`@link` to `https://specs.apollo.dev/connect`, federation
-/// v2.10+) cannot be composed by this library (Apollo composes them into `@join__directive`), so a
-/// federation v2.10+ subgraph that links them fails the composition. Below v2.10 the link is
-/// validated like any other.
-fn unsupported_connectors_error(links: &[Link]) -> Option<GraphQLError> {
-    let federation_version = links
-        .iter()
-        .find(|l| l.identity == "https://specs.apollo.dev/federation")
-        .and_then(|l| l.version.as_deref())
-        .and_then(|v| v.parse::<FederationVersion>().ok())?;
-    if federation_version < FederationVersion::V2_10 {
-        return None;
-    }
-    let connect = links
-        .iter()
-        .find(|l| l.identity == "https://specs.apollo.dev/connect")?;
-    Some(GraphQLError::with_code(
-        format!(
-            "Apollo Connectors ({}/{}) are not yet supported.",
-            connect.identity,
-            connect.version.as_deref().unwrap_or_default()
-        ),
-        "UNSUPPORTED_FEATURE",
-    ))
 }
 
 fn is_schema_definition_or_extension_node(node: &crate::graphql_core::Definition) -> bool {

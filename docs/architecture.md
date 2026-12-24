@@ -64,10 +64,11 @@ The top-level modules:
 | `subgraph`       | `src/subgraph/`       | Subgraph state (`state.rs`) and subgraph validation rules, which are graphql-js-style AST visitors.          |
 | `supergraph`     | `src/supergraph/`     | Supergraph state, the per-kind composition builders (`composition/`) and supergraph validation rules.        |
 | `contracts`      | `src/contracts/`      | Schema contracts: tag filtering and reachability.                                                            |
-| `specifications` | `src/specifications/` | The federation, link, join, tag, inaccessible, cost, auth and context spec definitions.                      |
+| `specifications` | `src/specifications/` | The federation, link, join, connect, tag, inaccessible, cost, auth and context spec definitions.             |
 | `graphql`        | `src/graphql/`        | The library's own supergraph printer, `sort_sdl`, the public-schema transform. Not graphql-js.               |
 | `utils`          | `src/utils/`          | Helpers, plus `utils::js` and `utils::collections` (below), which have no upstream file.                     |
 | `types`          | `src/types.ts`        | `ServiceDefinition` and the other public input types.                                                        |
+| `connectors`     | none                  | Public. Apollo Connectors models, JSONSelection parsing and expansion, shared with Hive Router. Private validation. |
 
 ## graphql_core mirrors graphql-js
 
@@ -147,6 +148,35 @@ callbacks return `JsResult`, so a rule that throws aborts the visit as in TypeSc
 4. **Output.** The supergraph state is built into AST definitions and printed by the library's own
    printer (`graphql/printer.rs`, not graphql-js `print`). `CompositionSuccess` computes
    `supergraph_sdl`, `public_document_node` and `public_sdl` on first use and caches them.
+
+### Apollo Connectors
+
+Connectors are an extension to upstream. The merge and output use the original subgraphs. Only
+satisfiability sees one subgraph per `@connect`.
+
+1. **Subgraph validation.** [`specifications/connect.rs`](../crates/federation-composition/src/specifications/connect.rs)
+   checks the connect `@link` and minimum federation version, resolves local names and supplies
+   the spec definitions. After the subgraph visit, `Connect::validate` passes the local schema
+   and directive arguments to the [`connectors`](../crates/federation-composition/src/connectors)
+   module, which Hive Router also uses to load and plan connectors. After `validate`
+   succeeds, `check_runtime` checks the original arguments against the router's load rules.
+   The subgraph state keeps the compiled sources and connectors for expansion and the directive
+   applications for output. Connector errors take precedence over ordinary subgraph errors
+   across all subgraphs.
+2. **Merge and output.** `supergraph/state.rs` uses `specifications/join.rs` to encode each
+   subgraph's connect `@link` and `@source` on the schema and `@connect` on the type or field
+   as `@join__directive`. Equal applications share a `graphs` list with one entry per occurrence.
+   Only connector compositions get the `@join__directive` and `join__DirectiveArguments`
+   definitions and one global connect `@link(for: EXECUTION)` (the first connector subgraph by
+   name determines the version, with a minimum of v0.3). The public-schema transform strips this metadata.
+3. **Supergraph validation.** After ordinary merge validation, `validate_supergraph` reports
+   `OVERRIDE_ON_CONNECTOR` if the `from` argument of `@override` names a connector subgraph.
+   For satisfiability,
+   [`expand_subgraphs`](../crates/federation-composition/src/supergraph/validation/rules/satisfiablity/connectors.rs)
+   uses the same `connectors::Expansion` as Hive Router's query planner. It merges the
+   synthetic subgraphs and the regular subgraphs into a second state for the ordinary
+   satisfiability rule. This keeps each connector's fields and keys separate. Errors use the
+   original subgraph names, and the auth rules still run on the original state.
 
 ## The satisfiability graph arena
 
@@ -262,6 +292,13 @@ has a `browser.mjs` too, which re-exports the WebAssembly package's.
 | [`crates/federation-composition/tests/graphql_core`](../crates/federation-composition/tests/graphql_core)       | Differential tests against graphql-js, the visitor tests, and the generators of the expected values.           |
 | [`packages/federation-composition-wasm/test`](../packages/federation-composition-wasm/test)                     | A smoke test of the package.                                                                                   |
 | [`conformance/`](../conformance)                                                                                | The capture of the corpus from upstream's test suite on its own TypeScript.                                    |
+
+The [connector tests](../crates/federation-composition/tests/suite/connectors) compare the
+supergraph and public schema with normalized Rover 2.14.1 output. Normalization accounts for
+formatting, ordering and graph enum names but preserves connector arguments and occurrence
+order. The [fixtures](../crates/federation-composition/tests/fixtures/connectors/README.md)
+record their provenance in `graphql-hive/router`. The separate validation corpus compares error
+codes, not messages (see [Contributing](../CONTRIBUTING.md#connector-validation-corpus)).
 
 Never edit a test or a recorded output to make it pass. A deliberate divergence from upstream is
 the owner's decision and goes in

@@ -1,5 +1,6 @@
 //! Port of `src/supergraph/validation/rules/satisfiablity/`.
 
+pub mod connectors;
 pub mod constants;
 pub mod contexts;
 pub mod edge;

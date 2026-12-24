@@ -2,8 +2,9 @@
 
 Apollo Federation composition from
 [federation-composition](https://github.com/graphql-hive/federation-composition-rs), the Rust port
-of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition). It
-composes the same supergraph SDL, byte for byte, with the same errors.
+of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition).
+Apart from [Apollo Connectors](https://github.com/graphql-hive/federation-composition-rs#apollo-connectors),
+which upstream rejects, it composes the same supergraph SDL, byte for byte, with the same errors.
 
 ```sh
 npm install @graphql-hive/federation-composition

@@ -17,8 +17,9 @@ standalone library.
 - [Hive Router documentation](https://the-guild.dev/graphql/hive/docs/router)
 
 It is a port of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition),
-the open source composition library by [The Guild](https://the-guild.dev) ("upstream"). The port
-produces the same supergraph SDL byte for byte and the same errors (message, `extensions.code` and
+the open source composition library by [The Guild](https://the-guild.dev) ("upstream"). Apart from
+[Apollo Connectors](#apollo-connectors), which upstream rejects, the port produces the same
+supergraph SDL byte for byte and the same errors (message, `extensions.code` and
 order) as the TypeScript library at the upstream release recorded in [`UPSTREAM`](UPSTREAM)
 (v0.28.0). This is checked on every pull request and every week against every composition upstream's
 own test suite performs (see [Correctness](#correctness) and [Staying in sync with upstream](#staying-in-sync-with-upstream)).
@@ -41,7 +42,7 @@ currently rejected with `UNKNOWN_FEDERATION_LINK_VERSION`.
 | v2.7    | Progressive `@override` (`label`)                                                               |    ✅     |
 | v2.8    | `@context`, `@fromContext`                                                                      |    ✅     |
 | v2.9    | `@cost`, `@listSize`                                                                            |    ✅     |
-| v2.10   | Apollo Connectors (`@link` to `https://specs.apollo.dev/connect`), any version                  |    ❌     |
+| v2.10   | [Apollo Connectors](#apollo-connectors) (`@connect`, `@source`)                                 |    ✅     |
 | v2.11   | No new federation directives                                                                    |    ✅     |
 | v2.12   | `@cacheTag`                                                                                     |    ❌     |
 | v2.13   | No new federation directives                                                                    |    ✅     |
@@ -49,6 +50,74 @@ currently rejected with `UNKNOWN_FEDERATION_LINK_VERSION`.
 | v2.15+  | Not accepted                                                                                    |    ❌     |
 
 The supergraph links join v0.3 up to v2.6, v0.4 for v2.7 and v0.5 from v2.8.
+
+### Apollo Connectors
+
+Subgraphs that link `https://specs.apollo.dev/connect/v0.1` to `v0.4` compose by default.
+Each subgraph must also link at least the federation version below:
+
+| Connect spec       | v0.1  | v0.2  | v0.3  | v0.4  |
+| ------------------ | ----- | ----- | ----- | ----- |
+| Minimum federation | v2.10 | v2.11 | v2.12 | v2.13 |
+
+Rover silently upgrades a lower federation version. This library reports
+`INVALID_LINK_DIRECTIVE_USAGE` if the federation link is missing or below the minimum.
+Other connect versions fail with `UNSUPPORTED_FEATURE`. A connector subgraph can override a
+field of a regular subgraph. Overriding a field of a connector subgraph fails with
+`OVERRIDE_ON_CONNECTOR`.
+
+Use the exact connect spec URL, without a query (`?query`) or fragment (`#fragment`). Import
+`@connect` and `@source` at most once each, even when using aliases. Rover can accept these URL
+suffixes and repeated imports, but Hive Router cannot load them. Composition reports
+`INVALID_LINK_IDENTIFIER` for the URL and `INVALID_LINK_DIRECTIVE_USAGE` for duplicate imports.
+
+Aliases must not collide with other imports or with federation directives used during expansion.
+For example, aliasing `@connect` to `@key` fails with `INVALID_LINK_DIRECTIVE_USAGE` even if
+`@key` is not explicitly imported. Rover can report an internal error during expansion instead.
+For aliases that conflict with built-in directives such as `@skip`, Hive reports one
+`DIRECTIVE_DEFINITION_INVALID` error rather than a separate error for each incompatible argument
+and location.
+
+If you supply `@connect(id:)`, use a valid GraphQL name. An explicit `id: null` fails with
+`INVALID_CONNECTOR_ID_NAME` rather than Rover's `INTERNAL_ERROR`. Omit `id` if you don't need it.
+
+The supergraph uses Apollo's connector encoding. The SDL is semantically equivalent to Rover
+2.14.1's, not byte-identical. The public schema contains no connector metadata. Validation uses
+Apollo's error codes (`GRAPHQL_ERROR` for Rover's `GRAPH_QL_ERROR`), with Hive's own messages
+and no warnings or hints.
+
+Composition also rejects declarations that [Hive Router](https://the-guild.dev/graphql/hive/docs/router)
+cannot load or execute, even when Rover accepts them:
+
+- Source `baseURL` values and requests without a source must resolve to absolute HTTP or HTTPS
+  URLs. A request with a source must use a relative URL. Use `/users:batch` rather than
+  `users:batch`, which starts with a URL scheme. Paths cannot contain `.` or `..` segments,
+  including percent-encoded ones.
+- Every named source must exist, even on a connector that makes no HTTP request.
+- Expressions cannot use unknown variables, even in calls such as `$bogus->toString`.
+- `batch.maxSize` must be positive. Connectors cannot set transport headers such as
+  `proxy-connection` or `accept-encoding`. Literal text in a header value must be visible ASCII,
+  spaces or tabs after template parsing. For example, `Orléans` fails with `INVALID_HEADER`.
+- A mapping for an interface or union must specify a literal `__typename` in each alternative
+  that selects fields declared only on concrete members. Without it, a mapping can select only
+  fields of the interface itself, or no fields for a union.
+- Mappings can be nested at most 64 levels deep. Each step of a path counts as a level, so a path
+  such as `$.a.b.c` can have at most 64 steps. Shape analysis also has a budget of 10,000 steps
+  per mapping, including intermediate results and copies made when combining spreads. If a
+  selection exceeds the budget, composition reports `INVALID_SELECTION`.
+
+The router checks dynamic origins again after substituting configuration and environment values.
+Satisfiability follows what the router can plan. These cases can fail with `SATISFIABILITY_ERROR`
+even when Rover accepts them:
+
+- Expansion produces more than 65,536 subgraphs, counting one per connector plus the regular
+  subgraphs.
+- A connector supplies a field on the way to an entity, but the router cannot fetch it again
+  to satisfy `@requires` (see the [inventory fixture](crates/federation-composition/tests/fixtures/connectors/inventory)).
+- A query needs a root connector to resolve an entity by key, but all its keys have
+  `resolvable: false`. Apollo's v0.4 expansion treats those keys as resolvable.
+- A nested selection supplies a field on one path but not another, for example
+  `early { id color } late { id }` when the query asks for `late { color }`.
 
 ## Packages
 
@@ -124,7 +193,7 @@ It runs the native Node-API addon (`@graphql-hive/federation-composition-napi`) 
 a binary (Linux x64/arm64 with glibc, macOS arm64) and the WebAssembly build
 (`@graphql-hive/federation-composition-wasm`) everywhere else; its `backend` export says which.
 Either can also be installed on its own. All three packages have the same API: `composeServices` and `composeServicesWithContracts`, on each
-subgraph's SDL as a string. They compose the same supergraph SDL as
+subgraph's SDL as a string. Without connectors they compose the same supergraph SDL as
 `@theguild/federation-composition`, byte for byte, with the same errors.
 
 ```js
@@ -196,9 +265,9 @@ Three independent checks show that the port behaves like the TypeScript:
    and on building and validating the 1,966 schemas in the conformance corpus
    ([`tests/graphql_core/schema_differential.rs`](crates/federation-composition/tests/graphql_core/schema_differential.rs)).
 
-A deliberate divergence from upstream would be listed, with its reason, in
-[`conformance/known-exceptions.json`](conformance/known-exceptions.json) (empty today). Upstream's
-recorded outputs are never edited.
+Deliberate differences in the corpus are listed, with their reasons, in
+[`conformance/known-exceptions.json`](conformance/known-exceptions.json) (empty at v0.28.0).
+Upstream's recorded outputs are never edited.
 
 ## Staying in sync with upstream
 

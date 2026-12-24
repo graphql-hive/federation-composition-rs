@@ -1,0 +1,14 @@
+# rover 2.14.1: ["MISSING_ENTITY_CONNECTOR"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+interface Node {
+  id: ID!
+}
+type A implements Node @key(fields: "id") {
+  id: ID!
+}
+type Query {
+  list: [A] @connect(http: { GET: "https://e.com" }, selection: "id")
+  node(id: ID!): Node @connect(entity: true, http: { GET: "https://e.com/{$args.id}" }, selection: "id")
+}

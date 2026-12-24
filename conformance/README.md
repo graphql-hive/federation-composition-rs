@@ -58,7 +58,7 @@ corpus the last `capture` wrote), `--skip-install` uses upstream's `node_modules
 
 A deliberate divergence from upstream is listed in
 [`known-exceptions.json`](known-exceptions.json), never made by editing an upstream test or a
-recorded output. The file is empty now:
+recorded output. For example:
 
 ```json
 {

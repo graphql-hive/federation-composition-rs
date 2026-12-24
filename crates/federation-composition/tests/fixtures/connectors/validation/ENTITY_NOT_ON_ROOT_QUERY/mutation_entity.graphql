@@ -1,0 +1,13 @@
+# rover 2.14.1: ["ENTITY_NOT_ON_ROOT_QUERY"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  x: String @connect(http: { GET: "https://e.com" }, selection: "$")
+}
+type Mutation {
+  item(id: ID!): Item @connect(entity: true, http: { POST: "https://e.com" }, selection: "id")
+}
+type Item {
+  id: ID!
+}

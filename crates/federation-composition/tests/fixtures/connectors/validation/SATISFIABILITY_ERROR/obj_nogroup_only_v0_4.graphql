@@ -1,0 +1,15 @@
+# rover 2.14.1: ["SATISFIABILITY_ERROR"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+type Query {
+  item: Sub @connect(http: { GET: "https://e.com" }, selection: "id")
+  sub: Item @connect(http: { GET: "https://e.com" }, selection: "id sub")
+}
+type Item {
+  id: ID
+  sub: Sub
+}
+type Sub {
+  id: ID
+}

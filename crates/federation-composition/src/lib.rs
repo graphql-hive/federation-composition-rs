@@ -20,6 +20,10 @@ mod utils;
 mod validate;
 
 pub mod graphql_core;
+
+// Apollo Connectors, an extension to upstream with no upstream file. Public: Hive Router loads,
+// plans and executes connectors with it.
+pub mod connectors;
 pub use crate::graphql_core::GraphQLError;
 
 // The repository README's Rust examples, run as doctests so they keep compiling against this API.

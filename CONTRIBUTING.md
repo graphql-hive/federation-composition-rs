@@ -1,7 +1,8 @@
 # Contributing
 
 This repository is a Rust port of [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition)
-("upstream"). The port must behave exactly like upstream at the release recorded in
+("upstream"). Apart from [Apollo Connectors](README.md#apollo-connectors), the port must behave
+exactly like upstream at the release recorded in
 [`UPSTREAM`](UPSTREAM): same supergraph SDL byte for byte, same errors, same results from every
 exported function. Read [crates/PORTING.md](crates/PORTING.md) before changing anything under
 `crates/`: it is the porting guide, and its rules (never edit a test to make it pass, mirror
@@ -65,6 +66,26 @@ pnpm install
 
 On a fresh clone, run them in this order: `pnpm install`, `pnpm conformance`, the two corpus
 generators, then `cargo test --workspace`.
+
+### Connector validation corpus
+
+The connector support lives in the [`connectors`](crates/federation-composition/src/connectors)
+module of `hive-federation-composition`. Hive Router depends on it for planning and execution.
+
+The [278 connector validation cases](crates/federation-composition/tests/fixtures/connectors/validation)
+are checked in. You only need Rover on `PATH` to regenerate them. To add a case, put a single
+`.graphql` file in that directory and run from the repository root:
+
+```sh
+node crates/federation-composition/tests/fixtures/connectors/validation/capture.mts
+```
+
+The script runs `rover supergraph compose` with federation 2.14.1 and `--elv2-license accept`.
+It writes the error codes to each file's first line and moves the file under the first code or
+`OK`. It records `GRAPH_QL_ERROR` as `GRAPHQL_ERROR`. The [test](crates/federation-composition/tests/suite/connectors/validation.rs)
+composes all cases, including the nine where Rover reports `INTERNAL_ERROR`. It checks Hive's
+expected results for those cases and for declarations that Hive Router cannot load. It expects
+`INVALID_LINK_DIRECTIVE_USAGE` where Rover silently upgrades the federation version.
 
 ### Minimum supported Rust version
 

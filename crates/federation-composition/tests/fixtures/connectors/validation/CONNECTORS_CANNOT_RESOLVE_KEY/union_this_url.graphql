@@ -1,0 +1,22 @@
+# rover 2.14.1: ["CONNECTORS_CANNOT_RESOLVE_KEY"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+union U = A | B
+type A {
+  id: ID
+}
+type B {
+  id: ID
+}
+type Query {
+  items: [T] @connect(http: { GET: "https://e.com" }, selection: "id")
+}
+type T @key(fields: "id") @connect(http: { GET: "https://e.com/{$this.id}" }, selection: "id") {
+  id: ID
+  u: U
+    @connect(
+      http: { GET: "https://e.com/{$this.u.id}" }
+      selection: "$->match([1, {__typename: \"A\", id: 1}], [@, {__typename: \"B\", id: 2}])"
+    )
+}

@@ -1,0 +1,12 @@
+# rover 2.14.1: ["HTTP_HEADER_NAME_COLLISION","INVALID_IS_SUCCESS"]
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.13", import: ["@key", "@external"])
+  @link(url: "https://specs.apollo.dev/connect/v0.4", import: ["@connect", "@source"])
+  @source(
+    name: "s"
+    http: { baseURL: "https://e.com", headers: [{ name: "x", value: "a" }, { name: "x", value: "b" }] }
+    isSuccess: "$status"
+  )
+type Query {
+  a: String @connect(source: "s", http: { GET: "/x" }, selection: "$")
+}

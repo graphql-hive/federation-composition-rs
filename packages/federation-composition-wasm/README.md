@@ -3,8 +3,9 @@
 Apollo Federation composition compiled to WebAssembly from
 [federation-composition](../../crates/federation-composition), the Rust port of
 [`@theguild/federation-composition`](https://github.com/graphql-hive/federation-composition) by
-[The Guild](https://the-guild.dev). It composes the same supergraph SDL, byte for byte, with the
-same errors.
+[The Guild](https://the-guild.dev).
+Apart from [Apollo Connectors](https://github.com/graphql-hive/federation-composition-rs#apollo-connectors),
+which upstream rejects, it composes the same supergraph SDL, byte for byte, with the same errors.
 
 It has the API of
 [`@graphql-hive/federation-composition-napi`](../federation-composition-napi), the native addon, and runs wherever

@@ -9,7 +9,7 @@
 use crate::graphql_core::Atom;
 use std::rc::Rc;
 
-use crate::graphql_core::{strip_ignored_characters, Definition, Selection, SelectionSet};
+use crate::graphql_core::{strip_ignored_characters, Definition, Directive, Selection, SelectionSet};
 use crate::utils::collections::{IndexMap, IndexSet};
 
 use super::composition::ast::{create_join_graph_enum_type_node, JoinGraphAst};
@@ -25,6 +25,7 @@ use super::composition::scalar_type::{scalar_type_builder, ScalarTypeBuilder, Sc
 use super::composition::union_type::{union_type_builder, UnionTypeBuilder, UnionTypeState};
 use crate::graphql::printer::print;
 use crate::specifications::link::{Link, LinkImport, LinkImportKind};
+use crate::specifications::{connect, join};
 use crate::subgraph::helpers::parse_fields;
 use crate::subgraph::state::{is_executable_directive_location, CostSpec, CostSpecNames, SubgraphState, SubgraphType};
 use crate::utils::js::{JsError, JsResult};
@@ -63,6 +64,8 @@ pub struct SupergraphSpecs {
 #[derive(Clone, Debug, Default)]
 pub struct SupergraphState {
     pub subgraphs: SubgraphStates,
+    /// Original subgraph names by synthetic graph ID, for satisfiability diagnostics.
+    pub connector_origins: IndexMap<Atom, Atom>,
     pub scalar_types: IndexMap<Atom, ScalarTypeState>,
     pub object_types: IndexMap<Atom, ObjectTypeState>,
     pub interface_types: IndexMap<Atom, InterfaceTypeState>,
@@ -78,6 +81,11 @@ pub struct SupergraphState {
 #[derive(Debug)]
 pub struct SupergraphStateBuilder {
     state: SupergraphState,
+    /// The execution link uses the first connector subgraph by name and its version, with a minimum of v0.3.
+    pub connect_version: Option<(Atom, &'static str)>,
+    /// Graph-scoped Connect links and sources encoded as `@join__directive` applications.
+    pub schema_directives: Vec<Directive>,
+    connect_directives: IndexMap<Atom, IndexMap<Option<Atom>, Vec<Directive>>>,
     directive: DirectiveBuilder,
     scalar_type: ScalarTypeBuilder,
     enum_type: EnumTypeBuilder,
@@ -95,6 +103,7 @@ pub fn create_supergraph_state_builder() -> SupergraphStateBuilder {
     SupergraphStateBuilder {
         state: SupergraphState {
             subgraphs: IndexMap::default(),
+            connector_origins: IndexMap::default(),
             scalar_types: IndexMap::default(),
             object_types: IndexMap::default(),
             interface_types: IndexMap::default(),
@@ -119,6 +128,9 @@ pub fn create_supergraph_state_builder() -> SupergraphStateBuilder {
                 authenticated: false,
             },
         },
+        connect_version: None,
+        schema_directives: vec![],
+        connect_directives: IndexMap::default(),
         directive: directive_builder(),
         scalar_type: scalar_type_builder(),
         enum_type: enum_type_builder(),
@@ -266,7 +278,19 @@ impl SupergraphStateBuilder {
         self.subgraph_states
             .insert(subgraph_state.graph.id.to_string().into(), subgraph_state.clone());
         for link in &subgraph_state.links {
-            self.state.links.push(link_with_graph(link, &subgraph_state.graph.id));
+            if link.identity == connect::IDENTITY {
+                let version = if link.version.as_deref() == Some("v0.4") {
+                    "v0.4"
+                } else {
+                    "v0.3"
+                };
+                let name = &subgraph_state.graph.name;
+                if self.connect_version.as_ref().is_none_or(|(first, _)| name < first) {
+                    self.connect_version = Some((name.clone(), version));
+                }
+            } else {
+                self.state.links.push(link_with_graph(link, &subgraph_state.graph.id));
+            }
         }
 
         let specs = &mut self.state.specs;
@@ -372,6 +396,20 @@ impl SupergraphStateBuilder {
                     self.scalar_type
                         .visit_subgraph_state(graph, &mut self.state.scalar_types, type_name, ty);
                 }
+            }
+        }
+        if let Some(connect) = &subgraph_state.connect {
+            for directive in &connect.schema {
+                join::add_directive(&mut self.schema_directives, &graph.id, directive);
+            }
+            for (name, field, directive) in &connect.applications {
+                let target = self
+                    .connect_directives
+                    .entry(name.clone())
+                    .or_default()
+                    .entry(field.clone())
+                    .or_default();
+                join::add_directive(target, &graph.id, directive);
             }
         }
         for (directive_name, directive) in &subgraph_state.directives {
@@ -539,7 +577,28 @@ impl SupergraphStateBuilder {
     /// The rest of `build()`: the supergraph's definitions, each given to `emit` as soon as it
     /// is made, in `build()` order.
     pub fn emit_nodes(&mut self, emit: &mut dyn FnMut(Definition) -> JsResult<()>) -> JsResult<()> {
-        let nodes = emit;
+        // attach by original coordinate after @interfaceObject fields have been copied
+        // to implementors. their connectors belong only on the interface.
+        let mut nodes = |mut definition: Definition| {
+            if !self.connect_directives.is_empty() {
+                let (name, directives, fields) = match &mut definition {
+                    Definition::ObjectTypeDefinition(d) => (&d.name, &mut d.directives, &mut d.fields),
+                    Definition::InterfaceTypeDefinition(d) => (&d.name, &mut d.directives, &mut d.fields),
+                    _ => return emit(definition),
+                };
+                if let Some(applications) = self.connect_directives.get(&name.value) {
+                    if let Some(on_type) = applications.get(&None) {
+                        directives.extend_from_slice(on_type);
+                    }
+                    for field in fields {
+                        if let Some(on_field) = applications.get(&Some(field.name.value.clone())) {
+                            field.directives.extend_from_slice(on_field);
+                        }
+                    }
+                }
+            }
+            emit(definition)
+        };
         nodes(Definition::EnumTypeDefinition(create_join_graph_enum_type_node(
             &self
                 .state
@@ -905,6 +964,7 @@ mod tests {
             directives: IndexMap::default(),
             schema: SubgraphSchema::default(),
             links: vec![],
+            connect: None,
             specs: SubgraphSpecs::default(),
             federation: SubgraphFederation {
                 version: FederationVersion::V2_3,

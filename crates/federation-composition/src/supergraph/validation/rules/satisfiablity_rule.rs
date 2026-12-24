@@ -637,6 +637,7 @@ mod tests {
                 directives: IndexMap::default(),
                 schema: SubgraphSchema::default(),
                 links: vec![],
+                connect: None,
                 specs: SubgraphSpecs::default(),
                 federation: SubgraphFederation {
                     version: FederationVersion::V2_3,
