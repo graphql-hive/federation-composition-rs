@@ -625,6 +625,16 @@ impl Method {
                         arg,
                         Expr::Literal(Literal::Unsigned(_) | Literal::Negative(_) | Literal::Float(_))
                     ),
+                    Gt | Gte | Lt | Lte => matches!(
+                        arg,
+                        Expr::Literal(
+                            Literal::Unsigned(_) | Literal::Negative(_) | Literal::Float(_) | Literal::String(_)
+                        )
+                    ),
+                    Get => matches!(
+                        arg,
+                        Expr::Literal(Literal::Unsigned(_) | Literal::Negative(_) | Literal::String(_))
+                    ),
                     Filter | Find | And | Or => matches!(arg, Expr::Literal(Literal::Bool(_))),
                     In => matches!(arg, Expr::Array(_)),
                     Split if index == 0 => matches!(arg, Expr::Literal(Literal::String(_))),
@@ -826,7 +836,7 @@ impl Reads {
                 path.path.push("0".into());
                 path
             }),
-            (Some(Get), [Expr::Literal(Literal::String(key)), ..]) if self.mode != ReadMode::Selection => {
+            (Some(Get), [Expr::Literal(Literal::String(key)), ..]) if self.mode == ReadMode::Dependencies => {
                 path.map(|mut path| {
                     path.path.push(key.clone());
                     path
