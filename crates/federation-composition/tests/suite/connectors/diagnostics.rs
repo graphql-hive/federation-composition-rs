@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Expansion errors identify the failing connector, not just the subgraph.
+/// Invalid abstract output types identify the failing connector, not just the subgraph.
 #[test]
 fn expansion_errors_name_the_connector() {
     let compose = |typename: &str| {
@@ -108,7 +108,9 @@ fn a_misspelled_type_is_named() {
     "#;
     assert_errors_contain(
         compose_services(&[connector("v2.13", "v0.4", "", body)], None),
-        &[ErrorMatcher::new().message_containing("Persn")],
+        &[ErrorMatcher::new()
+            .code("MISSING_SCHEMA_TYPE")
+            .message_containing("Persn")],
     );
 }
 

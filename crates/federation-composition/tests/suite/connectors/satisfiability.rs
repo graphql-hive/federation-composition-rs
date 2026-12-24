@@ -317,7 +317,9 @@ fn a_connector_on_a_type_needs_an_input() {
         );
         compose_services(&[connector(federation, version, "", &body)], None)
     };
-    let error = ErrorMatcher::new().code("SATISFIABILITY_ERROR");
+    let error = ErrorMatcher::new()
+        .code("SATISFIABILITY_ERROR")
+        .message_containing("`@connect` on `Store`");
     let mut cases = Vec::new();
     for (federation, version) in [("v2.11", "v0.2"), ("v2.12", "v0.3"), ("v2.13", "v0.4")] {
         cases.push((
