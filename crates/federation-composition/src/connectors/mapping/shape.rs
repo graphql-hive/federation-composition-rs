@@ -811,7 +811,7 @@ impl Reads {
                 )
             {
                 if let Some(receiver) = &path {
-                    if EXTERNAL_VARIABLES.contains(&receiver.variable.as_str()) {
+                    if !receiver.variable.is_empty() {
                         self.paths.insert(VariablePath {
                             variable: receiver.variable.clone(),
                             path: Vec::new(),

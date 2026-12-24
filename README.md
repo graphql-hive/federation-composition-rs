@@ -94,6 +94,7 @@ cannot load or execute, even when Rover accepts them:
   `users:batch`, which starts with a URL scheme. Paths cannot contain `.` or `..` segments,
   including percent-encoded ones.
 - Every named source must exist, even on a connector that makes no HTTP request.
+- Expressions cannot use unknown variables, even in calls such as `$bogus->toString`.
 - `batch.maxSize` must be positive. Connectors cannot set transport headers such as
   `proxy-connection` or `accept-encoding`. Literal text in a header value must be visible ASCII,
   spaces or tabs after template parsing. For example, `Orléans` fails with `INVALID_HEADER`.

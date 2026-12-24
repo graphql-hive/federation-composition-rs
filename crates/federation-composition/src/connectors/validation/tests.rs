@@ -456,6 +456,8 @@ fn method_inputs_and_selection_references() {
             "$args.id->echo(1, 2)",
             "$args.ids->map(@, 2)",
             "$args.rows->map(@.id)->first",
+            "$args.id->as($v)->echo($v->toString)",
+            "$.missing->toString",
             "$args.id->slice(0, 1, 2)",
         ] {
             assert!(codes(&schema, input(body)).is_empty());
@@ -464,6 +466,8 @@ fn method_inputs_and_selection_references() {
             "$args.count->first",
             "$args.it->first.id",
             "$args.it->first",
+            "$bogus",
+            "$bogus->toString",
             "$args.count->eq(3, 4)",
             "$args.count->gt(3, 4)",
             "$args.id->split(1)",
