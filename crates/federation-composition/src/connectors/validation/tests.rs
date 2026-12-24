@@ -819,6 +819,12 @@ fn batch_keys_are_read_from_each_response() {
     ] {
         assert_eq!(codes(&schema, batch(selection)), ["CONNECTORS_UNRESOLVED_FIELD"]);
     }
+    for selection in [
+        "id ... kind->match([1, $ { id }]) name",
+        "id ... kind->match([1, $ { id }], [@, {}]) name",
+    ] {
+        assert!(codes(&schema, batch(selection)).is_empty(), "{selection}");
+    }
     assert!(codes(&schema, batch("name id: $.key")).is_empty());
     assert!(codes(&schema, batch("name id: $.key->as($v)->echo($v)")).is_empty());
 }

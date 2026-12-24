@@ -200,7 +200,7 @@ fn calls_with_too_many_arguments_have_no_shape() {
 #[test]
 fn independent_spreads_keep_optional_fields_without_enumerating_every_combination() {
     use OutputShape::*;
-    let text: String = (0..20)
+    let text: String = (0..75)
         .map(|i| format!("... k{i}->match([1, $ {{ f{i} }}], [@, {{}}]) "))
         .collect();
     let shape = Selection::parse(&text, V0_4).unwrap().output_shape().unwrap();
@@ -210,10 +210,26 @@ fn independent_spreads_keep_optional_fields_without_enumerating_every_combinatio
     let [Object(fields)] = arms.as_slice() else {
         panic!("expected one folded object")
     };
-    assert_eq!(fields.len(), 20);
+    assert_eq!(fields.len(), 75);
     for field in fields.values() {
         assert!(matches!(field, OneOf(items) if items.contains(&Missing) && items.contains(&Unknown)));
     }
+}
+
+#[test]
+fn nested_type_conflicts_discard_the_entire_spread_arm() {
+    use OutputShape::*;
+    let text = r#"
+        ... x->match([1, $ { lost child { __typename: $("Other") } }], [@, $ { child { __typename: $("Child") } }])
+        ... y->match([1, $ { child { __typename: $("Child") } }], [@, $ { id child { __typename: $("Child") } }])
+    "#;
+    let OneOf(arms) = Selection::parse(text, V0_4).unwrap().output_shape().unwrap() else {
+        panic!("expected two compatible alternatives");
+    };
+    assert_eq!(arms.len(), 2);
+    assert!(arms
+        .iter()
+        .all(|arm| matches!(arm, Object(fields) if !fields.contains_key("lost"))));
 }
 
 #[test]

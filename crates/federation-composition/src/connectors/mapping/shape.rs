@@ -401,6 +401,9 @@ fn object_shape(fields: &[Member], at: &OutputShape, dollar: &OutputShape, local
 
 // before combining two spreads, keep one object per concrete type instead of a product of arms
 fn fold_objects(items: Vec<OutputShape>) -> Vec<OutputShape> {
+    if items.len() <= 1 {
+        return items;
+    }
     let mut groups = IndexMap::new();
     let mut other = Vec::new();
     for item in items {
@@ -440,8 +443,12 @@ fn merge_shape(left: OutputShape, right: OutputShape, remaining: &mut usize) -> 
         (Null, _) | (_, Null) => Null,
         (left, Missing) | (Missing, left) | (left, Unknown) | (Unknown, left) => left,
         (left @ OneOf(_), right) | (left, right @ OneOf(_)) => {
+            // keep small products exact: nested type conflicts can rule out a whole arm
+            let folded = matches!(&left, OneOf(a) if a.len() == 1)
+                || matches!(&right, OneOf(b) if b.len() == 1)
+                || matches!((&left, &right), (OneOf(a), OneOf(b)) if a.len().saturating_mul(b.len()) > 64);
             let (items, shared, reverse) = match (left, right) {
-                (OneOf(a), OneOf(b)) => (fold_objects(a), OneOf(fold_objects(b)), false),
+                (OneOf(a), OneOf(b)) if folded => (fold_objects(a), OutputShape::alternatives(fold_objects(b)), false),
                 (OneOf(items), right) => (items, right, false),
                 (left, OneOf(items)) => (items, left, true),
                 _ => unreachable!(),
@@ -464,7 +471,7 @@ fn merge_shape(left: OutputShape, right: OutputShape, remaining: &mut usize) -> 
             }
             // batch keys require a single object, even if folding left only one variant
             match OutputShape::alternatives(results) {
-                object @ Object(_) => OneOf(vec![object]),
+                object @ Object(_) if folded => OneOf(vec![object]),
                 other => other,
             }
         }
@@ -499,18 +506,18 @@ fn method_shape(
             .first()
             .map_or(Ok(Missing), |expr| shape(expr, &at, dollar, locals))?,
         Match => {
-            let mut catch_all = false;
-            let result = OutputShape::try_alternatives(args.iter().filter_map(|arg| {
+            let arms = args.iter().filter_map(|arg| {
                 let Expr::Array(pair) = arg else { return None };
                 let [pattern, value] = pair.as_slice() else { return None };
-                catch_all |= matches!(pattern, Expr::Path(Head::At, steps, None) if steps.is_empty());
-                Some(shape(value, &at, dollar, locals))
-            }))?;
-            if catch_all {
-                result
-            } else {
-                OutputShape::alternatives([result, Missing])
-            }
+                Some((pattern, value))
+            });
+            let catch_all = arms
+                .clone()
+                .any(|(pattern, _)| matches!(pattern, Expr::Path(Head::At, steps, None) if steps.is_empty()));
+            OutputShape::try_alternatives(
+                arms.map(|(_, value)| shape(value, &at, dollar, locals))
+                    .chain((!catch_all).then_some(Ok(Missing))),
+            )?
         }
         Map => match args.first() {
             Some(expr) => Array(Box::new(shape(expr, at.item(), dollar, locals)?)),
