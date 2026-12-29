@@ -144,6 +144,47 @@ fn method_arguments_are_type_checked() {
     );
 }
 
+/// What: a selection can only call methods that exist. The spec reports a mapping that is not valid as
+/// `INVALID_SELECTION`.
+///
+/// How: misspells `->first` before a group selection, and `->trim` on a single field. In Connect v0.4,
+/// composition must fail with an error that names the misspelled method. With the right names, both have
+/// to compose. In v0.3, whose selections are not type-checked, the misspelled ones still compose.
+///
+/// Why it fails: `shape` in `connectors/mapping/shape.rs` returns `Unknown` for a method that does not
+/// exist, and a selection accepts `Unknown`. Both mistakes compose, although the method always fails
+/// when it is evaluated. In `http`, `errors` and `isSuccess`, an unknown method is already an error.
+#[test]
+fn unknown_methods_in_a_selection_are_reported() {
+    let compose = |federation, version, selection: &str| {
+        let body = format!(
+            r#"
+            type Query {{
+              product: Product @connect(http: {{GET: "https://example.com/products"}}, selection: "{selection}")
+            }}
+            type Product {{ id: ID! name: String }}
+            "#
+        );
+        compose_services(&[connector(federation, version, "", &body)], None)
+    };
+    let error = |method: &str| Some(ErrorMatcher::new().code("INVALID_SELECTION").message_containing(method));
+    let mut cases = Vec::new();
+    for (selection, expected) in [
+        ("$.results->frist { id name }", error("->frist")),
+        ("$.results->first { id name }", None),
+        ("id name: name->tirm", error("->tirm")),
+        ("id name: name->trim", None),
+    ] {
+        cases.push((format!("v0.3 {selection}"), compose("v2.12", "v0.3", selection), None));
+        cases.push((
+            format!("v0.4 {selection}"),
+            compose("v2.13", "v0.4", selection),
+            expected,
+        ));
+    }
+    assert_results(cases);
+}
+
 /// Reading an input field with `->get` keeps its type, like `$args.filter.label` does.
 #[test]
 fn get_keeps_the_type_of_an_input_field() {
