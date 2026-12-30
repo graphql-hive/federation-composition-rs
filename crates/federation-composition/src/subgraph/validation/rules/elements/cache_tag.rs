@@ -10,8 +10,8 @@
 
 use crate::cache::TagFormat;
 use crate::graphql_core::{
-    Directive, GraphQLError, InputValueDefinition, Kind, NodeRef, Selection, SelectionSet, Type, Value, VisitAction,
-    VisitInfo, Visitor,
+    Definition, Directive, GraphQLError, InputValueDefinition, Kind, NodeRef, Selection, SelectionSet, Type, Value,
+    VisitAction, VisitInfo, Visitor,
 };
 use crate::subgraph::helpers::{named_type_from_type_node, parse_fields, validate_directive_against_original};
 use crate::subgraph::state::SpecName;
@@ -227,7 +227,7 @@ impl Target<'_> {
 
 /// The errors of `format` on `target`: whether it's a [`TagFormat`], doesn't start with a
 /// reserved prefix, and whether each value uses the target's namespace and reads a path that
-/// exists, goes through objects or interfaces and ends on a non-list scalar or enum (on an
+/// exists, goes through input objects (arguments) or objects and interfaces (keys) and ends on a non-list scalar or enum (on an
 /// entity, also one in every `@key`).
 fn validate_format(
     context: &SubgraphValidationContext<'_>,
@@ -314,13 +314,22 @@ fn validate_value(
     let mut name = first;
     for segment in rest {
         let type_name = named_type_from_type_node(ty).name.value.as_str();
-        if !context.get_subgraph_object_or_interface_types().contains_key(type_name) {
-            return Err(format!(
-                "goes through \"{name}\" of type \"{type_name}\", which is not an object or interface type"
-            ));
+        // Arguments are input objects, key fields are objects or interfaces.
+        ty = match target {
+            Target::RootField { .. } => input_field_type(context, type_name, segment),
+            Target::Entity { .. } => context
+                .get_subgraph_object_or_interface_types()
+                .contains_key(type_name)
+                .then(|| field_type(context, type_name, segment)),
         }
-        ty = field_type(context, type_name, segment)
-            .ok_or_else(|| format!("references \"{segment}\", which is not a field of \"{type_name}\""))?;
+        .ok_or_else(|| {
+            let expected = match target {
+                Target::RootField { .. } => "an input object type",
+                Target::Entity { .. } => "an object or interface type",
+            };
+            format!("goes through \"{name}\" of type \"{type_name}\", which is not {expected}")
+        })?
+        .ok_or_else(|| format!("references \"{segment}\", which is not a field of \"{type_name}\""))?;
         name = segment;
     }
     if is_list_type(ty) {
@@ -347,6 +356,32 @@ fn field_type<'c>(context: &'c SubgraphValidationContext<'_>, type_name: &str, f
         .iter()
         .find(|f| f.name.value == field_name)
         .map(|f| &f.ty)
+}
+
+/// The type of the field `field_name` of the input object `type_name`, or `None` when
+/// `type_name` isn't an input object.
+fn input_field_type<'c>(
+    context: &SubgraphValidationContext<'c>,
+    type_name: &str,
+    field_name: &str,
+) -> Option<Option<&'c Type>> {
+    let mut definitions = context
+        .get_document()
+        .definitions
+        .iter()
+        .filter_map(|definition| match definition {
+            Definition::InputObjectTypeDefinition(d) if d.name.value == type_name => Some(&d.fields),
+            Definition::InputObjectTypeExtension(d) if d.name.value == type_name => Some(&d.fields),
+            _ => None,
+        })
+        .peekable();
+    definitions.peek()?;
+    Some(
+        definitions
+            .flatten()
+            .find(|f| f.name.value == field_name)
+            .map(|f| &f.ty),
+    )
 }
 
 /// Whether `key` selects the field `path`.
