@@ -103,7 +103,7 @@ Neither `@cacheControl` nor `CacheControlScope` is added to the supergraph. Comp
 - `args` carries the arguments the subgraph wrote, normalized. Composition adds nothing of its own.
   - `inheritMaxAge: true` drops `maxAge`. `inheritMaxAge: false` is left out.
   - `scope: PUBLIC` is kept. It lets a router tell data that's safe to share from data nobody said anything about (3.4).
-  - A `maxAge` that isn't a non-negative `Int` is a composition error.
+  - A `maxAge` that isn't a non-negative `Int` (0 to 2147483647) is a composition error.
   - An application left with no arguments isn't emitted. It says nothing.
 
 Locations:
@@ -186,7 +186,7 @@ Errors, the supergraph isn't produced:
 | `INVALID_LINK_DIRECTIVE_USAGE` | `scope` is used, and `CacheControlScope` isn't imported from the cache spec. |
 | `UNKNOWN_LINK_VERSION` | A subgraph links a version of the cache spec other than v0.1, or no version, whether or not it imports anything. |
 | `CACHE_CONTROL_UNSUPPORTED_FEDERATION_VERSION` | `@cacheControl` is used in a subgraph on a federation version before v2.8. |
-| `CACHE_CONTROL_INVALID_ARGUMENT` | A `maxAge` that's negative or not an `Int`, or a `scope` other than `PUBLIC` and `PRIVATE`. |
+| `CACHE_CONTROL_INVALID_ARGUMENT` | A `maxAge` that's negative or not an `Int` (a signed 32-bit number, so at most 2147483647), or a `scope` other than `PUBLIC` and `PRIVATE`. |
 | `CACHE_CONTROL_INVALID_LOCATION` | `@cacheControl` on a field of an interface, or on a union. |
 | `CACHE_CONTROL_CONFLICTING_HINTS` | A type's definition and extensions have different arguments in one subgraph. |
 

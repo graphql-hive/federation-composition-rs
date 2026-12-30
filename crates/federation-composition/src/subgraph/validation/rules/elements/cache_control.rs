@@ -298,7 +298,14 @@ fn parse_arguments(
     for argument in &node.arguments {
         let valid = match (argument.name.value.as_str(), &argument.value) {
             (_, Value::Null(_)) => true,
-            ("maxAge", Value::Int(value)) => value.value.parse().map(|v| hint.max_age = Some(v)).is_ok(),
+            // A GraphQL `Int` is 32-bit and signed.
+            ("maxAge", Value::Int(value)) => value
+                .value
+                .parse::<i32>()
+                .ok()
+                .and_then(|seconds| u32::try_from(seconds).ok())
+                .map(|seconds| hint.max_age = Some(seconds))
+                .is_some(),
             ("scope", Value::Enum(value)) => CacheControlScope::from_name(&value.value)
                 .map(|scope| hint.scope = Some(scope))
                 .is_some(),

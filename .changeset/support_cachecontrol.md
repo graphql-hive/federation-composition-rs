@@ -34,7 +34,7 @@ Errors:
 
 - `UNKNOWN_LINK_VERSION`: a link to a version of the cache spec other than `v0.1`.
 - `CACHE_CONTROL_UNSUPPORTED_FEDERATION_VERSION`: an earlier Federation version.
-- `CACHE_CONTROL_INVALID_ARGUMENT`: an invalid `maxAge` or `scope`.
+- `CACHE_CONTROL_INVALID_ARGUMENT`: an invalid `maxAge` (not from 0 to 2147483647, the largest GraphQL `Int`) or `scope`.
 - `CACHE_CONTROL_INVALID_LOCATION`: a hint on an interface's field, which goes on that field of the implementing types, or on a union, which goes on its members or the fields returning it.
 - `CACHE_CONTROL_CONFLICTING_HINTS`: a type's definition and extensions with different hints. The same hint repeated is fine.
 - `INVALID_LINK_DIRECTIVE_USAGE`: using `scope` without importing `CacheControlScope`. A subgraph that never uses `scope` doesn't need the import.
