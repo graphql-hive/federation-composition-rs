@@ -535,3 +535,25 @@ fn own_definitions_have_no_argument_defaults() {
         assert!(errors.iter().any(|e| e.contains(&expected)), "{errors:?}");
     }
 }
+
+/// `maxAge` is a GraphQL `Int`, a signed 32-bit number.
+#[test]
+fn max_age_is_a_graphql_int() {
+    let a = subgraph(r#"type Query { a: String @cacheControl(maxAge: 2147483647) }"#);
+    let sdl = compose(&[("a", &a)]).unwrap();
+    assert!(
+        sdl.contains(&format!("a: String {}", join("A", "maxAge: 2147483647"))),
+        "{sdl}"
+    );
+
+    for max_age in ["2147483648", "4294967295", "99999999999999999999", "-1"] {
+        let a = subgraph(&format!("type Query {{ a: String @cacheControl(maxAge: {max_age}) }}"));
+        let errors = compose(&[("a", &a)]).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains(r#"Invalid @cacheControl(maxAge:) on "Query.a": expected a non-negative Int"#)),
+            "{max_age}: {errors:?}"
+        );
+    }
+}

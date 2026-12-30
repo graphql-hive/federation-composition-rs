@@ -577,3 +577,27 @@ fn args_go_through_input_objects() {
         ]
     );
 }
+
+/// Hive Router can't read a field from a list, so such a tag would never be built.
+#[test]
+fn paths_do_not_go_through_lists() {
+    let sdl = r#"
+        type Loc { id: ID! }
+        input Filter { id: ID! }
+        type Item @key(fields: "locs { id }") @cacheTag(format: "item-{$key.locs.id}") { locs: [Loc!]! }
+        type Query { item(filters: [Filter!]): Item @cacheTag(format: "items-{$args.filters.id}") }"#;
+    assert_eq!(
+        errors(sdl),
+        [
+            r#"cacheTag format "item-{$key.locs.id}" on type "Item" is invalid: "$key.locs.id" goes through "locs", which is a list"#,
+            r#"cacheTag format "items-{$args.filters.id}" on field "Query.item" is invalid: "$args.filters.id" goes through "filters", which is a list"#,
+        ]
+    );
+    assert_eq!(
+        codes(sdl),
+        [
+            "CACHE_TAG_INVALID_FORMAT_ARGUMENT_ON_ENTITY",
+            "CACHE_TAG_INVALID_FORMAT_ARGUMENT_ON_ROOT_FIELD",
+        ]
+    );
+}

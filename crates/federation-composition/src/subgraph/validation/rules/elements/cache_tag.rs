@@ -4,8 +4,9 @@
 //! `@cacheTag` goes on root fields and on resolvable entities. Its `format` must be a
 //! [`TagFormat`], the format Hive Router builds tags from: a root field's values reference
 //! `{$args.…}`, an entity's `{$key.…}` of fields in every `@key`, and each value ends on a
-//! non-list scalar or enum. A format isn't empty and its fixed text is printable ASCII without
-//! spaces, what a CDN cache tag header takes. Fixed text at the start can't use one of the router's reserved
+//! scalar or enum, with no list anywhere on its path. A format isn't empty and its fixed text is
+//! printable ASCII without spaces, what a CDN cache tag header takes. Fixed text at the start can't
+//! use one of the router's reserved
 //! prefixes ([`reserved_prefix`](crate::cache::reserved_prefix)).
 
 use crate::cache::TagFormat;
@@ -227,8 +228,8 @@ impl Target<'_> {
 
 /// The errors of `format` on `target`: whether it's a [`TagFormat`], doesn't start with a
 /// reserved prefix, and whether each value uses the target's namespace and reads a path that
-/// exists, goes through input objects (arguments) or objects and interfaces (keys) and ends on a non-list scalar or enum (on an
-/// entity, also one in every `@key`).
+/// exists, goes through input objects (arguments) or objects and interfaces (keys), none of them
+/// lists, and ends on a non-list scalar or enum (on an entity, also one in every `@key`).
 fn validate_format(
     context: &SubgraphValidationContext<'_>,
     format: &str,
@@ -313,6 +314,10 @@ fn validate_value(
     };
     let mut name = first;
     for segment in rest {
+        // Hive Router can't read a field from a list.
+        if is_list_type(ty) {
+            return Err(format!("goes through \"{name}\", which is a list"));
+        }
         let type_name = named_type_from_type_node(ty).name.value.as_str();
         // Arguments are input objects, key fields are objects or interfaces.
         ty = match target {
