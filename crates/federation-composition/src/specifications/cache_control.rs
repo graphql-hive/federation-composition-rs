@@ -69,6 +69,10 @@ pub fn definition_problem(definition: &DirectiveDefinition, scope: &str) -> Opti
         if !matches!(ty, Type::Named(n) if n.name.value == expected) {
             return Some(format!("its \"{name}\" argument isn't of type {expected}"));
         }
+        // Hints carry only what's written, so a default would be lost.
+        if argument.default_value.is_some() {
+            return Some(format!("its \"{name}\" argument has a default value"));
+        }
     }
     // Duplicate arguments are reported by the graphql rules.
     (definition.arguments.len() != 3).then(|| "it doesn't have all of maxAge, scope and inheritMaxAge".into())

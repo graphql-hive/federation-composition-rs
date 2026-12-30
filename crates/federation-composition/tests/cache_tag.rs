@@ -541,3 +541,39 @@ fn hive_router_reserved_prefixes() {
     );
     compose(&[("a", &a)]).unwrap();
 }
+
+#[test]
+fn args_go_through_input_objects() {
+    let a = format!(
+        r#"{}
+      input Filter {{ id: ID! page: Page }}
+      extend input Filter {{ owner: Page }}
+      input Page {{ size: Int }}
+      type Query {{ item(filter: Filter!): String @cacheTag(format: "item-{{$args.filter.id}}-{{$args.filter.page.size}}-{{$args.filter.owner.size}}") }}"#,
+        link("v2.12", r#"["@key", "@cacheTag"]"#)
+    );
+    let sdl = compose(&[("a", &a)]).unwrap();
+    assert!(
+        sdl.contains("item-{$args.filter.id}-{$args.filter.page.size}-{$args.filter.owner.size}"),
+        "{sdl}"
+    );
+
+    assert_eq!(
+        errors(
+            r#"
+            input Filter { id: ID! page: Page }
+            input Page { size: Int }
+            type Query {
+                item(filter: Filter!): String
+                    @cacheTag(format: "a-{$args.filter.nope}")
+                    @cacheTag(format: "b-{$args.filter.page}")
+                    @cacheTag(format: "c-{$args.filter.id.x}")
+            }"#
+        ),
+        [
+            r#"cacheTag format "a-{$args.filter.nope}" on field "Query.item" is invalid: "$args.filter.nope" references "nope", which is not a field of "Filter""#,
+            r#"cacheTag format "b-{$args.filter.page}" on field "Query.item" is invalid: "$args.filter.page" ends on "page" of type "Page", which is not a scalar or enum"#,
+            r#"cacheTag format "c-{$args.filter.id.x}" on field "Query.item" is invalid: "$args.filter.id.x" goes through "id" of type "ID", which is not an input object type"#,
+        ]
+    );
+}

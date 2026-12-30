@@ -29,7 +29,7 @@ directive @cacheControl(
 ) on FIELD_DEFINITION | OBJECT | INTERFACE | UNION
 ```
 
-This is Apollo Server's definition, so one that's already in a subgraph works as is. `scope` may also be declared non-null (`scope: CacheControlScope!`), and some locations may be left out.
+This is Apollo Server's definition, so one that's already in a subgraph works as is. `scope` may also be declared non-null (`scope: CacheControlScope!`), and some locations may be left out. No argument may have a default value: composition carries only the arguments written on each use (2.2), so `scope: CacheControlScope = PRIVATE` would be lost.
 
 Where it can go:
 

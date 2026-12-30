@@ -4,7 +4,7 @@ default: minor
 
 # Support Hive's `@cacheControl`
 
-Subgraphs on Federation `v2.8` or later can import `@cacheControl` and `CacheControlScope` from `https://specs.graphql-hive.com/cache/v0.1`, and imports can be renamed. The import is the only way to opt in: a subgraph's own `@cacheControl`, with `@composeDirective` or without, is an ordinary directive. Composition supplies the definitions, Apollo Server's. Subgraph servers don't know the spec, so a subgraph may declare them for its own server; that copy must match, with `scope` nullable or not:
+Subgraphs on Federation `v2.8` or later can import `@cacheControl` and `CacheControlScope` from `https://specs.graphql-hive.com/cache/v0.1`, and imports can be renamed. The import is the only way to opt in: a subgraph's own `@cacheControl`, with `@composeDirective` or without, is an ordinary directive. Composition supplies the definitions, Apollo Server's. Subgraph servers don't know the spec, so a subgraph may declare them for its own server; that copy must match, with `scope` nullable or not, and without argument defaults:
 
 ```graphql
 extend schema

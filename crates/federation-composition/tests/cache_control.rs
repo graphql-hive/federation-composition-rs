@@ -505,3 +505,33 @@ fn the_specs_example_schemas_compose() {
         assert_eq!(sdl.matches("hive__cacheControl").count(), hints, "{schema}");
     }
 }
+
+/// A default would be an argument no hint carries: `scope = PRIVATE` would be dropped.
+#[test]
+fn own_definitions_have_no_argument_defaults() {
+    for (argument, arguments) in [
+        (
+            "maxAge",
+            "maxAge: Int = 60, scope: CacheControlScope, inheritMaxAge: Boolean",
+        ),
+        (
+            "scope",
+            "maxAge: Int, scope: CacheControlScope = PRIVATE, inheritMaxAge: Boolean",
+        ),
+        (
+            "inheritMaxAge",
+            "maxAge: Int, scope: CacheControlScope, inheritMaxAge: Boolean = false",
+        ),
+    ] {
+        let a = subgraph(&format!(
+            "enum CacheControlScope {{ PUBLIC PRIVATE }}
+            directive @cacheControl({arguments}) on FIELD_DEFINITION
+            type Query {{ me: String @cacheControl(maxAge: 60) }}"
+        ));
+        let errors = compose(&[("a", &a)]).unwrap_err();
+        let expected = format!(
+            r#"Invalid definition for "@cacheControl": its "{argument}" argument has a default value. It must be: "#
+        );
+        assert!(errors.iter().any(|e| e.contains(&expected)), "{errors:?}");
+    }
+}
