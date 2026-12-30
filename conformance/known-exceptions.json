@@ -1,6 +1,14 @@
 {
   "compositions": [
     {
+      "id": "d1cb1888992d",
+      "reason": "Upstream rejects @cacheTag with UNSUPPORTED_FEATURE; the port composes it into @join__directive, as Apollo does (tests/cache_tag.rs)."
+    },
+    {
+      "id": "dbbf0fe2844e",
+      "reason": "Upstream rejects @federation__cacheTag with UNSUPPORTED_FEATURE; the port composes it into @join__directive, as Apollo does (tests/cache_tag.rs)."
+    },
+    {
       "id": "c410356c7224",
       "reason": "We validate missing field and entity connectors instead of rejecting the Connect link."
     },

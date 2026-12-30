@@ -304,7 +304,7 @@ fn directive<'a>(
     Ok(())
 }
 
-fn is_list_type(type_node: &Type) -> bool {
+pub(super) fn is_list_type(type_node: &Type) -> bool {
     match type_node {
         Type::List(_) => true,
         Type::Named(_) => false,

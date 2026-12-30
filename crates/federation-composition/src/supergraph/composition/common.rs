@@ -324,3 +324,35 @@ where
 pub fn convert_to_const(nodes: &[DirectiveNode]) -> Vec<ConstDirective> {
     nodes.to_vec()
 }
+
+/// The `@cacheTag` formats of a type or field, each with the graphs that set it, in the order
+/// first seen. NOTE(port): not in upstream.
+pub type CacheTags = Vec<(Atom, Vec<Atom>)>;
+
+/// Records the `@cacheTag` formats `graph_id` sets. NOTE(port): not in upstream.
+pub(crate) fn add_cache_tags(cache_tags: &mut CacheTags, graph_id: &Atom, formats: &IndexSet<Atom>) {
+    for format in formats {
+        match cache_tags.iter_mut().find(|(f, _)| f == format) {
+            Some((_, graphs)) => graphs.push(graph_id.clone()),
+            None => cache_tags.push((format.clone(), vec![graph_id.clone()])),
+        }
+    }
+}
+
+/// The `@cacheControl` hints of a type or field, each with the graphs that wrote it, in the
+/// order first seen. NOTE(port): not in upstream.
+pub type CacheControls = Vec<(crate::cache::CacheControl, Vec<Atom>)>;
+
+/// Records the `@cacheControl` hint `graph_id` wrote, next to the graphs with the same one.
+/// NOTE(port): not in upstream.
+pub(crate) fn add_cache_control(
+    cache_controls: &mut CacheControls,
+    graph_id: &Atom,
+    hint: Option<crate::cache::CacheControl>,
+) {
+    let Some(hint) = hint else { return };
+    match cache_controls.iter_mut().find(|(h, _)| *h == hint) {
+        Some((_, graphs)) => graphs.push(graph_id.clone()),
+        None => cache_controls.push((hint, vec![graph_id.clone()])),
+    }
+}

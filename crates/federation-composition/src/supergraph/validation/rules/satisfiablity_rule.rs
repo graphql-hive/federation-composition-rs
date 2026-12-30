@@ -612,6 +612,8 @@ mod tests {
                 scopes: vec![],
                 contexts: IndexSet::default().into(),
                 cost: None,
+                cache_tags: Vec::new(),
+                cache_controls: Vec::new(),
                 has_definition: true,
                 by_graph: crate::supergraph::composition::common::MapByGraph::from_ids(
                     graphs.iter().map(|g| (g, type_in_graph())),

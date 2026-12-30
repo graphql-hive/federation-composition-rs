@@ -13,6 +13,7 @@ pub use parser::ParseError;
 pub(crate) use parser::MAX_DEPTH;
 pub use shape::{OutputShape, ShapeError, VariablePath};
 use syntax::{Coalesce, Expr, Head, Literal, Member, Method, Step};
+pub(crate) use template::{expression_end, UNTERMINATED};
 pub use template::{has_dot_segments, validate_http_origin, StringTemplate, UrlKind, URL_COMPONENT};
 
 /// A connector mapping parsed for its declared Connect specification version.

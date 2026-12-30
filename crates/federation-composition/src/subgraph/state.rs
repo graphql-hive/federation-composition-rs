@@ -21,8 +21,10 @@ use crate::graphql_core::{
 };
 use crate::utils::collections::{AHashBuilder, IndexMap, IndexSet};
 
+use crate::cache::{CacheControl, CACHE_LINK_IDENTITY};
 use crate::graphql::printer::print;
 use crate::graphql::type_node_info::TypeNodeInfo;
+use crate::specifications::cache_control::CacheControlNames;
 use crate::specifications::connect;
 use crate::specifications::federation::{is_federation_link, FederationVersion};
 use crate::specifications::link::{Link, LinkImport, LinkImportKind};
@@ -211,6 +213,10 @@ pub struct ObjectType {
     pub cost: Option<f64>,
     pub shareable: bool,
     pub tags: IndexSet<Atom>,
+    /// The `format` of each `@cacheTag`. NOTE(port): not in upstream.
+    pub cache_tags: IndexSet<Atom>,
+    /// `@cacheControl`. NOTE(port): not in upstream.
+    pub cache_control: Option<CacheControl>,
     pub interfaces: IndexSet<Atom>,
     pub is_definition: bool,
     pub description: Option<Description>,
@@ -229,6 +235,10 @@ pub struct InterfaceType {
     pub keys: Vec<Key>,
     pub inaccessible: bool,
     pub tags: IndexSet<Atom>,
+    /// The `format` of each `@cacheTag` (on an `@interfaceObject`). NOTE(port): not in upstream.
+    pub cache_tags: IndexSet<Atom>,
+    /// `@cacheControl`: the interface's own, or an `@interfaceObject`'s. NOTE(port): not in upstream.
+    pub cache_control: Option<CacheControl>,
     pub interfaces: IndexSet<Atom>,
     pub is_definition: bool,
     pub is_interface_object: bool,
@@ -319,6 +329,10 @@ pub struct FieldDetails {
     pub provides: Option<String>,
     pub requires: Option<String>,
     pub tags: IndexSet<Atom>,
+    /// The `format` of each `@cacheTag`. NOTE(port): not in upstream.
+    pub cache_tags: IndexSet<Atom>,
+    /// `@cacheControl`. NOTE(port): not in upstream.
+    pub cache_control: Option<CacheControl>,
     pub deprecated: Option<Deprecated>,
 }
 
@@ -333,6 +347,8 @@ impl FieldDetails {
         provides: None,
         requires: None,
         tags: IndexSet::with_hasher(AHashBuilder),
+        cache_tags: IndexSet::with_hasher(AHashBuilder),
+        cache_control: None,
         deprecated: None,
     };
 }
@@ -647,6 +663,10 @@ pub struct SubgraphSpecs {
     pub policy: bool,
     pub requires_scopes: bool,
     pub authenticated: bool,
+    /// `@cacheTag` is used. NOTE(port): not in upstream.
+    pub cache_tag: bool,
+    /// `@cacheControl` is used. NOTE(port): not in upstream.
+    pub cache_control: bool,
 }
 
 /// `keyof SubgraphState["specs"]["cost"]["names"]`, the argument of `markCostSpecAsUsed`.
@@ -668,6 +688,10 @@ pub enum SpecName {
     Policy,
     RequiresScopes,
     Authenticated,
+    /// NOTE(port): not in upstream.
+    CacheTag,
+    /// NOTE(port): not in upstream.
+    CacheControl,
 }
 
 /// `SubgraphState["federation"]`.
@@ -875,6 +899,8 @@ pub struct SubgraphStateBuilder {
     /// A set of directive names that are marked as composed directives.
     pub composed_directives: IndexSet<Atom>,
     pub root_type_names: RootTypeNames,
+    /// The names `@cacheControl` goes by, if the subgraph opts in. NOTE(port): not in upstream.
+    pub cache_control: Option<CacheControlNames>,
     /// `specifiedScalarTypes.map((type) => type.name)`.
     specified_scalars: Vec<String>,
     leaf_type_names: IndexSet<Atom>,
@@ -901,9 +927,14 @@ pub fn create_subgraph_state_builder(
     let links_with_directive: Vec<Link> = links
         .iter()
         // Reject federation links and links without directives
+        // NOTE(port): the cache link isn't passed on; composition carries hints as
+        // `@join__directive(name: "hive__cacheControl")` and adds its own supergraph `@link`
+        // (`specifications::cache_control::supergraph_link`).
         .filter(|link| {
             link.identity == connect::IDENTITY
-                || (!is_federation_link(link) && link.imports.iter().any(|im| im.kind == LinkImportKind::Directive))
+                || (!is_federation_link(link)
+                    && link.identity != CACHE_LINK_IDENTITY
+                    && link.imports.iter().any(|im| im.kind == LinkImportKind::Directive))
         })
         .cloned()
         .collect();
@@ -940,6 +971,8 @@ pub fn create_subgraph_state_builder(
             },
             inaccessible: false,
             authenticated: false,
+            cache_tag: false,
+            cache_control: false,
             requires_scopes: false,
             policy: false,
             link: is_link_spec_manually_provided,
@@ -1020,6 +1053,7 @@ pub fn create_subgraph_state_builder(
     SubgraphStateBuilder {
         state,
         composed_directives: IndexSet::default(),
+        cache_control: None,
         root_type_names,
         specified_scalars,
         leaf_type_names,
@@ -1106,6 +1140,8 @@ impl SubgraphStateBuilder {
             SpecName::Policy => specs.policy = true,
             SpecName::RequiresScopes => specs.requires_scopes = true,
             SpecName::Authenticated => specs.authenticated = true,
+            SpecName::CacheTag => specs.cache_tag = true,
+            SpecName::CacheControl => specs.cache_control = true,
         }
     }
 
@@ -2167,6 +2203,26 @@ impl<'s> ObjectTypeBuilder<'s> {
             .insert(tag.into());
         Ok(())
     }
+    /// NOTE(port): not in upstream.
+    pub fn set_cache_tag(mut self, type_name: &str, format: &str) -> JsResult<()> {
+        if self.is_interface_object(type_name) {
+            return self.interface_type_builder().set_cache_tag(type_name, format);
+        }
+
+        get_or_create_object_type(self.state, self.roots, type_name)?
+            .cache_tags
+            .insert(format.into());
+        Ok(())
+    }
+    /// NOTE(port): not in upstream.
+    pub fn set_cache_control(mut self, type_name: &str, hint: CacheControl) -> JsResult<()> {
+        if self.is_interface_object(type_name) {
+            return self.interface_type_builder().set_cache_control(type_name, hint);
+        }
+
+        get_or_create_object_type(self.state, self.roots, type_name)?.cache_control = Some(hint);
+        Ok(())
+    }
     pub fn set_directive(mut self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
         if self.is_interface_object(type_name) {
             return self.interface_type_builder().set_directive(type_name, directive);
@@ -2400,6 +2456,23 @@ impl<'s> ObjectTypeFieldBuilder<'s> {
         self.field(type_name, field_name)?.details_mut().tags.insert(tag.into());
         Ok(())
     }
+    /// NOTE(port): not in upstream. Only root fields take `@cacheTag`.
+    pub fn set_cache_tag(self, type_name: &str, field_name: &str, format: &str) -> JsResult<()> {
+        self.field(type_name, field_name)?
+            .details_mut()
+            .cache_tags
+            .insert(format.into());
+        Ok(())
+    }
+    /// NOTE(port): not in upstream.
+    pub fn set_cache_control(self, type_name: &str, field_name: &str, hint: CacheControl) -> JsResult<()> {
+        if self.is_interface_object(type_name) {
+            return self.interface_field().set_cache_control(type_name, field_name, hint);
+        }
+
+        self.field(type_name, field_name)?.details_mut().cache_control = Some(hint);
+        Ok(())
+    }
     pub fn set_used(self, type_name: &str, field_name: &str) -> JsResult<()> {
         if self.is_interface_object(type_name) {
             return self.interface_field().set_used(type_name, field_name);
@@ -2624,6 +2697,18 @@ impl<'s> InterfaceTypeBuilder<'s> {
             .insert(tag.into());
         Ok(())
     }
+    /// NOTE(port): not in upstream.
+    pub fn set_cache_control(self, type_name: &str, hint: CacheControl) -> JsResult<()> {
+        get_or_create_interface_type(self.state, type_name)?.cache_control = Some(hint);
+        Ok(())
+    }
+    /// NOTE(port): not in upstream.
+    pub fn set_cache_tag(self, type_name: &str, format: &str) -> JsResult<()> {
+        get_or_create_interface_type(self.state, type_name)?
+            .cache_tags
+            .insert(format.into());
+        Ok(())
+    }
     pub fn set_directive(self, type_name: &str, directive: &DirectiveNode) -> JsResult<()> {
         get_or_create_interface_type(self.state, type_name)?
             .ast
@@ -2671,6 +2756,11 @@ impl<'s> InterfaceTypeFieldBuilder<'s> {
     }
     pub fn set_inaccessible(self, type_name: &str, field_name: &str) -> JsResult<()> {
         self.field(type_name, field_name)?.inaccessible = true;
+        Ok(())
+    }
+    /// NOTE(port): not in upstream.
+    pub fn set_cache_control(self, type_name: &str, field_name: &str, hint: CacheControl) -> JsResult<()> {
+        self.field(type_name, field_name)?.details_mut().cache_control = Some(hint);
         Ok(())
     }
     pub fn set_authenticated(self, type_name: &str, field_name: &str) -> JsResult<()> {
@@ -3283,6 +3373,8 @@ fn get_or_create_object_type<'s>(
                 cost: None,
                 shareable: false,
                 tags: IndexSet::default(),
+                cache_tags: IndexSet::default(),
+                cache_control: None,
                 interfaces: IndexSet::default(),
                 is_definition: false,
                 description: None,
@@ -3312,6 +3404,8 @@ fn get_or_create_interface_type<'s>(state: &'s mut SubgraphState, type_name: &st
                 keys: Vec::new(),
                 inaccessible: false,
                 tags: IndexSet::default(),
+                cache_tags: IndexSet::default(),
+                cache_control: None,
                 interfaces: IndexSet::default(),
                 implemented_by: IndexSet::default(),
                 is_definition: false,
