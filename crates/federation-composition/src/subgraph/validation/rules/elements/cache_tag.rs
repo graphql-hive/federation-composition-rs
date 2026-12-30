@@ -1,19 +1,16 @@
 //! `@cacheTag` (Apollo Federation v2.12). NOTE(port): not in upstream.
 //!
-//! The same rules, messages and codes as Apollo's composition. `@cacheTag` goes on root fields
-//! and on resolvable entities; a root field's `format`
-//! may reference `{$args.…}`, an entity's `{$key.…}` of fields in every `@key`, and each
-//! reference ends on a non-list scalar or enum.
-
-use std::collections::BTreeMap;
-use std::fmt;
+//! The same rules and error codes as Apollo's composition, with this crate's own messages.
+//! `@cacheTag` goes on root fields and on resolvable entities. Its `format` must be a
+//! [`TagFormat`], the format Hive Router builds tags from: a root field's values reference
+//! `{$args.…}`, an entity's `{$key.…}` of fields in every `@key`, and each value ends on a
+//! non-list scalar or enum. Fixed text at the start can't use one of the router's reserved
+//! prefixes ([`reserved_prefix`](crate::cache::reserved_prefix)).
 
 use crate::cache::TagFormat;
-use crate::connectors::mapping::__internal::{Expr, Head};
-use crate::connectors::mapping::{expression_end, Selection as Mapping, StringTemplate, UNTERMINATED};
-use crate::connectors::ConnectVersion;
 use crate::graphql_core::{
-    Directive, GraphQLError, Kind, NodeRef, Selection, SelectionSet, Type, Value, VisitAction, VisitInfo, Visitor,
+    Directive, GraphQLError, InputValueDefinition, Kind, NodeRef, Selection, SelectionSet, Type, Value, VisitAction,
+    VisitInfo, Visitor,
 };
 use crate::subgraph::helpers::{named_type_from_type_node, parse_fields, validate_directive_against_original};
 use crate::subgraph::state::SpecName;
@@ -112,15 +109,15 @@ fn directive<'a>(
                 return Ok(());
             }
 
-            let (errors, _) = validate_format(
+            let errors = validate_format(
                 context,
                 format,
-                "$args",
-                WRONG_NAMESPACE_ON_ROOT_FIELD,
-                &|name| field.arguments.iter().find(|a| a.name.value == name).map(|a| &a.ty),
-                |name| format!("unknown field \"{name}\""),
+                &Target::RootField {
+                    coordinate: format!("{type_name}.{parent_name}"),
+                    arguments: &field.arguments,
+                },
             );
-            report(context, errors, format);
+            report(context, errors);
 
             context
                 .state_builder
@@ -140,8 +137,15 @@ fn directive<'a>(
                 return Ok(());
             }
 
-            let errors = validate_on_entity(context, parent_name, &keys, format);
-            report(context, errors, format);
+            let errors = validate_format(
+                context,
+                format,
+                &Target::Entity {
+                    type_name: parent_name,
+                    keys: &keys,
+                },
+            );
+            report(context, errors);
 
             context.state_builder.object_type().set_cache_tag(parent_name, format)?;
         }
@@ -151,38 +155,10 @@ fn directive<'a>(
     Ok(())
 }
 
-/// Reports Apollo's errors, or Hive Router's when Apollo finds none.
-fn report(context: &mut SubgraphValidationContext<'_>, mut errors: Vec<(String, &'static str)>, format: &str) {
-    if errors.is_empty() {
-        errors = hive_router_errors(format);
-    }
+fn report(context: &mut SubgraphValidationContext<'_>, errors: Vec<(String, &'static str)>) {
     for (message, code) in errors {
         context.report_error(GraphQLError::with_code(message, code));
     }
-}
-
-/// What Apollo accepts but Hive Router can't use, for a `format` Apollo finds no error in.
-/// - Fixed text starting with one of the router's own CDN cache tag prefixes
-///   ([`reserved_prefix`](crate::cache::reserved_prefix)), so a purge by one would hit the other.
-/// - A format that isn't a [`TagFormat`], such as `{$key { upc }}` or `{$key . upc}`: the
-///   router can't read it, and a format it can't read stops caching for its whole type or field.
-fn hive_router_errors(format: &str) -> Vec<(String, &'static str)> {
-    let mut errors = Vec::new();
-    if let Some(prefix) = crate::cache::reserved_prefix(format) {
-        errors.push((
-            format!(
-                "cacheTag format \"{format}\" starts with \"{prefix}\", which Hive Router uses for its own CDN cache tags"
-            ),
-            RESERVED_PREFIX,
-        ));
-    }
-    if let Err(error) = TagFormat::parse(format) {
-        errors.push((
-            invalid_format(format!("Hive Router can't read it: {error}")),
-            INVALID_FORMAT,
-        ));
-    }
-    errors
 }
 
 /// The `fields` of each `@key` of `type_name`, or none if no `@key` is resolvable.
@@ -212,84 +188,147 @@ fn entity_keys(context: &SubgraphValidationContext<'_>, type_name: &str) -> Vec<
     }
 }
 
-const WRONG_NAMESPACE_ON_ROOT_FIELD: (&str, &str) = (
-    "cacheTag applied on root fields can only reference arguments in format using $args",
-    ON_ROOT_FIELD,
-);
-const WRONG_NAMESPACE_ON_ENTITY: (&str, &str) = (
-    "cacheTag applied on types can only reference arguments in format using $key",
-    ON_ENTITY,
-);
+/// What a `@cacheTag` is on, which decides what its format's values can reference.
+enum Target<'a> {
+    /// A root field, whose values read its arguments: `{$args.…}`.
+    RootField {
+        /// `Type.field`.
+        coordinate: String,
+        arguments: &'a [InputValueDefinition],
+    },
+    /// A resolvable entity, whose values read fields of every `@key`: `{$key.…}`.
+    Entity { type_name: &'a str, keys: &'a [String] },
+}
 
-/// The errors of `format`'s expressions, each of which must use `namespace` (`wrong_namespace` otherwise) and select a
-/// path of fields `lookup` finds, and the selections of the ones that do.
-fn validate_format<'c>(
-    context: &'c SubgraphValidationContext<'_>,
-    format: &str,
-    namespace: &str,
-    wrong_namespace: (&str, &'static str),
-    lookup: &dyn Fn(&str) -> Option<&'c Type>,
-    unknown_field: fn(&str) -> String,
-) -> (Vec<(String, &'static str)>, Vec<SelectionTrie>) {
-    let expressions = match parse_template(format) {
-        Ok(expressions) => expressions,
-        Err(message) => return (vec![(invalid_format(message), INVALID_FORMAT)], Vec::new()),
-    };
-    let mut errors = Vec::new();
-    let mut selections = Vec::new();
-    for expression in expressions {
-        match expression {
-            Expression::Invalid(text) => errors.push((invalid_format(format!("\"{text}\"")), INVALID_FORMAT)),
-            Expression::Variable { namespace: used, .. } if used != namespace => {
-                errors.push((wrong_namespace.0.to_string(), wrong_namespace.1))
-            }
-            Expression::Variable { selection, .. } => {
-                match validate_selection(context, &selection, lookup, unknown_field) {
-                    Ok(()) => selections.push(selection),
-                    Err(message) => errors.push((invalid_format(message), INVALID_FORMAT)),
-                }
-            }
-            Expression::Ignored => {}
+impl Target<'_> {
+    fn namespace(&self) -> &'static str {
+        match self {
+            Target::RootField { .. } => "$args",
+            Target::Entity { .. } => "$key",
         }
     }
-    (errors, selections)
+
+    fn code(&self) -> &'static str {
+        match self {
+            Target::RootField { .. } => ON_ROOT_FIELD,
+            Target::Entity { .. } => ON_ENTITY,
+        }
+    }
+
+    /// `on field "Query.user"` or `on type "User"`.
+    fn describe(&self) -> String {
+        match self {
+            Target::RootField { coordinate, .. } => format!("on field \"{coordinate}\""),
+            Target::Entity { type_name, .. } => format!("on type \"{type_name}\""),
+        }
+    }
 }
 
-/// The errors of `format` on the entity `type_name`: [`validate_format`]'s, then whether each
-/// referenced field is in every `@key`.
-fn validate_on_entity(
+/// The errors of `format` on `target`: whether it's a [`TagFormat`], doesn't start with a
+/// reserved prefix, and whether each value uses the target's namespace and reads a path that
+/// exists, goes through objects or interfaces and ends on a non-list scalar or enum (on an
+/// entity, also one in every `@key`).
+fn validate_format(
     context: &SubgraphValidationContext<'_>,
-    type_name: &str,
-    keys: &[String],
     format: &str,
+    target: &Target<'_>,
 ) -> Vec<(String, &'static str)> {
-    let (errors, selections) = validate_format(
-        context,
-        format,
-        "$key",
-        WRONG_NAMESPACE_ON_ENTITY,
-        &|name| field_type(context, type_name, name),
-        |name| format!("cannot create selection set with \"{name}\""),
-    );
-    if !errors.is_empty() {
-        return errors;
+    let mut errors = Vec::new();
+    if let Some(prefix) = crate::cache::reserved_prefix(format) {
+        errors.push((
+            format!(
+                "cacheTag format \"{format}\" starts with \"{prefix}\", which Hive Router uses for its own CDN cache tags"
+            ),
+            RESERVED_PREFIX,
+        ));
     }
-    let keys: Vec<SelectionSet> = keys
-        .iter()
-        .filter_map(|fields| parse_fields(fields).ok().flatten())
-        .collect();
-    if selections
-        .iter()
-        .all(|selection| keys.iter().all(|key| is_subset(selection, key)))
-    {
-        Vec::new()
-    } else {
-        vec![(WRONG_NAMESPACE_ON_ENTITY.0.to_string(), WRONG_NAMESPACE_ON_ENTITY.1)]
+    let tag_format = match TagFormat::parse(format) {
+        Ok(tag_format) => tag_format,
+        Err(reason) => {
+            errors.push((
+                format!("cacheTag format \"{format}\" is invalid: {reason}"),
+                INVALID_FORMAT,
+            ));
+            return errors;
+        }
+    };
+    let keys: Vec<SelectionSet> = match target {
+        Target::RootField { .. } => Vec::new(),
+        Target::Entity { keys, .. } => keys
+            .iter()
+            .filter_map(|fields| parse_fields(fields).ok().flatten())
+            .collect(),
+    };
+    for (namespace, path) in tag_format.values() {
+        let value = format!("{namespace}.{}", path.join("."));
+        if let Err(reason) = validate_value(context, target, namespace, path, &keys) {
+            errors.push((
+                format!(
+                    "cacheTag format \"{format}\" {} is invalid: \"{value}\" {reason}",
+                    target.describe()
+                ),
+                target.code(),
+            ));
+        }
     }
+    errors
 }
 
-fn invalid_format(message: impl fmt::Display) -> String {
-    format!("cacheTag format is invalid: {message}")
+/// Why the value `{namespace.path}` can't be used on `target`.
+fn validate_value(
+    context: &SubgraphValidationContext<'_>,
+    target: &Target<'_>,
+    namespace: &str,
+    path: &[Box<str>],
+    keys: &[SelectionSet],
+) -> Result<(), String> {
+    let expected = target.namespace();
+    if namespace != expected {
+        return Err(match target {
+            Target::RootField { .. } => {
+                format!("uses \"{namespace}\", but root fields can only reference their arguments, with \"$args\"")
+            }
+            Target::Entity { .. } => {
+                format!("uses \"{namespace}\", but entities can only reference their @key fields, with \"$key\"")
+            }
+        });
+    }
+
+    let (first, rest) = path.split_first().expect("a TagFormat value has a path");
+    let mut ty = match target {
+        Target::RootField { coordinate, arguments } => arguments
+            .iter()
+            .find(|a| a.name.value == **first)
+            .map(|a| &a.ty)
+            .ok_or_else(|| format!("references \"{first}\", which is not an argument of \"{coordinate}\""))?,
+        Target::Entity { type_name, .. } => field_type(context, type_name, first)
+            .ok_or_else(|| format!("references \"{first}\", which is not a field of \"{type_name}\""))?,
+    };
+    let mut name = first;
+    for segment in rest {
+        let type_name = named_type_from_type_node(ty).name.value.as_str();
+        if !context.get_subgraph_object_or_interface_types().contains_key(type_name) {
+            return Err(format!(
+                "goes through \"{name}\" of type \"{type_name}\", which is not an object or interface type"
+            ));
+        }
+        ty = field_type(context, type_name, segment)
+            .ok_or_else(|| format!("references \"{segment}\", which is not a field of \"{type_name}\""))?;
+        name = segment;
+    }
+    if is_list_type(ty) {
+        return Err(format!("ends on \"{name}\", which is a list"));
+    }
+    let type_name = named_type_from_type_node(ty).name.value.as_str();
+    if !context.is_leaf_type(type_name) {
+        return Err(format!(
+            "ends on \"{name}\" of type \"{type_name}\", which is not a scalar or enum"
+        ));
+    }
+    if matches!(target, Target::Entity { .. }) && !keys.iter().all(|key| in_key(path, key)) {
+        return Err("is not part of every @key".to_string());
+    }
+    Ok(())
 }
 
 /// The type of the field `field_name` of the object or interface `type_name`.
@@ -303,192 +342,15 @@ fn field_type<'c>(context: &'c SubgraphValidationContext<'_>, type_name: &str, f
         .map(|f| &f.ty)
 }
 
-/// Whether `selection` is a single path whose fields exist, whose inner elements are objects or interfaces and whose end is a non-list scalar or
-/// enum.
-fn validate_selection<'c>(
-    context: &'c SubgraphValidationContext<'_>,
-    selection: &SelectionTrie,
-    lookup: &dyn Fn(&str) -> Option<&'c Type>,
-    unknown_field: fn(&str) -> String,
-) -> Result<(), String> {
-    if selection.children.len() != 1 {
-        return Err(format!(
-            "invalid path element at \"{selection}\", which is not a single selection"
-        ));
-    }
-    for (name, sub) in &selection.children {
-        let ty = lookup(name).ok_or_else(|| unknown_field(name))?;
-        let type_name = named_type_from_type_node(ty).name.value.as_str();
-        if !sub.is_leaf() {
-            if !context.get_subgraph_object_or_interface_types().contains_key(type_name) {
-                return Err(format!(
-                    "invalid path element \"{name}\", which is not an object or interface type"
-                ));
-            }
-            validate_selection(
-                context,
-                sub,
-                &|field| field_type(context, type_name, field),
-                unknown_field,
-            )?;
-        } else {
-            if is_list_type(ty) {
-                return Err(format!("invalid path ending at \"{name}\", which is a list type"));
-            }
-            if !context.is_leaf_type(type_name) {
-                return Err(format!(
-                    "invalid path ending at \"{name}\", which is not a scalar type or an enum"
-                ));
-            }
+/// Whether `key` selects the field `path`.
+fn in_key(path: &[Box<str>], key: &SelectionSet) -> bool {
+    let Some((first, rest)) = path.split_first() else {
+        return true;
+    };
+    key.selections.iter().any(|s| match s {
+        Selection::Field(field) if field.name.value == **first => {
+            rest.is_empty() || field.selection_set.as_ref().is_some_and(|set| in_key(rest, set))
         }
-    }
-    Ok(())
-}
-
-/// Whether every field `selection` references is in `key`.
-fn is_subset(selection: &SelectionTrie, key: &SelectionSet) -> bool {
-    selection.children.iter().all(|(name, sub)| {
-        key.selections.iter().any(|s| match s {
-            Selection::Field(field) if field.name.value == *name => {
-                sub.children.is_empty() || field.selection_set.as_ref().is_some_and(|set| is_subset(sub, set))
-            }
-            _ => false,
-        })
+        _ => false,
     })
-}
-
-/// The fields an expression selects: `$key.a.b` and `$key { a { b } }` are both `{ a { b } }`.
-#[derive(Debug, Default, PartialEq)]
-struct SelectionTrie {
-    /// Sorted, as Apollo prints them.
-    children: BTreeMap<String, SelectionTrie>,
-}
-
-impl SelectionTrie {
-    /// Adds `path`, without list indices such as the `0` of `->first`: a field set can't select
-    /// one, so the whole list counts as read.
-    fn insert(&mut self, path: &[String]) {
-        let mut node = self;
-        for key in path.iter().filter(|key| !key.starts_with(|c: char| c.is_ascii_digit())) {
-            node = node.children.entry(key.clone()).or_default();
-        }
-    }
-
-    fn is_leaf(&self) -> bool {
-        self.children.is_empty()
-    }
-}
-
-impl fmt::Display for SelectionTrie {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, (key, sub)) in self.children.iter().enumerate() {
-            if i > 0 {
-                f.write_str(" ")?;
-            }
-            if sub.is_leaf() {
-                f.write_str(key)?;
-            } else {
-                write!(f, "{key} {{ {sub} }}")?;
-            }
-        }
-        Ok(())
-    }
-}
-
-/// A `{…}` of a format.
-#[derive(Debug, PartialEq)]
-enum Expression {
-    /// A path from `$namespace`, with the fields it reads.
-    Variable {
-        namespace: String,
-        selection: SelectionTrie,
-    },
-    /// A path that doesn't start at a variable, such as `$.a` or `@`, which Apollo doesn't check.
-    Ignored,
-    /// Anything else, such as a selection set or a literal, as written but trimmed.
-    Invalid(String),
-}
-
-/// The `{…}` expressions of `format`, parsed with the latest Connectors grammar. Connect
-/// versions differ only on formats that are an error either way, as Hive Router reads just the
-/// plain paths every version parses alike ([`TagFormat`]). A parse error has this crate's
-/// message, except for an unclosed `{`, which has Apollo's.
-fn parse_template(format: &str) -> Result<Vec<Expression>, String> {
-    let template = StringTemplate::parse(format, ConnectVersion::V0_4).map_err(|error| {
-        if error.reason == UNTERMINATED {
-            "Invalid expression, missing closing }".to_string()
-        } else {
-            error.to_string()
-        }
-    })?;
-    Ok(template
-        .expressions_with_offsets()
-        .map(|(start, selection)| {
-            let source = &format[start..expression_end(format, start).unwrap_or(format.len())];
-            expression(source, selection)
-        })
-        .collect())
-}
-
-/// The variable a path starts at and what it reads of it, through
-/// `->method`s, `?` and sub-selections.
-fn expression(source: &str, selection: &Mapping) -> Expression {
-    match &selection.0 {
-        Expr::Path(Head::Variable(variable), _, _) => {
-            let mut trie = SelectionTrie::default();
-            for read in selection.selection_inputs() {
-                if read.variable == *variable {
-                    trie.insert(&read.path);
-                }
-            }
-            Expression::Variable {
-                namespace: format!("${variable}"),
-                selection: trie,
-            }
-        }
-        Expr::Path(..) => Expression::Ignored,
-        _ => Expression::Invalid(source.trim().to_string()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(expression: &str) -> Expression {
-        let mut expressions = parse_template(&format!("{{{expression}}}")).unwrap();
-        assert_eq!(expressions.len(), 1);
-        expressions.remove(0)
-    }
-
-    fn variable(expression: &str) -> (String, String) {
-        match parse(expression) {
-            Expression::Variable { namespace, selection } => (namespace, selection.to_string()),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn expressions() {
-        assert_eq!(variable("$key.upc"), ("$key".into(), "upc".into()));
-        assert_eq!(variable(" $key . test.a "), ("$key".into(), "test { a }".into()));
-        assert_eq!(variable("$key { upc name }"), ("$key".into(), "name upc".into()));
-        assert_eq!(
-            variable("$args { first country }"),
-            ("$args".into(), "country first".into())
-        );
-        assert_eq!(variable("$key {}"), ("$key".into(), "".into()));
-        assert_eq!(variable("$key"), ("$key".into(), "".into()));
-        assert_eq!(variable("$key.test { a c }"), ("$key".into(), "test { a c }".into()));
-        assert_eq!(variable("$args.x->first"), ("$args".into(), "x".into()));
-        assert_eq!(variable("$key.items->first.id"), ("$key".into(), "items { id }".into()));
-        assert_eq!(variable("$this.id"), ("$this".into(), "id".into()));
-        assert_eq!(parse(" namedField "), Expression::Invalid("namedField".into()));
-        assert_eq!(parse("$.x"), Expression::Ignored);
-        assert_eq!(
-            parse_template("a{$key.id"),
-            Err("Invalid expression, missing closing }".into())
-        );
-        assert!(parse_template("{$key.}").is_err());
-    }
 }

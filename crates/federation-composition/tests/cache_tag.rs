@@ -1,5 +1,6 @@
 //! `@cacheTag` (Apollo Federation v2.12). Not in upstream, so not part of the ported suite:
-//! the expected output is what Apollo's composition (2.13.2) gives, minus Apollo's ordering.
+//! the supergraphs are what Apollo's composition (2.13.2) gives, minus Apollo's ordering, and
+//! the errors have Apollo's codes with this crate's own messages.
 
 use hive_federation_composition::{compose_services, ServiceDefinition};
 
@@ -226,19 +227,19 @@ fn only_on_root_fields_and_resolvable_entities() {
     assert!(compose(&[("a", &a)]).unwrap().contains(&join("A", "m-{$args.id}")));
 }
 
-// The rules and messages shared with Apollo's composition.
+// The rules and codes shared with Apollo's composition.
 
 #[test]
 fn error_codes() {
     assert_eq!(
         codes(
             r#"
-            type Product @key(fields: "upc") @cacheTag(format: "{ namedField }") @cacheTag(format: "{$args}") {
+            type Product @key(fields: "upc") @cacheTag(format: "{ namedField }") @cacheTag(format: "{$args.upc}") {
                 upc: String!
                 name: String
             }
             type Query {
-                topProducts(first: Int = 5): [Product] @cacheTag(format: "{$this}") @cacheTag(format: "{$key}")
+                topProducts(first: Int = 5): [Product] @cacheTag(format: "{$this.first}") @cacheTag(format: "{$key.first}")
             }"#
         ),
         [
@@ -307,30 +308,29 @@ fn paths_ending_on_lists() {
             }"#
         ),
         [
-            r#"cacheTag format is invalid: invalid path ending at "names", which is a list type"#,
-            r#"cacheTag format is invalid: invalid path ending at "groups", which is a list type"#,
+            r#"cacheTag format "product-{$key.upc}-{$key.names}" on type "Product" is invalid: "$key.names" ends on "names", which is a list"#,
+            r#"cacheTag format "topProducts-{$args.groups}" on field "Query.topProducts" is invalid: "$args.groups" ends on "groups", which is a list"#,
         ]
     );
 }
 
 #[test]
-fn wrong_namespaces_and_selection_sets() {
+fn wrong_namespaces() {
     assert_eq!(
         errors(
             r#"
-            type Product @key(fields: "upc") @cacheTag(format: "{ namedField }") @cacheTag(format: "{$args}") {
+            type Product @key(fields: "upc") @cacheTag(format: "{$args.upc}") {
                 upc: String!
                 name: String
             }
             type Query {
-                topProducts(first: Int = 5): [Product] @cacheTag(format: "{$this}") @cacheTag(format: "{$key}")
+                topProducts(first: Int = 5): [Product] @cacheTag(format: "{$this.first}") @cacheTag(format: "{$key.first}")
             }"#
         ),
         [
-            r#"cacheTag format is invalid: "namedField""#,
-            "cacheTag applied on types can only reference arguments in format using $key",
-            "cacheTag applied on root fields can only reference arguments in format using $args",
-            "cacheTag applied on root fields can only reference arguments in format using $args",
+            r#"cacheTag format "{$args.upc}" on type "Product" is invalid: "$args.upc" uses "$args", but entities can only reference their @key fields, with "$key""#,
+            r#"cacheTag format "{$this.first}" on field "Query.topProducts" is invalid: "$this.first" uses "$this", but root fields can only reference their arguments, with "$args""#,
+            r#"cacheTag format "{$key.first}" on field "Query.topProducts" is invalid: "$key.first" uses "$key", but root fields can only reference their arguments, with "$args""#,
         ]
     );
 }
@@ -351,6 +351,8 @@ fn invalid_paths() {
                          @cacheTag(format: "product-{$key.test.a}")
                          @cacheTag(format: "product-{$key.test.b}")
                          @cacheTag(format: "product-{$key.test.c}")
+                         @cacheTag(format: "product-{$key.test.d}")
+                         @cacheTag(format: "product-{$key.upc.a}")
             {
                 upc: String!
                 test: Test!
@@ -359,35 +361,38 @@ fn invalid_paths() {
             type Query {
                 topProducts(first: Int = 5): [Product]
                     @cacheTag(format: "topProducts")
-                    @cacheTag(format: "topProducts-{$args { second }}")
+                    @cacheTag(format: "topProducts-{$args.second}")
             }"#
         ),
         [
-            r#"cacheTag format is invalid: cannot create selection set with "somethingElse""#,
-            r#"cacheTag format is invalid: invalid path ending at "test", which is not a scalar type or an enum"#,
-            "cacheTag applied on types can only reference arguments in format using $key",
-            r#"cacheTag format is invalid: unknown field "second""#,
+            r#"cacheTag format "product-{$key.somethingElse}" on type "Product" is invalid: "$key.somethingElse" references "somethingElse", which is not a field of "Product""#,
+            r#"cacheTag format "product-{$key.test}" on type "Product" is invalid: "$key.test" ends on "test" of type "Test", which is not a scalar or enum"#,
+            r#"cacheTag format "product-{$key.test.b}" on type "Product" is invalid: "$key.test.b" is not part of every @key"#,
+            r#"cacheTag format "product-{$key.test.d}" on type "Product" is invalid: "$key.test.d" references "d", which is not a field of "Test""#,
+            r#"cacheTag format "product-{$key.upc.a}" on type "Product" is invalid: "$key.upc.a" goes through "upc" of type "String", which is not an object or interface type"#,
+            r#"cacheTag format "topProducts-{$args.second}" on field "Query.topProducts" is invalid: "$args.second" references "second", which is not an argument of "Query.topProducts""#,
         ]
     );
 }
 
 #[test]
-fn more_than_one_selection() {
+fn invalid_formats() {
     assert_eq!(
         errors(
             r#"
-            type Product @key(fields: "upc name") @cacheTag(format: "product-{$key { upc name }}") @cacheTag(format: "product-{$key {}}") {
+            type Product @key(fields: "upc name") @cacheTag(format: "product-{$key { upc name }}") @cacheTag(format: "product-{$key}") {
                 upc: String!
                 name: String
             }
             type Query {
-                topProducts(first: Int): [Product] @cacheTag(format: "topProducts") @cacheTag(format: "topProducts-{$args { first country }}")
+                topProducts(first: Int): [Product] @cacheTag(format: "{ namedField }") @cacheTag(format: "p-{$args.first")
             }"#
         ),
         [
-            r#"cacheTag format is invalid: invalid path element at "name upc", which is not a single selection"#,
-            r#"cacheTag format is invalid: invalid path element at "", which is not a single selection"#,
-            r#"cacheTag format is invalid: invalid path element at "country first", which is not a single selection"#,
+            r#"cacheTag format "product-{$key { upc name }}" is invalid: "{" inside a value: write a path such as "{$key.id}", not a selection set"#,
+            r#"cacheTag format "product-{$key}" is invalid: "{$key}" is not a path such as "{$key.id}": write "$", a namespace and one or more field names, joined by "." without spaces"#,
+            r#"cacheTag format "{ namedField }" is invalid: "{ namedField }" is not a path such as "{$key.id}": write "$", a namespace and one or more field names, joined by "." without spaces"#,
+            r#"cacheTag format "p-{$args.first" is invalid: "{" without a matching "}""#,
         ]
     );
 }
@@ -421,15 +426,7 @@ fn a_field_missing_from_a_key() {
             }
             type Query { p: Product }"#
         ),
-        ["cacheTag applied on types can only reference arguments in format using $key"]
-    );
-}
-
-#[test]
-fn unclosed_expression() {
-    assert_eq!(
-        errors(r#"type Query { p(id: ID): Int @cacheTag(format: "p-{$args.id") }"#),
-        ["cacheTag format is invalid: Invalid expression, missing closing }"]
+        [r#"cacheTag format "product-{$key.x}" on type "Product" is invalid: "$key.x" is not part of every @key"#]
     );
 }
 
@@ -446,36 +443,43 @@ fn not_used() {
 // What Apollo accepts and Hive Router can't use.
 
 #[test]
-fn hive_router_rejects_what_it_cannot_parse() {
-    let cannot_read = |reason: &str| format!("cacheTag format is invalid: Hive Router can't read it: {reason}");
-    let not_a_path = |value: &str| {
-        cannot_read(&format!(
-            r#""{value}" isn't a path such as "{{$key.id}}": write "$", a namespace and field names joined by ".", with no spaces or selection sets"#
-        ))
+fn only_paths() {
+    let invalid = |format: &str, reason: &str| format!(r#"cacheTag format "{format}" is invalid: {reason}"#);
+    let not_a_path = |format: &str, value: &str| {
+        invalid(
+            format,
+            &format!(
+                r#""{value}" is not a path such as "{{$key.id}}": write "$", a namespace and one or more field names, joined by "." without spaces"#
+            ),
+        )
     };
+    let selection_set = r#""{" inside a value: write a path such as "{$key.id}", not a selection set"#;
     // Selection sets.
     assert_eq!(
         errors(r#"type Query { p: P } type P @key(fields: "upc") @cacheTag(format: "p-{$key { upc }}") { upc: ID! }"#),
-        [not_a_path("{$key { upc }")]
+        [invalid("p-{$key { upc }}", selection_set)]
     );
     assert_eq!(
         errors(
             r#"type Query { p: P } type C { name: String! }
             type P @key(fields: "country { name }") @cacheTag(format: "p-{$key.country { name }}") { country: C! }"#
         ),
-        [not_a_path("{$key.country { name }")]
+        [invalid("p-{$key.country { name }}", selection_set)]
     );
     // Spaces inside a path.
     assert_eq!(
         errors(
             r#"type Query { p(id: ID!): Int @cacheTag(format: "p-{$args . id}") @cacheTag(format: "q-{$args.\nid}") }"#
         ),
-        [not_a_path("{$args . id}"), not_a_path("{$args.\nid}")]
+        [
+            not_a_path("p-{$args . id}", "{$args . id}"),
+            not_a_path("q-{$args.\nid}", "{$args.\nid}")
+        ]
     );
-    // Apollo reads the `}` as text, but Hive Router's `TagFormat` doesn't.
+    // A `}` outside a value.
     assert_eq!(
         errors(r#"type Query { p(id: ID!): Int @cacheTag(format: "p}-{$args.id}") }"#),
-        [cannot_read(r#"a "}" closes no "{""#)]
+        [invalid("p}-{$args.id}", r#""}" without a matching "{""#)]
     );
     // Spaces around a path are fine.
     let a = format!(

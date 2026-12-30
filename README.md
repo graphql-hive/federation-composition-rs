@@ -273,7 +273,7 @@ outputs are never edited.
 The port also supports what upstream does not: `@cacheTag` (Federation v2.12+), validated and
 composed into `@join__directive`, as Apollo does. Upstream rejects it with `UNSUPPORTED_FEATURE`;
 [`tests/cache_tag.rs`](crates/federation-composition/tests/cache_tag.rs) covers it, with
-the same errors as Apollo's composition. It also
+the same error codes as Apollo's composition (the messages are the port's own). It also
 composes Hive's `@cacheControl`, imported from `https://specs.graphql-hive.com/cache/v0.1`, into
 `@join__directive`, one per distinct hint at a type or field, shared by the subgraphs that wrote
 that hint, as the [cache control spec](docs/cache-control.spec.md) says;

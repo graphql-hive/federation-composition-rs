@@ -166,6 +166,9 @@ pub fn reserved_prefix(format: &str) -> Option<&'static str> {
         .find(|prefix| fixed_start.starts_with(prefix))
 }
 
+/// The [`TagFormat::parse`] error of a `}` outside a value.
+const UNMATCHED_CLOSE: &str = "\"}\" without a matching \"{\"";
+
 /// A `@cacheTag(format:)` the router can build tags from: fixed text, and `{$namespace.path}`
 /// values such as `{$key.id}` or `{$args.input.id}`.
 ///
@@ -200,18 +203,21 @@ impl TagFormat {
         while let Some(start) = rest.find('{') {
             let text = &rest[..start];
             if text.contains('}') {
-                return Err("a \"}\" closes no \"{\"".into());
+                return Err(UNMATCHED_CLOSE.into());
             }
             if !text.is_empty() {
                 parts.push(TagFormatPart::Text(text.into()));
             }
             let Some(length) = rest[start + 1..].find('}') else {
-                return Err("a \"{\" is never closed".into());
+                return Err("\"{\" without a matching \"}\"".into());
             };
             let value = &rest[start + 1..start + 1 + length];
+            if value.contains('{') {
+                return Err("\"{\" inside a value: write a path such as \"{$key.id}\", not a selection set".into());
+            }
             parts.push(parse_value(value).ok_or_else(|| {
                 format!(
-                    "\"{{{value}}}\" isn't a path such as \"{{$key.id}}\": write \"$\", a namespace and field names joined by \".\", with no spaces or selection sets"
+                    "\"{{{value}}}\" is not a path such as \"{{$key.id}}\": write \"$\", a namespace and one or more field names, joined by \".\" without spaces"
                 )
             })?);
             rest = &rest[start + 1 + length + 1..];
@@ -302,6 +308,23 @@ mod tests {
         ] {
             assert!(TagFormat::parse(bad).is_err(), "{bad} parsed");
         }
+
+        assert_eq!(
+            TagFormat::parse("p-{$key.id").unwrap_err(),
+            r#""{" without a matching "}""#
+        );
+        assert_eq!(
+            TagFormat::parse("p}-{$key.id}").unwrap_err(),
+            r#""}" without a matching "{""#
+        );
+        assert_eq!(
+            TagFormat::parse("p-{$key { id }}").unwrap_err(),
+            r#""{" inside a value: write a path such as "{$key.id}", not a selection set"#
+        );
+        assert_eq!(
+            TagFormat::parse("p-{$key . id}").unwrap_err(),
+            r#""{$key . id}" is not a path such as "{$key.id}": write "$", a namespace and one or more field names, joined by "." without spaces"#
+        );
     }
 
     #[test]

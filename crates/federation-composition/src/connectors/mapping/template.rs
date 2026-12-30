@@ -60,35 +60,6 @@ pub enum Part {
     },
 }
 
-/// The [`ParseError::reason`] of a `{` without its closing `}`.
-pub(crate) const UNTERMINATED: &str = "unterminated template expression";
-
-/// The offset of the `}` closing the expression that starts at byte `start` of `source`, just
-/// after its `{`. Braces in quotes and comments don't count.
-pub(crate) fn expression_end(source: &str, start: usize) -> Option<usize> {
-    let mut braces = 0;
-    let mut quote = None;
-    let mut escaped = false;
-    let mut comment = false;
-    source[start..].bytes().enumerate().find_map(|(i, byte)| {
-        match byte {
-            _ if escaped => escaped = false,
-            b'\\' if quote.is_some() => escaped = true,
-            _ if quote == Some(byte) => quote = None,
-            _ if quote.is_some() => {}
-            b'"' | b'\'' if !comment => quote = Some(byte),
-            // comments can contain quotes but still end at the template boundary
-            b'#' => comment = true,
-            b'\n' => comment = false,
-            b'{' => braces += 1,
-            b'}' if braces == 0 => return Some(start + i),
-            b'}' => braces -= 1,
-            _ => {}
-        }
-        None
-    })
-}
-
 impl StringTemplate {
     /// Parses the template and each embedded selection for the specified Connect version.
     pub fn parse(source: &str, version: ConnectVersion) -> Result<Self, ParseError> {
@@ -101,10 +72,34 @@ impl StringTemplate {
                     source[offset..start - 1].replace(['\t', '\n', '\x0C', '\r'], ""),
                 ));
             }
-            let end = expression_end(source, start).ok_or_else(|| ParseError {
-                offset: start - 1,
-                reason: UNTERMINATED.into(),
-            })?;
+            let mut braces = 0;
+            let mut quote = None;
+            let mut escaped = false;
+            let mut comment = false;
+            let end = source[start..]
+                .bytes()
+                .enumerate()
+                .find_map(|(i, byte)| {
+                    match byte {
+                        _ if escaped => escaped = false,
+                        b'\\' if quote.is_some() => escaped = true,
+                        _ if quote == Some(byte) => quote = None,
+                        _ if quote.is_some() => {}
+                        b'"' | b'\'' if !comment => quote = Some(byte),
+                        // comments can contain quotes but still end at the template boundary
+                        b'#' => comment = true,
+                        b'\n' => comment = false,
+                        b'{' => braces += 1,
+                        b'}' if braces == 0 => return Some(start + i),
+                        b'}' => braces -= 1,
+                        _ => {}
+                    }
+                    None
+                })
+                .ok_or_else(|| ParseError {
+                    offset: start - 1,
+                    reason: "unterminated template expression".into(),
+                })?;
             let selection = Selection::parse(&source[start..end], version).map_err(|mut error| {
                 error.offset += start;
                 error
