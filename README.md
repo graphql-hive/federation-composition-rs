@@ -44,7 +44,7 @@ currently rejected with `UNKNOWN_FEDERATION_LINK_VERSION`.
 | v2.9    | `@cost`, `@listSize`                                                                            |    ✅     |
 | v2.10   | [Apollo Connectors](#apollo-connectors) (`@connect`, `@source`)                                 |    ✅     |
 | v2.11   | No new federation directives                                                                    |    ✅     |
-| v2.12   | `@cacheTag`                                                                                     |    ❌     |
+| v2.12   | `@cacheTag`                                                                                     |    ✅     |
 | v2.13   | No new federation directives                                                                    |    ✅     |
 | v2.14   | No new federation directives                                                                    |    ✅     |
 | v2.15+  | Not accepted                                                                                    |    ❌     |
@@ -265,9 +265,23 @@ Three independent checks show that the port behaves like the TypeScript:
    and on building and validating the 1,966 schemas in the conformance corpus
    ([`tests/graphql_core/schema_differential.rs`](crates/federation-composition/tests/graphql_core/schema_differential.rs)).
 
-Deliberate differences in the corpus are listed, with their reasons, in
-[`conformance/known-exceptions.json`](conformance/known-exceptions.json) (empty at v0.28.0).
-Upstream's recorded outputs are never edited.
+Deliberate differences from upstream are listed, with their reasons, in
+[`conformance/known-exceptions.json`](conformance/known-exceptions.json): the connectors cases, and
+the two upstream tests that expect `@cacheTag` to be rejected (see below). Upstream's recorded
+outputs are never edited.
+
+The port also supports what upstream does not: `@cacheTag` (Federation v2.12+), validated and
+composed into `@join__directive`, as Apollo does. Upstream rejects it with `UNSUPPORTED_FEATURE`;
+[`tests/cache_tag.rs`](crates/federation-composition/tests/cache_tag.rs) covers it, with
+the same error codes as Apollo's composition (the messages are the port's own). It also
+composes Hive's `@cacheControl`, imported from `https://specs.graphql-hive.com/cache/v0.1`, into
+`@join__directive`, one per distinct hint at a type or field, shared by the subgraphs that wrote
+that hint, as the [cache control spec](docs/cache-control.spec.md) says;
+[`tests/cache_control.rs`](crates/federation-composition/tests/cache_control.rs) covers it.
+
+What both composition and Hive Router need to read these directives (the spec's versions, a
+hint, the `@cacheTag` formats the router can build tags from) is in the public
+[`cache`](crates/federation-composition/src/cache.rs) module, which the router depends on.
 
 ## Staying in sync with upstream
 

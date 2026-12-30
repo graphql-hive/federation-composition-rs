@@ -10,7 +10,10 @@ use super::ast::{
     create_object_type_node, CostAst, FieldArgumentAst, FieldAst, JoinAst, JoinFieldAst, JoinFieldContextArgumentAst,
     JoinImplementsAst, JoinTypeAst, ObjectTypeAst,
 };
-use super::common::{convert_to_const, get_or_insert_with, ComposeHelpers, Graph, Key, MapByGraph, TypeBuilder};
+use super::common::{
+    add_cache_control, add_cache_tags, convert_to_const, get_or_insert_with, CacheControls, CacheTags, ComposeHelpers,
+    Graph, Key, MapByGraph, TypeBuilder,
+};
 use super::interface_type::{
     graph_federation_version, list_size_ast, merge_list_size, truthy, InterfaceTypeFieldState, InterfaceTypeState,
 };
@@ -151,6 +154,8 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
         for tag in &ty.tags {
             object_type_state.tags.insert(tag.to_string().into());
         }
+        add_cache_tags(&mut object_type_state.cache_tags, &graph.id, &ty.cache_tags);
+        add_cache_control(&mut object_type_state.cache_controls, &graph.id, ty.cache_control);
         for context_name in &ty.contexts {
             object_type_state
                 .contexts
@@ -242,6 +247,20 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
 
             for tag in &field.details().tags {
                 field_state.details_mut().tags.insert(tag.to_string().into());
+            }
+            if !field.details().cache_tags.is_empty() {
+                add_cache_tags(
+                    &mut field_state.details_mut().cache_tags,
+                    &graph.id,
+                    &field.details().cache_tags,
+                );
+            }
+            if field.details().cache_control.is_some() {
+                add_cache_control(
+                    &mut field_state.details_mut().cache_controls,
+                    &graph.id,
+                    field.details().cache_control,
+                );
             }
 
             let used_as_key = ty.fields_used_as_keys.contains(&field.name);
@@ -916,6 +935,8 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
                 ast: convert_to_const(&field.ast.directives),
                 join: JoinAst {
                     field: join_field,
+                    cache_tag: field.details().cache_tags.clone(),
+                    cache_control: field.details().cache_controls.clone(),
                     ..Default::default()
                 },
                 arguments,
@@ -1045,6 +1066,8 @@ impl<'a> TypeBuilder<'a, ObjectType, ObjectTypeState> for ObjectTypeBuilder {
             join: JoinAst {
                 r#type: join_types,
                 implements,
+                cache_tag: object_type.cache_tags.clone(),
+                cache_control: object_type.cache_controls.clone(),
                 ..Default::default()
             },
         })
@@ -1694,6 +1717,10 @@ pub struct ObjectTypeState {
     pub scopes: Vec<Vec<String>>,
     pub contexts: AtomSet,
     pub cost: Option<f64>,
+    /// NOTE(port): not in upstream.
+    pub cache_tags: CacheTags,
+    /// NOTE(port): not in upstream.
+    pub cache_controls: CacheControls,
     pub has_definition: bool,
     pub by_graph: MapByGraph<ObjectTypeStateInGraph>,
     pub interfaces: AtomSet,
@@ -1732,6 +1759,10 @@ pub struct ObjectTypeFieldDetails {
     pub r#override: Option<String>,
     pub override_label: Option<String>,
     pub deprecated: Option<Deprecated>,
+    /// NOTE(port): not in upstream.
+    pub cache_tags: CacheTags,
+    /// NOTE(port): not in upstream.
+    pub cache_controls: CacheControls,
 }
 
 impl ObjectTypeFieldDetails {
@@ -1744,6 +1775,8 @@ impl ObjectTypeFieldDetails {
         r#override: None,
         override_label: None,
         deprecated: None,
+        cache_tags: Vec::new(),
+        cache_controls: Vec::new(),
     };
 }
 
@@ -1919,6 +1952,8 @@ fn get_or_create_object_type<'s>(
         scopes: Vec::new(),
         contexts: IndexSet::default().into(),
         cost: None,
+        cache_tags: CacheTags::new(),
+        cache_controls: CacheControls::new(),
         interfaces: IndexSet::default().into(),
         by_graph: MapByGraph::default(),
         fields: IndexMap::default(),

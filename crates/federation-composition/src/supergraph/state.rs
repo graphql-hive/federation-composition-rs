@@ -58,6 +58,10 @@ pub struct SupergraphSpecs {
     pub requires_scopes: bool,
     /// `@policy` is used.
     pub policy: bool,
+    /// `@cacheTag` is used. NOTE(port): not in upstream.
+    pub cache_tag: bool,
+    /// `@cacheControl` is used. NOTE(port): not in upstream.
+    pub cache_control: bool,
 }
 
 /// `SupergraphState`. `'a` is the lifetime of the subgraph states it borrows from.
@@ -126,6 +130,8 @@ pub fn create_supergraph_state_builder() -> SupergraphStateBuilder {
                 policy: false,
                 requires_scopes: false,
                 authenticated: false,
+                cache_tag: false,
+                cache_control: false,
             },
         },
         connect_version: None,
@@ -319,6 +325,9 @@ impl SupergraphStateBuilder {
         if subgraph_specs.policy {
             specs.policy = true;
         }
+
+        specs.cache_tag |= subgraph_specs.cache_tag;
+        specs.cache_control |= subgraph_specs.cache_control;
 
         if subgraph_specs.cost.used {
             specs.cost.used = true;

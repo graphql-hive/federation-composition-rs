@@ -70,6 +70,10 @@ pub struct JoinAst {
     pub field: Vec<JoinFieldAst>,
     pub union_member: Vec<JoinUnionMemberAst>,
     pub enum_value: Vec<JoinEnumValueAst>,
+    /// NOTE(port): not in upstream.
+    pub cache_tag: super::common::CacheTags,
+    /// NOTE(port): not in upstream.
+    pub cache_control: super::common::CacheControls,
 }
 
 /// `SchemaAST`: the argument of `createSchemaNode`.
@@ -807,6 +811,37 @@ fn create_join_field_directive_node(join: impl AstArg<JoinFieldAst>) -> ConstDir
     ConstDirective::new("join__field", arguments)
 }
 
+/// `@join__directive(graphs:, name:, args:)`, how `@cacheTag` and `@cacheControl` compose.
+/// NOTE(port): not in upstream.
+fn create_join_directive_node(graphs: Vec<Atom>, name: &str, args: Vec<ConstObjectField>) -> ConstDirective {
+    ConstDirective::new(
+        "join__directive",
+        vec![
+            ConstArgument::new(
+                "graphs",
+                ConstValue::list(graphs.into_iter().map(ConstValue::enum_value).collect()),
+            ),
+            ConstArgument::new("name", ConstValue::string(name.to_string())),
+            ConstArgument::new("args", ConstValue::object(args)),
+        ],
+    )
+}
+
+/// NOTE(port): not in upstream.
+fn create_join_cache_control_directive_node((hint, graphs): (crate::cache::CacheControl, Vec<Atom>)) -> ConstDirective {
+    let mut args = Vec::new();
+    if let Some(max_age) = hint.max_age {
+        args.push(ConstObjectField::new("maxAge", ConstValue::int(max_age.to_string())));
+    }
+    if let Some(scope) = hint.scope {
+        args.push(ConstObjectField::new("scope", ConstValue::enum_value(scope.as_str())));
+    }
+    if hint.inherit_max_age {
+        args.push(ConstObjectField::new("inheritMaxAge", ConstValue::boolean(true)));
+    }
+    create_join_directive_node(graphs, crate::cache::CACHE_CONTROL_JOIN_DIRECTIVE, args)
+}
+
 fn create_string_object_field_node(name: &str, value: String) -> ConstObjectField {
     ConstObjectField::new(name, ConstValue::string(value))
 }
@@ -1027,6 +1062,15 @@ fn apply_directives(common: CommonDirectivesAst<'_>) -> Vec<ConstDirective> {
                 .map(create_join_union_member_directive_node),
         );
         directives.extend(join.enum_value.into_iter().map(create_join_enum_value_directive_node));
+        directives.extend(join.cache_tag.into_iter().map(|(format, graphs)| {
+            let args = vec![create_string_object_field_node("format", format.to_string())];
+            create_join_directive_node(graphs, crate::cache::CACHE_TAG_JOIN_DIRECTIVE, args)
+        }));
+        directives.extend(
+            join.cache_control
+                .into_iter()
+                .map(create_join_cache_control_directive_node),
+        );
     }
     directives.extend(common.contexts.iter().map(|name| create_context_directive_node(name)));
     directives.extend(common.tags.into_iter().map(create_tag_directive_node));

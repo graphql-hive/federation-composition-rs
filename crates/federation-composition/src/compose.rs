@@ -105,6 +105,9 @@ pub(crate) fn create_supergraph(
     let used_policy_spec = validation_result.specs.policy;
     let used_requires_scopes_spec = validation_result.specs.requires_scopes;
     let used_authenticated_spec = validation_result.specs.authenticated;
+    // NOTE(port): not in upstream.
+    let used_cache_tag_spec = validation_result.specs.cache_tag;
+    let used_cache_control_spec = validation_result.specs.cache_control;
 
     let mut cost_link_imports = String::new();
 
@@ -167,6 +170,8 @@ pub(crate) fn create_supergraph(
     {policy_link}
     {requires_scopes_link}
     {authenticated_link}
+    {cache_tag_link}
+    {cache_control_link}
     {links}
   {{
     {query}
@@ -191,7 +196,8 @@ pub(crate) fn create_supergraph(
             .as_ref()
             .map(|(_, version)| format!(r#"@link(url: "https://specs.apollo.dev/connect/{version}", for: EXECUTION)"#))
             .unwrap_or_default(),
-        join_directive_sdl = if state.connect_version.is_some() {
+        // connectors, @cacheTag and @cacheControl all compose into @join__directive
+        join_directive_sdl = if state.connect_version.is_some() || used_cache_tag_spec || used_cache_control_spec {
             join::DIRECTIVE_SDL
         } else {
             ""
@@ -230,6 +236,16 @@ pub(crate) fn create_supergraph(
             r#"@link(url: "https://specs.apollo.dev/authenticated/v0.1", for: SECURITY)"#
         } else {
             ""
+        },
+        cache_tag_link = if used_cache_tag_spec {
+            format!(r#"@link(url: "{}", for: EXECUTION)"#, crate::cache::CACHE_TAG_LINK)
+        } else {
+            String::new()
+        },
+        cache_control_link = if used_cache_control_spec {
+            crate::specifications::cache_control::supergraph_link()
+        } else {
+            String::new()
         },
         links = validation_result
             .links

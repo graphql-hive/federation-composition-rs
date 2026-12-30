@@ -19,6 +19,8 @@ mod types;
 mod utils;
 mod validate;
 
+// NOTE(port): not in upstream. The response caching directives, shared with Hive Router.
+pub mod cache;
 pub mod graphql_core;
 
 // Apollo Connectors, an extension to upstream with no upstream file. Public: Hive Router loads,

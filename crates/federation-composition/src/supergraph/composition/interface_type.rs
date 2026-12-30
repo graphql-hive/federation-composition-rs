@@ -9,7 +9,10 @@ use super::ast::{
     create_interface_type_node, CostAst, FieldArgumentAst, FieldAst, InterfaceTypeAst, JoinAst, JoinFieldAst,
     JoinImplementsAst, JoinTypeAst, ListSizeAst,
 };
-use super::common::{convert_to_const, get_or_insert_with, ComposeHelpers, Graph, Key, MapByGraph, TypeBuilder};
+use super::common::{
+    add_cache_control, add_cache_tags, convert_to_const, get_or_insert_with, CacheControls, CacheTags, ComposeHelpers,
+    Graph, Key, MapByGraph, TypeBuilder,
+};
 use super::object_type::ObjectTypeState;
 use crate::specifications::federation::FederationVersion;
 use crate::subgraph::state::{ArgumentKind, Ast, Deprecated, Description, FromContext, InterfaceType, ListSize};
@@ -81,6 +84,8 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
         for tag in &ty.tags {
             interface_type_state.tags.insert(tag.to_string().into());
         }
+        add_cache_tags(&mut interface_type_state.cache_tags, &graph.id, &ty.cache_tags);
+        add_cache_control(&mut interface_type_state.cache_controls, &graph.id, ty.cache_control);
         for context_name in &ty.contexts {
             interface_type_state
                 .contexts
@@ -148,6 +153,11 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
             for tag in &field.details().tags {
                 field_state.tags.insert(tag.to_string().into());
             }
+            add_cache_control(
+                &mut field_state.cache_controls,
+                &graph.id,
+                field.details().cache_control,
+            );
 
             if !field.r#type.ends_with('!') && field_state.r#type.ends_with('!') {
                 // Replace the non-null type with a nullable type
@@ -382,6 +392,7 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
                 arguments,
                 join: JoinAst {
                     field: join_fields,
+                    cache_control: field.cache_controls.clone(),
                     ..Default::default()
                 },
             });
@@ -435,6 +446,8 @@ impl<'a> TypeBuilder<'a, InterfaceType, InterfaceTypeState> for InterfaceTypeBui
             join: JoinAst {
                 r#type: join_types,
                 implements,
+                cache_tag: interface_type.cache_tags.clone(),
+                cache_control: interface_type.cache_controls.clone(),
                 ..Default::default()
             },
         })
@@ -509,6 +522,10 @@ pub struct InterfaceTypeState {
     pub has_interface_object: bool,
     pub is_entity: bool,
     pub ast: Ast,
+    /// NOTE(port): not in upstream.
+    pub cache_tags: CacheTags,
+    /// NOTE(port): not in upstream.
+    pub cache_controls: CacheControls,
 }
 
 /// `InterfaceTypeFieldState`.
@@ -530,6 +547,8 @@ pub struct InterfaceTypeFieldState {
     pub by_graph: MapByGraph<FieldStateInGraph>,
     pub args: IndexMap<Atom, InterfaceTypeFieldArgState>,
     pub ast: Ast,
+    /// NOTE(port): not in upstream.
+    pub cache_controls: CacheControls,
 }
 
 /// `InterfaceTypeFieldArgState`.
@@ -608,6 +627,8 @@ fn get_or_create_interface_type<'s>(
         implemented_by: IndexSet::default().into(),
         description: None,
         ast: Ast::default(),
+        cache_tags: CacheTags::new(),
+        cache_controls: CacheControls::new(),
     })
 }
 
@@ -634,6 +655,7 @@ fn get_or_create_interface_field<'s>(
             by_graph: MapByGraph::default(),
             args: IndexMap::default(),
             ast: Ast::default(),
+            cache_controls: CacheControls::new(),
         }
     })
 }

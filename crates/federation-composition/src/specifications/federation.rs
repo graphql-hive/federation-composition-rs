@@ -44,7 +44,7 @@ pub enum FederationVersion {
     V2_10,
     /// `"v2.11"`. same directives and types as v2.9.
     V2_11,
-    /// `"v2.12"`. `@cacheTag` is rejected (`UNSUPPORTED_FEATURE`) when a subgraph imports it.
+    /// `"v2.12"`. adds `@cacheTag`.
     V2_12,
     /// `"v2.13"`. same directives and types as v2.12.
     V2_13,
