@@ -174,7 +174,8 @@ const UNMATCHED_CLOSE: &str = "\"}\" without a matching \"{\"";
 ///
 /// It's stricter than the format Apollo accepts. Each value is one path of field names, with
 /// spaces only around it: `{ $key.id }` parses, `{$key . id}` and `{$key { id }}` don't. A `}`
-/// outside a value doesn't parse either. Which namespace a value can use, and whether its path
+/// outside a value doesn't parse either. Whether a CDN header can carry its tags is a separate
+/// check, [`TagFormat::cdn_problem`]. Which namespace a value can use, and whether its path
 /// exists, depends on where the format is, so [`TagFormat::parse`] doesn't check it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TagFormat {
@@ -245,6 +246,46 @@ impl TagFormat {
     }
 }
 
+impl TagFormat {
+    /// Why Hive Router could never send this format's tags in a CDN cache tag header, if it
+    /// couldn't: an empty format, or fixed text with a character outside printable ASCII
+    /// without space. Composition rejects such formats; the router still uses them for its own
+    /// cache, since only the CDN header can't carry them. Values are runtime data the router
+    /// checks per tag.
+    pub fn cdn_problem(&self) -> Option<String> {
+        if self.parts.is_empty() {
+            return Some("it is empty, and Hive Router can't send an empty cache tag".into());
+        }
+        self.parts.iter().find_map(|part| match part {
+            TagFormatPart::Text(text) => check_text(text).err(),
+            TagFormatPart::Value { .. } => None,
+        })
+    }
+}
+
+/// Whether Hive Router could send `byte` in a cache tag to some CDN: printable ASCII other than
+/// space. Each CDN header allows less (no delimiter, Akamai only letters, digits and `-_./+~`),
+/// but nothing outside this.
+fn sendable_tag_byte(byte: u8) -> bool {
+    (0x21..=0x7e).contains(&byte)
+}
+
+/// Fixed text the router can send in a CDN cache tag header. A character it can't, such as a
+/// space, a control character or a non-ASCII one, makes every tag built from the format
+/// unsendable, and every response carrying one uncacheable by the CDN.
+fn check_text(text: &str) -> Result<(), String> {
+    let Some(c) = text.chars().find(|c| !u8::try_from(*c).is_ok_and(sendable_tag_byte)) else {
+        return Ok(());
+    };
+    let character = match c {
+        ' ' => "a space".to_string(),
+        _ => format!("\"{}\" (U+{:04X})", c.escape_debug(), u32::from(c)),
+    };
+    Err(format!(
+        "fixed text has {character}: Hive Router sends cache tags in a CDN header, which takes only printable ASCII characters other than space"
+    ))
+}
+
 /// `$namespace.a.b`, with spaces only around it.
 fn parse_value(value: &str) -> Option<TagFormatPart> {
     let mut segments = value.trim().strip_prefix('$')?.split('.');
@@ -291,7 +332,14 @@ mod tests {
             TagFormat::parse("products").unwrap().parts(),
             [TagFormatPart::Text("products".into())]
         );
-        assert_eq!(TagFormat::parse("").unwrap().parts(), []);
+        assert_eq!(
+            TagFormat::parse("a,b;c=d/e:f~!{$args.x}#").unwrap().parts(),
+            [
+                TagFormatPart::Text("a,b;c=d/e:f~!".into()),
+                value("$args", &["x"]),
+                TagFormatPart::Text("#".into()),
+            ]
+        );
 
         for bad in [
             "p-{$key.id",
@@ -325,6 +373,27 @@ mod tests {
             TagFormat::parse("p-{$key . id}").unwrap_err(),
             r#""{$key . id}" is not a path such as "{$key.id}": write "$", a namespace and one or more field names, joined by "." without spaces"#
         );
+    }
+
+    #[test]
+    fn cdn_problem() {
+        let problem = |format: &str| TagFormat::parse(format).unwrap().cdn_problem();
+        let unsendable = |character: &str| {
+            Some(format!("fixed text has {character}: Hive Router sends cache tags in a CDN header, which takes only printable ASCII characters other than space"))
+        };
+        assert_eq!(
+            problem(""),
+            Some("it is empty, and Hive Router can't send an empty cache tag".into())
+        );
+        assert_eq!(problem("a b"), unsendable("a space"));
+        assert_eq!(problem("{$key.id}\n"), unsendable(r#""\n" (U+000A)"#));
+        assert_eq!(problem("pé"), unsendable(r#""é" (U+00E9)"#));
+        for bad in ["p-{$key.id} ", "p\t{$key.id}", "p\u{7f}"] {
+            assert!(problem(bad).is_some(), "{bad:?} has no problem");
+        }
+        // Values are runtime data: spaces around a path aren't fixed text.
+        assert_eq!(problem("{ $args.x }"), None);
+        assert_eq!(problem("a,b;c=d/e:f~!{$args.x}#"), None);
     }
 
     #[test]

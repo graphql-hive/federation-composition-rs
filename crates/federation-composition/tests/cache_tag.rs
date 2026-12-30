@@ -491,6 +491,37 @@ fn only_paths() {
 }
 
 #[test]
+fn only_tags_a_cdn_header_takes() {
+    let invalid = |format: &str, reason: &str| format!(r#"cacheTag format "{format}" is invalid: {reason}"#);
+    let unsendable = |character: &str| {
+        format!("fixed text has {character}: Hive Router sends cache tags in a CDN header, which takes only printable ASCII characters other than space")
+    };
+    assert_eq!(
+        errors(
+            r#"type Query { p(id: ID!): Int @cacheTag(format: "") @cacheTag(format: "p {$args.id}") @cacheTag(format: "p-{$args.id}\t") @cacheTag(format: "p\n") @cacheTag(format: "ü-{$args.id}") }"#
+        ),
+        [
+            invalid("", "it is empty, and Hive Router can't send an empty cache tag"),
+            invalid("p {$args.id}", &unsendable("a space")),
+            invalid("p-{$args.id}\t", &unsendable(r#""\t" (U+0009)"#)),
+            invalid("p\n", &unsendable(r#""\n" (U+000A)"#)),
+            invalid("ü-{$args.id}", &unsendable(r#""ü" (U+00FC)"#)),
+        ]
+    );
+    assert_eq!(
+        codes(r#"type Query { p: P } type P @key(fields: "id") @cacheTag(format: "p {$key.id}") { id: ID! }"#),
+        ["CACHE_TAG_INVALID_FORMAT"]
+    );
+    // Any other printable ASCII is fine: some CDN header takes it, and values are runtime data.
+    let a = format!(
+        r#"{}
+      type Query {{ p(id: ID!): Int @cacheTag(format: "p,q;r=s/t:u~!#{{ $args.id }}") }}"#,
+        link("v2.12", r#"["@cacheTag"]"#)
+    );
+    compose(&[("a", &a)]).unwrap();
+}
+
+#[test]
 fn hive_router_reserved_prefixes() {
     assert_eq!(
         errors(r#"type Query { p: Int @cacheTag(format: "subgraph-products") }"#),

@@ -4,7 +4,8 @@
 //! `@cacheTag` goes on root fields and on resolvable entities. Its `format` must be a
 //! [`TagFormat`], the format Hive Router builds tags from: a root field's values reference
 //! `{$args.…}`, an entity's `{$key.…}` of fields in every `@key`, and each value ends on a
-//! non-list scalar or enum. Fixed text at the start can't use one of the router's reserved
+//! non-list scalar or enum. A format isn't empty and its fixed text is printable ASCII without
+//! spaces, what a CDN cache tag header takes. Fixed text at the start can't use one of the router's reserved
 //! prefixes ([`reserved_prefix`](crate::cache::reserved_prefix)).
 
 use crate::cache::TagFormat;
@@ -252,6 +253,12 @@ fn validate_format(
             return errors;
         }
     };
+    if let Some(reason) = tag_format.cdn_problem() {
+        errors.push((
+            format!("cacheTag format \"{format}\" is invalid: {reason}"),
+            INVALID_FORMAT,
+        ));
+    }
     let keys: Vec<SelectionSet> = match target {
         Target::RootField { .. } => Vec::new(),
         Target::Entity { keys, .. } => keys
