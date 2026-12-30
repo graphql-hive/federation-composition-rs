@@ -13,6 +13,10 @@ use crate::utils::js::{JsError, JsResult};
 
 use super::{find_annotated_node, finish, node_name};
 
+/// What the cache spec lets a subgraph import.
+const DIRECTIVE_IMPORT: &str = "@cacheControl";
+const SCOPE_IMPORT: &str = "CacheControlScope";
+
 /// Records each `@cacheControl` on the subgraph state, as Apollo Server reads it, and checks its
 /// arguments, location, the federation version and the subgraph's own definitions.
 pub struct CacheControlRule<'a> {
@@ -29,7 +33,7 @@ impl<'a> SubgraphRule<'a> for CacheControlRule<'a> {
     const NAME: &'static str = "CacheControlRule";
 
     fn new(context: &mut SubgraphValidationContext<'a>) -> Self {
-        check_link_versions(context);
+        check_links(context);
         let names = resolve_names(context);
         if let Some((names, _)) = &names {
             check_own_definitions(context, names);
@@ -81,22 +85,39 @@ fn cache_links(document: &Document) -> impl Iterator<Item = Link> + '_ {
 }
 
 /// A version composition doesn't know can mean something else by the same names, so it's never read
-/// as the known one. An error even when nothing is imported, like for Apollo's specs.
-fn check_link_versions(context: &mut SubgraphValidationContext<'_>) {
-    let problems: Vec<String> = cache_links(context.get_document())
-        .filter_map(|link| match link.version.as_deref() {
+/// as the known one. An error even when nothing is imported, like for Apollo's specs. The known
+/// version's imports must name its elements, as for the federation and connect links.
+fn check_links(context: &mut SubgraphValidationContext<'_>) {
+    let mut problems: Vec<(String, &str)> = Vec::new();
+    for link in cache_links(context.get_document()) {
+        let version_problem = match link.version.as_deref() {
             None | Some("") => Some("Schema links the cache spec without a version".to_string()),
             Some(version) => version
                 .parse::<CacheVersion>()
                 .is_err()
                 .then(|| format!("Schema uses unknown version {version} of the cache spec")),
-        })
-        .collect();
-    for problem in problems {
-        context.report_error(GraphQLError::with_code(
-            format!("{problem}: link {}", CacheVersion::LATEST.url()),
-            "UNKNOWN_LINK_VERSION",
-        ));
+        };
+        if let Some(problem) = version_problem {
+            problems.push((
+                format!("{problem}: link {}", CacheVersion::LATEST.url()),
+                "UNKNOWN_LINK_VERSION",
+            ));
+            continue;
+        }
+        problems.extend(
+            link.imports
+                .iter()
+                .filter(|im| im.name != DIRECTIVE_IMPORT && im.name != SCOPE_IMPORT)
+                .map(|im| {
+                    (
+                        format!("Cannot import unknown element \"{}\".", im.name),
+                        "INVALID_LINK_DIRECTIVE_USAGE",
+                    )
+                }),
+        );
+    }
+    for (message, code) in problems {
+        context.report_error(GraphQLError::with_code(message, code));
     }
 }
 
@@ -106,17 +127,15 @@ fn check_link_versions(context: &mut SubgraphValidationContext<'_>) {
 fn resolve_names(context: &SubgraphValidationContext<'_>) -> Option<(CacheControlNames, bool)> {
     let link = cache_links(context.get_document()).next()?;
     let imported = |name: &str| {
-        let imported = link
-            .imports
-            .iter()
-            .find(|im| im.name.strip_prefix('@').unwrap_or(&im.name) == name)?;
+        let imported = link.imports.iter().find(|im| im.name == name)?;
         let alias = imported.alias.as_deref().filter(|a| !a.is_empty());
-        Some(alias.map_or(name, |a| a.strip_prefix('@').unwrap_or(a)).into())
+        let local = alias.unwrap_or(name);
+        Some(local.strip_prefix('@').unwrap_or(local).into())
     };
-    let directive = imported("cacheControl")?;
-    let scope = imported("CacheControlScope");
+    let directive = imported(DIRECTIVE_IMPORT)?;
+    let scope = imported(SCOPE_IMPORT);
     let scope_imported = scope.is_some();
-    let scope = scope.unwrap_or_else(|| "CacheControlScope".into());
+    let scope = scope.unwrap_or_else(|| SCOPE_IMPORT.into());
     Some((CacheControlNames { directive, scope }, scope_imported))
 }
 

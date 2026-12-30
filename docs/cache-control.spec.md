@@ -63,6 +63,7 @@ The cache link works like Apollo's federation link:
 
 - **Definitions come from composition**, the way `@key`'s do. The subgraph doesn't have to declare `@cacheControl` or `CacheControlScope`. If it does, for example because its server needs them, they must match the ones above.
 - **The import is required.** Imports can be renamed, the same as any import from Apollo's links: `import: [{ name: "@cacheControl", as: "@cache" }]` is this spec's directive under another name. Linking the spec without importing `@cacheControl` isn't an opt-in, and `@cache__cacheControl` is an unknown directive (2.4).
+- **The names are `"@cacheControl"` and `"CacheControlScope"`.** Importing anything else, `"cacheControl"` without the `@` included, is an error (2.4), as for Apollo's federation link.
 - **`CacheControlScope` has to be imported to use `scope`.** A subgraph that never uses `scope` doesn't need it.
 - **The federation version must be v2.8 or later**, the first that composes with `join/v0.5` (2.1). Apollo does the same with `@cacheTag`, which needs v2.12. Composition never raises the `join` version on its own.
 
@@ -183,7 +184,7 @@ Errors, the supergraph isn't produced:
 | Code | When |
 | --- | --- |
 | `DIRECTIVE_DEFINITION_INVALID` | The subgraph's own definition of the imported `@cacheControl` or `CacheControlScope` doesn't match 1. The error says what differs. |
-| `INVALID_LINK_DIRECTIVE_USAGE` | `scope` is used, and `CacheControlScope` isn't imported from the cache spec. |
+| `INVALID_LINK_DIRECTIVE_USAGE` | The cache link imports something other than `@cacheControl` and `CacheControlScope`, such as `cacheControl` without the `@`. Or `scope` is used, and `CacheControlScope` isn't imported from the cache spec. |
 | `UNKNOWN_LINK_VERSION` | A subgraph links a version of the cache spec other than v0.1, or no version, whether or not it imports anything. |
 | `CACHE_CONTROL_UNSUPPORTED_FEDERATION_VERSION` | `@cacheControl` is used in a subgraph on a federation version before v2.8. |
 | `CACHE_CONTROL_INVALID_ARGUMENT` | A `maxAge` that's negative or not an `Int` (a signed 32-bit number, so at most 2147483647), or a `scope` other than `PUBLIC` and `PRIVATE`. |

@@ -557,3 +557,21 @@ fn max_age_is_a_graphql_int() {
         );
     }
 }
+
+/// As for the federation and connect links, a name the spec doesn't have is an error.
+#[test]
+fn only_the_specs_elements_can_be_imported() {
+    for (imports, unknown) in [
+        (r#"["cacheControl", "CacheControlScope"]"#, "cacheControl"),
+        (r#"[{ name: "cacheControl", as: "cache" }]"#, "cacheControl"),
+        (r#"["@cacheControl", "@CacheControlScope"]"#, "@CacheControlScope"),
+        (r#"["@cacheControl", "Nope"]"#, "Nope"),
+    ] {
+        let a = format!(
+            r#"extend schema {FEDERATION} @link(url: "https://specs.graphql-hive.com/cache/v0.1", import: {imports})
+            type Query {{ a: String }}"#
+        );
+        let errors = compose(&[("a", &a)]).unwrap_err();
+        assert_eq!(errors, [format!(r#"[a] Cannot import unknown element "{unknown}"."#)]);
+    }
+}
