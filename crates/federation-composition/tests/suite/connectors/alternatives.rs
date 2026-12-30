@@ -307,18 +307,18 @@ fn union_arms_can_fall_back_to_an_empty_object_or_null() {
     }
 }
 
-/// What: a mapping only returns the types that its arms name. In the spec, the possible types are the
-/// `__typename` literals of the selection, and its example for an interface has no catch-all arm.
+/// What: a `->match` for an interface does not need a catch-all arm. The spec's example for an interface
+/// has none.
 ///
-/// How: `products` returns a `Book` or a `Film`, and only `toy` returns a `Toy`. The schema has to
+/// How: the arms of `products` name `Book` and `Film`, and only `toy` returns a `Toy`. The schema has to
 /// compose without a catch-all arm, as it does with `[@, null]`.
 ///
 /// Why it fails: a product of another kind matches no arm, so it has an `id` but no `__typename`.
-/// `add_output` in `connectors/expand.rs` counts it as every type that implements `Product`. So
-/// `products` seems to return a `Toy` without a `title`, and composition reports `SATISFIABILITY_ERROR`
-/// (cannot find field "Toy.title").
+/// `add_output` in `connectors/expand.rs` adds this object to every type that implements `Product`, with
+/// only the fields outside the arms. So `products` seems to return a `Toy` without a `title`, and
+/// composition reports `SATISFIABILITY_ERROR` (cannot find field "Toy.title").
 #[test]
-fn a_match_without_a_catch_all_only_returns_the_types_it_names() {
+fn a_match_for_an_interface_needs_no_catch_all() {
     let compose = |catch_all: &str| {
         let body = format!(
             r#"

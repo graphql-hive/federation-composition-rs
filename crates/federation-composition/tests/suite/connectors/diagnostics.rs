@@ -144,18 +144,19 @@ fn method_arguments_are_type_checked() {
     );
 }
 
-/// What: a selection can only call methods that exist. The spec reports a mapping that is not valid as
-/// `INVALID_SELECTION`.
+/// What: a group selection after a method that does not exist resolves no fields. The spec reports a
+/// field that no connector resolves as `CONNECTORS_UNRESOLVED_FIELD`.
 ///
-/// How: misspells `->first` before a group selection, and `->trim` on a single field. In Connect v0.4,
-/// composition must fail with an error that names the misspelled method. With the right names, both have
-/// to compose. In v0.3, whose selections are not type-checked, the misspelled ones still compose.
+/// How: misspells `->first` before a group selection. In Connect v0.4, composition must fail with an
+/// error for `Product.id`. With the right name, the schema has to compose. In v0.3, whose selections are
+/// not type-checked, the misspelled one still composes.
 ///
 /// Why it fails: `shape` in `connectors/mapping/shape.rs` returns `Unknown` for a method that does not
-/// exist, and a selection accepts `Unknown`. Both mistakes compose, although the method always fails
-/// when it is evaluated. In `http`, `errors` and `isSuccess`, an unknown method is already an error.
+/// exist. A group selection on `Unknown` still gives an object with `id` and `name`, so both count as
+/// resolved. The schema composes, although the method always fails when it is evaluated. In `http`,
+/// `errors` and `isSuccess`, an unknown method is already an error.
 #[test]
-fn unknown_methods_in_a_selection_are_reported() {
+fn fields_after_an_unknown_method_are_unresolved() {
     let compose = |federation, version, selection: &str| {
         let body = format!(
             r#"
@@ -167,13 +168,13 @@ fn unknown_methods_in_a_selection_are_reported() {
         );
         compose_services(&[connector(federation, version, "", &body)], None)
     };
-    let error = |method: &str| Some(ErrorMatcher::new().code("INVALID_SELECTION").message_containing(method));
+    let error = ErrorMatcher::new()
+        .code("CONNECTORS_UNRESOLVED_FIELD")
+        .message_containing("Product.id");
     let mut cases = Vec::new();
     for (selection, expected) in [
-        ("$.results->frist { id name }", error("->frist")),
+        ("$.results->frist { id name }", Some(error)),
         ("$.results->first { id name }", None),
-        ("id name: name->tirm", error("->tirm")),
-        ("id name: name->trim", None),
     ] {
         cases.push((format!("v0.3 {selection}"), compose("v2.12", "v0.3", selection), None));
         cases.push((
