@@ -79,10 +79,6 @@ fn a_missing_interface_field_can_come_from_a_member_connector() {
 ///
 /// How: `Product.price` has a connector and `Book.price` has none, so composition must fail with an
 /// error for `Book.price`. With the connector on `Book.price` instead, the schema has to compose.
-///
-/// Why it fails: `check` in `connectors/validation/schema.rs` accepts a field if it is resolved on an
-/// interface of its type. The connector resolves `Product.price`, which hides that nothing resolves
-/// `Book.price`. The schema composes, although no synthetic subgraph has `Book.price`.
 #[test]
 fn a_connector_on_an_interface_field_does_not_cover_its_types() {
     let compose = |interface: &str, book: &str| {

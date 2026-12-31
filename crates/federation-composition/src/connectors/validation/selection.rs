@@ -14,7 +14,10 @@ impl SubgraphSchema {
             let definition = self
                 .lookup_field(parent, name)
                 .map_err(|reason| Diagnostic::new("GRAPHQL_ERROR", "", reason))?;
-            seen.push((parent.into(), name.into()));
+            // a connector on an interface field does not resolve it on the types
+            if self.kind(parent) == Some(TypeKind::Object) {
+                seen.push((parent.into(), name.into()));
+            }
             split_type_ref(&definition.ty).0
         } else {
             if self.kind(parent) != Some(TypeKind::Object) {
