@@ -144,6 +144,33 @@ fn repeated_outputs_only_provide_extra_fields_on_their_own_path() {
     );
 }
 
+/// The types of an interface can have different nested fields. The interface only provides the common ones.
+#[test]
+fn an_interface_provides_the_nested_fields_of_every_type() {
+    let selection = r#"... kind->match(
+        ["shirt", $ { __typename: $("Shirt") size { cm eu } }],
+        ["shoe", $ { __typename: $("Shoe") size { cm us } }]
+    )"#;
+    let mut source = schema("Query", Some("item"), json!({"selection": selection}));
+    source
+        .types
+        .insert("Size".into(), object(&[("cm", "Int"), ("eu", "Int"), ("us", "Int")]));
+    for name in ["Item", "Shirt", "Shoe"] {
+        let mut ty = object(&[("size", "Size")]);
+        if name == "Item" {
+            ty.kind = TypeKind::Interface;
+        } else {
+            ty.implements.push("Item".into());
+        }
+        source.types.insert(name.into(), ty);
+    }
+    let (_, schema) = expand_one(&source);
+    assert_eq!(
+        schema.types["Query"].fields["item"].provides.as_deref(),
+        Some("... on Shirt { size { eu } } ... on Shoe { size { us } }")
+    );
+}
+
 #[test]
 fn self_returning_field_is_an_entry_even_when_its_mapping_omits_it() {
     let mut source = schema("Item", Some("related"), json!({"selection": "id name"}));

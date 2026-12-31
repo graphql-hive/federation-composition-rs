@@ -218,11 +218,6 @@ fn a_valid_arm_does_not_hide_a_bad_object_or_union_arm() {
 /// How: a `Shirt` has `size { eu }` and a `Shoe` has `size { us }`, but a query can ask for both sizes
 /// of either type. Composition must fail with an error for `Size.us`, for an interface as well as for a
 /// union. If both arms select both sizes, the schema has to compose.
-///
-/// Why it fails: every arm selects `size`, so `add_output` in `connectors/expand.rs` keeps it on the
-/// interface, but with the nested fields of all arms. `Query.item` then provides `size { eu us }` for
-/// every product, and the schema composes, although a `Shirt` never has a `us` size. For a union, which
-/// has no fields of its own, composition already fails.
 #[test]
 fn nested_fields_of_different_types_are_not_merged() {
     let compose = |shirt: &str, shoe: &str, product: &str| {
@@ -305,6 +300,31 @@ fn union_arms_can_fall_back_to_an_empty_object_or_null() {
             "union Product = Book type Book { title: String }",
         ));
     }
+}
+
+/// A type keeps all its nested fields on this path, even when a smaller selection of `Size` elsewhere makes
+/// them depend on the path.
+#[test]
+fn types_of_an_interface_keep_their_own_nested_fields() {
+    assert_composition_success(&compose_item(
+        "Product",
+        r#"
+        ... kind->match(
+          ["shirt", $ { __typename: $("Shirt") size { eu us } old { eu us } }],
+          ["shoe", $ { __typename: $("Shoe") size { eu us } maker { id size { eu } } }]
+        )
+        "#,
+        r#"
+        interface Product { size: Size }
+        type Shirt implements Product { size: Size old: Size }
+        type Shoe implements Product { size: Size maker: Maker }
+        type Maker @connect(http: {GET: "https://example.com/makers/{$this.id}"}, selection: "id size { eu us }") {
+          id: ID!
+          size: Size
+        }
+        type Size { eu: Int us: Int }
+        "#,
+    ));
 }
 
 /// What: a `->match` for an interface does not need a catch-all arm. The spec's example for an interface
