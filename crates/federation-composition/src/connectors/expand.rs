@@ -140,6 +140,21 @@ struct Coverage {
 }
 
 impl Coverage {
+    /// Keeps only the fields that `other` provides too.
+    fn retain_common(&mut self, other: &Coverage) {
+        self.fields.retain(|name, field| match other.fields.get(name) {
+            Some(other) => {
+                field.retain_common(other);
+                true
+            }
+            None => false,
+        });
+        // a type can narrow the type of an interface field
+        if let Some(member) = self.members.get_mut(&other.ty) {
+            member.retain_common(other);
+        }
+    }
+
     fn path_local(&self, schema: &SubgraphSchema) -> String {
         let mut additions = Vec::new();
         for (field, coverage) in &self.fields {
@@ -404,6 +419,12 @@ impl Service<'_> {
             }
             let children = self.add_output(member, &OutputShape::OneOf(shapes))?;
             coverage.members.insert(member.into(), children);
+        }
+        // a nested read on the interface must work for every member too
+        for (name, field) in &mut coverage.fields {
+            for member in coverage.members.values().filter_map(|member| member.fields.get(name)) {
+                field.retain_common(member);
+            }
         }
         if !def.interface_object {
             for interface in &def.implements {

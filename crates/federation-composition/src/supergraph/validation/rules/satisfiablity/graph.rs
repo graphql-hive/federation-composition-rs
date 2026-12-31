@@ -978,6 +978,7 @@ impl<'s> Graph<'s> {
                 .push(provided_field.clone());
         }
 
+        let has_fragments = !fields_by_type.is_empty();
         for (type_name, provided_fields) in fields_by_type {
             let mut found: Option<(usize, EdgeId)> = None;
             for index in abstract_indexes.iter().map(|&i| i as usize) {
@@ -1009,7 +1010,9 @@ impl<'s> Graph<'s> {
             });
         }
 
-        if interface_fields.is_empty() {
+        // NOTE(port): upstream copies every type again for the interface's own fields, which loses the ones
+        // from its fragment. a connector's fragments list everything that a type provides
+        if interface_fields.is_empty() || (has_fragments && self.node(head).graph().is_connector) {
             return Ok(());
         }
 
